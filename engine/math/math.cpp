@@ -157,4 +157,30 @@ BoundingBox2D BoundingBox2D::transformed(Transform2D transform) const noexcept {
     return result;
 }
 
+std::vector<Vector2> arrange_in_rows(std::span<const Vector2> sizes, double gap) {
+    if (sizes.empty()) return {};
+    std::size_t columns = 1;
+    while (columns * columns < sizes.size()) ++columns;
+    std::vector<double> widths(columns), heights((sizes.size() + columns - 1) / columns);
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+        widths[i % columns] = std::max(widths[i % columns], sizes[i].x);
+        heights[i / columns] = std::max(heights[i / columns], sizes[i].y);
+    }
+    const auto centers = [gap](const std::vector<double>& extents) {
+        double total = gap * static_cast<double>(extents.size() - 1);
+        for (const auto extent : extents) total += extent;
+        std::vector<double> result;
+        double edge = -total / 2;
+        for (const auto extent : extents) {
+            result.push_back(edge + extent / 2);
+            edge += extent + gap;
+        }
+        return result;
+    };
+    const auto x = centers(widths), y = centers(heights);
+    std::vector<Vector2> result;
+    for (std::size_t i = 0; i < sizes.size(); ++i) result.push_back({x[i % columns], -y[i / columns]});
+    return result;
+}
+
 } // namespace foundation

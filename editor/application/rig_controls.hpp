@@ -517,7 +517,7 @@ class RigControls {
             const EditContext context{project.id(), project.revision()};
             const auto session = viewport_.project_session();
             const double x = parent->rig.index() == 2 ? std::get<BoneDefinition>(parent->rig).length : 0;
-            name(QStringLiteral("Bone name"), QStringLiteral("Bone"), [&](std::string value) {
+            name(QStringLiteral("Bone name"), QString::fromStdString(new_bone_name(project, parent->id)), [&](std::string value) {
                 if (animating_() || viewport_.authoring_pose() || viewport_.project_session() != session ||
                     viewport_.selected_object() != parent->id) return;
                 const auto result = viewport_.document().execute(
@@ -612,7 +612,9 @@ class RigControls {
         add(menu, "rig.animate_order_bottom", "", "", QStringLiteral("Animate Group to Back"),
             [this] { move_draw_order(std::numeric_limits<int>::min(), true); }, input::EditorMode::animate,
             [this] { return draw_order(true).has_value(); });
-        add(menu, "rig.draw_order", "", "", QStringLiteral("Slot Draw Order…"), [this] { edit_draw_order(); });
+        add(menu, "rig.draw_order", "", "", QStringLiteral("Slot Draw Order"),
+            [this] { if (draw_order()) reveal_list(*slot_order_); }, input::EditorMode::setup,
+            [this] { return draw_order().has_value(); });
         for (const auto& [id, name, delta] : std::array{
                  std::tuple{"draw_order_down", "Draw Order Down", -1},
                  std::tuple{"draw_order_down_5", "Draw Order Down (5)", -5},
@@ -2818,20 +2820,21 @@ class RigControls {
         if (!back || !front || !auxiliary) return fail(__LINE__);
         viewport_.select_objects({back, front});
         const auto order_revision = project.revision();
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            if (!buttons) { dialog->reject(); return; }
-            for (auto* button : buttons->buttons())
-                if (button->text() == "Move Forward") button->click();
-            buttons->button(QDialogButtonBox::Ok)->click();
-        });
-        if (!actions_.invoke("rig.draw_order") || project.revision() != order_revision + 1 ||
-            std::get<SlotDefinition>(project.object(auxiliary)->rig).order != 0 ||
-            std::get<SlotDefinition>(project.object(back)->rig).order != 1 ||
-            std::get<SlotDefinition>(project.object(front)->rig).order != 2 ||
-            !project.undo() || std::get<SlotDefinition>(project.object(auxiliary)->rig).order != 2)
+        const auto order_of = [&](ObjectId id) { return std::get<SlotDefinition>(project.object(id)->rig).order; };
+        // The Inspector lists every slot of the rig. The arrows and a drag change the order.
+        if (!actions_.invoke("rig.draw_order") || QApplication::activeModalWidget() || slot_order_->isHidden() ||
+            slot_order_->list().count() != 3 || slot_order_->list().currentRow() != 0 || !slot_order_->add().isHidden() ||
+            !slot_order_->remove().isHidden()) return fail(__LINE__);
+        slot_order_->list().setCurrentRow(2);
+        slot_order_->up().click();
+        slot_order_->up().click();
+        if (project.revision() != order_revision + 2 || slot_order_->list().currentRow() != 0 || order_of(auxiliary) != 0 ||
+            order_of(back) != 1 || order_of(front) != 2 || !project.undo() || !project.undo() || order_of(auxiliary) != 2)
+            return fail(__LINE__);
+        refresh();
+        if (!slot_order_->list().model()->moveRow({}, 0, {}, 3)) return fail(__LINE__);
+        QCoreApplication::processEvents();
+        if (order_of(front) != 0 || order_of(auxiliary) != 1 || order_of(back) != 2 || !project.undo() || order_of(back) != 0)
             return fail(__LINE__);
         viewport_.select_objects({back, front});
         refresh();
@@ -7056,7 +7059,7 @@ class RigControls {
         const auto bone = project.execute(CreateObject{"Arm", root, {{0, 1, -1, 0}, {200, 0}}, {}, BoneDefinition{60}});
         if (!bone) return fail(__LINE__);
         const auto turned = bone->created_objects.front();
-        const auto on_bone = Vector2{200, -30};
+        const auto on_bone = Vector2{200, -30}, arm_place = on_bone + Vector2{-11, 0}, hat_place = on_bone + Vector2{20, 0};
         const auto slot_of = [&](ObjectId id) { return *project.object(project.object(id)->parent); };
         const auto attach = [&](ObjectId moved, ObjectId target) {
             refresh();
@@ -7071,7 +7074,7 @@ class RigControls {
         if (!drop({arm, hat}, on_bone) || project.revision() != before + 1 || viewport_.selected_objects().size() != 2)
             return fail(__LINE__);
         const std::vector<ObjectId> pair(viewport_.selected_objects().begin(), viewport_.selected_objects().end());
-        if (!loose_at(pair[0], on_bone) || !loose_at(pair[1], on_bone) || project.asset_ids().size() != 2 ||
+        if (!loose_at(pair[0], arm_place) || !loose_at(pair[1], hat_place) || project.asset_ids().size() != 2 ||
             QDir(directory.filePath("Images")).entryList(QDir::Files).size() != 2) return fail(__LINE__);
         refresh();
         if (items_.at(pair[0])->data(0, note_role).toString() != "not attached" || items_.at(pair[0])->text(1) != "Loose image" ||
@@ -7081,11 +7084,11 @@ class RigControls {
         if (!attach(pair[0], turned) || project.revision() != loose + 1 || project.object(pair[0]) || project.object(pair[1]) ||
             viewport_.selected_objects().size() != 2) return fail(__LINE__);
         const std::vector<ObjectId> attached(viewport_.selected_objects().begin(), viewport_.selected_objects().end());
-        if (!shown_at(attached[0], on_bone, {30, 10}) || !shown_at(attached[1], on_bone, {12, 8}) ||
+        if (!shown_at(attached[0], arm_place, {30, 10}) || !shown_at(attached[1], hat_place, {12, 8}) ||
             slot_of(attached[0]).parent != turned || slot_of(attached[1]).parent != turned ||
             std::get<SlotDefinition>(slot_of(attached[0]).rig).order != 0 ||
             std::get<SlotDefinition>(slot_of(attached[1]).rig).order != 1 || !project.undo() ||
-            !loose_at(pair[0], on_bone) || !loose_at(pair[1], on_bone)) return fail(__LINE__);
+            !loose_at(pair[0], arm_place) || !loose_at(pair[1], hat_place)) return fail(__LINE__);
         viewport_.select_objects(pair);
         if (!attach(pair[0], turned)) return fail(__LINE__);
         const auto arm_slot = slot_of(viewport_.selected_objects().front()).id;
@@ -8481,39 +8484,9 @@ class RigControls {
         const auto second_id = second_slot->created_objects.front();
         const auto rank_before = project.ordered_children(bone);
         const auto order_revision = project.revision();
-        QTimer::singleShot(0, &window_, [] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            const auto native_drag = qEnvironmentVariable("DYNAMO_DRAW_ORDER_DRAG_COORDINATES");
-            if (!native_drag.isEmpty()) {
-                auto* list = dialog->findChild<QListWidget*>();
-                if (!list || list->count() != 2) { dialog->reject(); return; }
-                const auto source = list->viewport()->mapToGlobal(list->visualItemRect(list->item(0)).center());
-                const auto target = list->viewport()->mapToGlobal(list->visualItemRect(list->item(1)).bottomLeft()
-                                                                 + QPoint(40, 4));
-                QSaveFile file(native_drag);
-                const auto coordinates = QString("%1 %2 %3 %4").arg(source.x()).arg(source.y())
-                    .arg(target.x()).arg(target.y()).toUtf8();
-                if (!file.open(QIODevice::WriteOnly) || file.write(coordinates) != coordinates.size() ||
-                    !file.commit()) { dialog->reject(); return; }
-                auto* timer = new QTimer(dialog);
-                QObject::connect(timer, &QTimer::timeout, dialog, [dialog, list] {
-                    if (list->item(0)->text() == "Inspector slot behind") dialog->accept();
-                });
-                timer->start(30);
-                QTimer::singleShot(6500, dialog, &QDialog::reject);
-                return;
-            }
-            for (auto* button : dialog->findChildren<QPushButton*>())
-                if (button->text() == "Move Forward") button->click();
-            const auto proof = qEnvironmentVariable("DYNAMO_DRAW_ORDER_CAPTURE");
-            if (!proof.isEmpty() && !dialog->grab().save(proof, "BMP")) {
-                dialog->reject();
-                return;
-            }
-            dialog->accept();
-        });
-        if (!actions_.invoke("rig.draw_order") || project.revision() != order_revision + 1 ||
+        if (!actions_.invoke("rig.draw_order") || slot_order_->list().currentRow() != 0) return false;
+        slot_order_->down().click();
+        if (project.revision() != order_revision + 1 ||
             std::get<SlotDefinition>(project.object(slot_id)->rig).order != 1 ||
             std::get<SlotDefinition>(project.object(second_id)->rig).order != 0 ||
             project.ordered_children(bone) != rank_before || !project.undo() || !project.redo() || !project.undo())
@@ -8522,7 +8495,7 @@ class RigControls {
         QCoreApplication::sendEvent(&viewport_, &order_key);
         if (std::get<SlotDefinition>(project.object(slot_id)->rig).order != 1 || !project.undo())
             return false;
-        qInfo("Slot draw order verified through dialog, reference key and atomic history");
+        qInfo("Slot draw order verified through the Inspector, reference key and atomic history");
         const auto group_parent = project.execute(CreateObject{"Group parent", created_rig->created_objects[0],
                                                                  {{}, {13, 6}}, {}, BoneDefinition{}});
         if (!group_parent) return false;
@@ -9248,6 +9221,7 @@ class RigControls {
         // Every group refreshes, so a previous type's rows hide.
         property_rows_shown_ = false;
         for (auto* rows : row_groups()) property_rows_shown_ |= rows->refresh();
+        refresh_slot_order();
         refresh_bone_constraints();
         refresh_constraint();
         refresh_sequence_frames();
@@ -9298,6 +9272,7 @@ class RigControls {
         static constexpr inspector::SectionSpec sections[] = {{"Slot", slot}, {"Color", color}};
         slot_rows_ = make_property_rows("slot", sections, parent);
         layout.addWidget(slot_rows_);
+        build_slot_order(parent, layout);
         build_constraint_rows(parent, layout);
         build_image_rows(parent, layout);
         build_deform_rows(parent, layout);
@@ -12349,62 +12324,37 @@ class RigControls {
         property_animation_->pause_deformation_playback();
         property_animation_->stage_inspector_values(values, true);
     }
-    void edit_draw_order() {
+    /// All slots of the rig of the selected slot or image, back to front.
+    void build_slot_order(QWidget& parent, QVBoxLayout& layout) {
+        slot_order_ = new inspector::OrderedList("dynamo.inspector.slot.order",
+            {.title = "Slots, back to front", .add = {}, .item = "slot",
+             .hint = "The last slot is drawn in front. Drag a slot, or move it with the arrows.",
+             .unique = true, .arrange_only = true},
+            [this](std::vector<inspector::Value> slots) {
+                const auto draft = draw_order();
+                if (!draft || !inspector_current()) return;
+                std::vector<ObjectId> ids;
+                for (const auto& slot : slots) ids.push_back(std::get<ObjectId>(slot));
+                commit_draw_order(*draft, ids);
+                refresh();
+            }, &parent);
+        layout.addWidget(slot_order_);
+    }
+    void refresh_slot_order() {
         const auto draft = draw_order();
-        if (!draft) return;
-        QDialog dialog(&window_);
-        dialog.setWindowTitle("Slot Draw Order");
-        QVBoxLayout layout(&dialog);
-        const auto session = viewport_.project_session();
-        const auto selection = std::vector<ObjectId>(viewport_.selected_objects().begin(),
-                                                     viewport_.selected_objects().end());
-        QLabel scope(rig_edit_scope(viewport_.selected_object()), &dialog);
-        scope.setWordWrap(true);
-        QLabel direction("Back to front", &dialog);
-        QListWidget list(&dialog);
-        list.setAccessibleName("Slot draw order, back to front");
-        list.setDragDropMode(QAbstractItemView::InternalMove);
-        list.setSelectionMode(QAbstractItemView::ExtendedSelection);
-        for (const auto& slot : draft->slots) {
-            auto* row = new QListWidgetItem(QString::fromStdString(slot.name), &list);
-            row->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(slot.id.scope));
-            row->setData(Qt::UserRole + 1, QVariant::fromValue<qulonglong>(slot.id.sequence));
-            if (draft->selected.contains(slot.id)) {
-                list.setCurrentItem(row, QItemSelectionModel::NoUpdate);
-                row->setSelected(true);
-            }
+        slot_order_->setVisible(draft.has_value());
+        if (!draft) {
+            ordered_selection_.clear();
+            return;
         }
-        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        for (const auto& [label, step] : std::array{std::pair{"Move Back", -1}, std::pair{"Move Forward", 1}}) {
-            auto* button = buttons.addButton(QString::fromLatin1(label), QDialogButtonBox::ActionRole);
-            QObject::connect(button, &QPushButton::clicked, &dialog, [&, step] {
-                const auto move = [&](int from) {
-                    auto* row = list.item(from);
-                    if (!row->isSelected() || list.item(from + step)->isSelected()) return;
-                    list.insertItem(from + step, list.takeItem(from));
-                    row->setSelected(true);
-                    list.setCurrentItem(row, QItemSelectionModel::NoUpdate);
-                };
-                if (step > 0)
-                    for (int from = list.count() - 2; from >= 0; --from) move(from);
-                else
-                    for (int from = 1; from < list.count(); ++from) move(from);
-            });
-        }
-        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        layout.addWidget(&scope);
-        layout.addWidget(&direction);
-        layout.addWidget(&list);
-        layout.addWidget(&buttons);
-        if (dialog.exec() != QDialog::Accepted || !master_setup() ||
-            viewport_.project_session() != session ||
-            !std::ranges::equal(viewport_.selected_objects(), selection)) return;
-        std::vector<ObjectId> ids;
-        for (int row = 0; row < list.count(); ++row)
-            ids.push_back({list.item(row)->data(Qt::UserRole).toULongLong(),
-                           list.item(row)->data(Qt::UserRole + 1).toULongLong()});
-        commit_draw_order(*draft, ids);
+        std::vector<inspector::OrderedList::Entry> slots;
+        for (const auto& slot : draft->slots) slots.emplace_back(QString::fromStdString(slot.name), slot.id);
+        slot_order_->set({}, std::move(slots));
+        // A new selection shows its place. Later the current row stays with the user.
+        if (ordered_selection_ == draft->selected) return;
+        ordered_selection_ = draft->selected;
+        const auto found = std::ranges::find_if(draft->slots, [&](const auto& slot) { return draft->selected.contains(slot.id); });
+        slot_order_->list().setCurrentRow(static_cast<int>(found - draft->slots.begin()));
     }
 
     // Folders group rows by type. They exist only in the tree and are not project objects.
@@ -14062,6 +14012,12 @@ class RigControls {
         }
         return objects;
     }
+    /// Several images lie side by side around the place of the drop, so that each one can be seen and grabbed.
+    static std::vector<Vector2> spread(const std::vector<DroppedImage>& images) {
+        std::vector<Vector2> sizes;
+        for (const auto& image : images) sizes.push_back(image.size);
+        return arrange_in_rows(sizes, 10);
+    }
     /// Places PNG files where they were dropped into the viewport. They stay loose until they are attached to a bone.
     void drop_images(const QStringList& files, Vector2 place) {
         const auto images = read_images(files);
@@ -14070,10 +14026,11 @@ class RigControls {
         QString problem;
         auto objects = image_objects(images, edit, problem);
         if (objects.empty()) return say(problem);
-        for (auto& object : objects) {
-            object.local.translation = place;
-            object.rig = ReferenceImageDefinition{true, true};
-            edit.commands.emplace_back(std::move(object));
+        const auto offsets = spread(images);
+        for (std::size_t i = 0; i < objects.size(); ++i) {
+            objects[i].local.translation = place + offsets[i];
+            objects[i].rig = ReferenceImageDefinition{true, true};
+            edit.commands.emplace_back(std::move(objects[i]));
         }
         const auto result = viewport_.document().execute(edit.commands);
         if (!result) {
@@ -14092,8 +14049,9 @@ class RigControls {
         QString problem;
         auto objects = image_objects(images, edit, problem);
         if (objects.empty()) return problem;
+        const auto offsets = spread(images);
         for (std::size_t i = 0; i < objects.size(); ++i) {
-            objects[i].local.translation = place;
+            objects[i].local.translation = place + offsets[i];
             objects[i].rig = image_region(images[i].size);
         }
         problem = add_slots(std::move(edit.commands), std::move(objects), bone);
@@ -14511,6 +14469,8 @@ class RigControls {
     inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{}, *deform_rows_{}, *skin_rows_{}, *shape_rows_{};
     inspector::CharacterSections* character_sections_{};
     inspector::OrderedList *path_chain_{}, *sequence_frames_{};
+    inspector::OrderedList* slot_order_{};
+    std::set<ObjectId> ordered_selection_;
     inspector::OrderedList *skin_images_{}, *skin_bones_{}, *skin_constraints_{};
     /// Key and image of the current skin entry.
     QWidget* skin_entry_{};

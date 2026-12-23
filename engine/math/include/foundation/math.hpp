@@ -4,6 +4,8 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace foundation {
 
@@ -132,5 +134,9 @@ struct BoundingBox2D {
     /// Returns the axis-aligned bounds of the transformed corners. Requires finite transformed points.
     [[nodiscard]] BoundingBox2D transformed(Transform2D transform) const noexcept;
 };
+
+/// Centers for boxes of these sizes in rows, from the upper left to the lower right, with the given gap between them.
+/// The arrangement is centered on the origin, and no two boxes overlap.
+[[nodiscard]] std::vector<Vector2> arrange_in_rows(std::span<const Vector2> sizes, double gap);
 
 } // namespace foundation

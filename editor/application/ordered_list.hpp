@@ -35,6 +35,8 @@ class OrderedList final : public QWidget {
         bool unique = false;
         /// Numbers the entries and offers to move them. Turn off where the order has no meaning.
         bool ordered = true;
+        /// The entries are given and only their order changes, also by dragging. Hides the add and remove buttons.
+        bool arrange_only = false;
         /// Adds an entry behind the current one in place of a menu of choices. The owner writes the project.
         std::function<void()> create{};
         /// Whether the entry at a row may move by a distance or be removed. Without a rule every entry may.
@@ -63,6 +65,10 @@ class OrderedList final : public QWidget {
   private:
     [[nodiscard]] std::vector<Value> values() const;
     void move(int distance);
+    /// Fills the list from the entries.
+    void show_items();
+    /// Reports the order that a drag left in the list.
+    void take_dragged_order();
     void update_buttons();
     /// Reports `values` and makes `row` current when they are accepted.
     void submit(std::vector<Value> values, int row);

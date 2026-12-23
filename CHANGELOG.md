@@ -11,6 +11,9 @@
 - Animation events are now edited in the Inspector instead of a window. New Event puts one at the playhead, ready for its name, and time is given in frames instead of ticks. A dragged event snaps to whole frames like a key.
 - The handles of an image now stay on it when a constraint, such as IK, moves its bone in Setup. Dragging such an image no longer makes it jump.
 - Meshes, reference images and skins are now added without a window. A mesh attachment asks for the mesh first when the rig has several. A new skin is created at once and filled in the Inspector.
+- Slot Draw Order is a list in the Inspector instead of a window. Slots are dragged, or moved with the arrows.
+- Several PNG files dropped at once lie side by side instead of on one pile.
+- New bones get distinct names. A bone below Arm is Arm 2, and the first bone of a rig is Root.
 - Animations are renamed, duplicated and deleted in Animate, from the Animation menu or a right click on the clip list.
 - Moving to another frame no longer loses an unkeyed pose for good. The status line says that it was dropped, and Undo returns to that frame and pose.
 - Key Whole Pose keys every bone and every channel of the clip at the playhead. Auto Key stays on or off after a restart.

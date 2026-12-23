@@ -1866,4 +1866,35 @@ Project::Subscription Project::subscribe(Listener listener) {
     return strong;
 }
 
+std::string new_bone_name(const Project& project, ObjectId parent) {
+    const auto is_bone = [](const std::optional<ObjectRecord>& record) {
+        return record && std::holds_alternative<BoneDefinition>(record->rig);
+    };
+    const auto above = project.object(parent);
+    auto rig = above;
+    while (is_bone(rig)) rig = project.object(rig->parent);
+    std::set<std::string> used;
+    std::vector<ObjectId> pending;
+    if (rig) pending = project.children(rig->id);
+    while (!pending.empty()) {
+        const auto record = project.object(pending.back());
+        pending.pop_back();
+        if (!is_bone(record)) continue;
+        used.insert(record->name);
+        const auto below = project.children(record->id);
+        pending.insert(pending.end(), below.begin(), below.end());
+    }
+    if (used.empty()) return "Root";
+    std::string base = "Bone";
+    if (is_bone(above) && is_bone(project.object(above->parent))) {
+        base = above->name;
+        const auto digits = base.find_last_not_of("0123456789");
+        if (digits != base.npos && digits + 1 < base.size() && digits > 0 && base[digits] == ' ') base.resize(digits);
+    }
+    if (!used.contains(base)) return base;
+    int number = 2;
+    while (used.contains(base + ' ' + std::to_string(number))) ++number;
+    return base + ' ' + std::to_string(number);
+}
+
 } // namespace foundation

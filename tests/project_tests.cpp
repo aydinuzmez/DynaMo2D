@@ -178,5 +178,29 @@ TEST(Project, BoundaryWeldRollsBackWithLaterFailureAndBranchesAtFreshTopology) {
     EXPECT_EQ(project.history_usage().redo_entries, 0U);
 }
 
+
+TEST(Project, NamesNewBonesAfterTheirPlace) {
+    Project project;
+    const auto rig = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}}).value().created_objects.front();
+    const auto add = [&](ObjectId parent, std::string name = {}) {
+        if (name.empty()) name = new_bone_name(project, parent);
+        return project.execute(CreateObject{name, parent, {}, {}, BoneDefinition{}}).value().created_objects.front();
+    };
+    const auto named = [&](ObjectId id) { return project.object(id)->name; };
+    const auto root = add(rig);
+    EXPECT_EQ(named(root), "Root");
+    EXPECT_EQ(named(add(root)), "Bone");
+    EXPECT_EQ(named(add(root)), "Bone 2");
+    const auto arm = add(root, "Arm L");
+    const auto second = add(arm);
+    EXPECT_EQ(named(second), "Arm L 2");
+    EXPECT_EQ(named(add(second)), "Arm L 3");
+    EXPECT_EQ(named(add(add(root, "007"))), "007 2");
+    EXPECT_EQ(named(add(rig)), "Bone 3");
+    // Another rig starts again.
+    const auto other = project.execute(CreateObject{"Other", {}, {}, {}, SkeletonDefinition{}}).value().created_objects.front();
+    EXPECT_EQ(new_bone_name(project, other), "Root");
+}
+
 } // namespace
 } // namespace foundation

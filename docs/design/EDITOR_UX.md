@@ -431,6 +431,12 @@ A move of the playhead still drops an unkeyed pose. The status line names its fr
 
 The open clip is renamed, duplicated and deleted from the Clip section of the Animation menu, or from the context menu of the clip list. A copy opens at once and offers its name in the panel. A deleted clip gives way to its neighbor, and Undo brings it back, so no question is asked.
 
+## Draw order, dropped images and bone names
+
+**Slot Draw Order** opens a list in the Inspector instead of a window. It shows every slot of the rig from back to front while a slot or its image is selected, and a drag or the arrows move one slot in one undo step. Several slots together still move with the draw order commands.
+
+Several images dropped at once lie side by side around the place of the drop. A new bone below another one continues its name, such as Arm 2 below Arm. The first bone of a rig is Root.
+
 ## Export for Game Engine
 
 The project menu exports one rig with its clips and the textures it uses. The rig of the selection and a folder beside the project are filled in. An export to a new folder appears only when it is complete. The folder of an earlier export of the same rig is updated in place, and files that the engine added stay. A folder with other files is refused.

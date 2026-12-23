@@ -692,4 +692,8 @@ private:
     friend class ProjectFormat;
 };
 
+/// A name for a new bone that no other bone of the rig has. The first bone of a rig is "Root". A bone below another one
+/// continues its name with a number, such as "Arm 2" below "Arm". Below a root it is "Bone".
+[[nodiscard]] std::string new_bone_name(const Project& project, ObjectId parent);
+
 } // namespace foundation

@@ -158,5 +158,22 @@ TEST(Math, BoundsTrackAllCorners) {
     EXPECT_TRUE(result.contains(result.maximum));
 }
 
+
+TEST(Arrange, KeepsBoxesApartAroundTheOrigin) {
+    EXPECT_TRUE(arrange_in_rows({}, 10).empty());
+    const std::vector<Vector2> one{{30, 10}};
+    EXPECT_EQ(arrange_in_rows(one, 10), (std::vector<Vector2>{{0, 0}}));
+    const std::vector<Vector2> pair{{30, 10}, {12, 8}};
+    EXPECT_EQ(arrange_in_rows(pair, 10), (std::vector<Vector2>{{-11, 0}, {20, 0}}));
+    const std::vector<Vector2> many{{30, 10}, {12, 80}, {5, 5}, {200, 3}, {7, 7}};
+    const auto places = arrange_in_rows(many, 4);
+    ASSERT_EQ(places.size(), many.size());
+    EXPECT_GT(places[0].y, places[3].y);
+    for (std::size_t a = 0; a < many.size(); ++a)
+        for (std::size_t b = a + 1; b < many.size(); ++b)
+            EXPECT_TRUE(std::abs(places[a].x - places[b].x) >= (many[a].x + many[b].x) / 2 + 4 - 1e-9 ||
+                        std::abs(places[a].y - places[b].y) >= (many[a].y + many[b].y) / 2 + 4 - 1e-9) << a << ' ' << b;
+}
+
 } // namespace
 } // namespace foundation

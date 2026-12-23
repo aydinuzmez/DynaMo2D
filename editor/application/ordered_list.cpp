@@ -6,6 +6,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -73,6 +74,15 @@ OrderedList::OrderedList(const QString& name, Options options, Commit commit, QW
     remove_ = button(QStringLiteral("−"), "Remove " + options_.item, "remove");
     up_->setVisible(options_.ordered);
     down_->setVisible(options_.ordered);
+    add_->setVisible(!options_.arrange_only);
+    remove_->setVisible(!options_.arrange_only);
+    if (options_.arrange_only) {
+        buttons->insertStretch(0, 1);
+        list_->setDragDropMode(QAbstractItemView::InternalMove);
+        // The list finishes its own move first.
+        connect(list_->model(), &QAbstractItemModel::rowsMoved, this,
+                [this] { QTimer::singleShot(0, this, [this] { take_dragged_order(); }); });
+    }
     connect(up_, &QToolButton::clicked, this, [this] { move(-1); });
     connect(down_, &QToolButton::clicked, this, [this] { move(1); });
     connect(remove_, &QToolButton::clicked, this, [this] {
@@ -102,13 +112,7 @@ void OrderedList::set(std::vector<Entry> choices, std::vector<Entry> items) {
     items_ = std::move(items);
     {
         const QSignalBlocker blocked(list_);
-        list_->clear();
-        for (std::size_t i = 0; i < items_.size(); ++i) {
-            const auto& text = items_[i].first;
-            auto* item = new QListWidgetItem(options_.ordered ? QStringLiteral("%1. %2").arg(i + 1).arg(text) : text, list_);
-            // A narrow panel cuts long names.
-            if (!options_.ordered) item->setToolTip(text);
-        }
+        show_items();
         const auto wanted = next_row_ ? *next_row_ : same ? row : 0;
         list_->setCurrentRow(std::clamp(wanted, -1, list_->count() - 1));
     }
@@ -124,9 +128,42 @@ void OrderedList::set(std::vector<Entry> choices, std::vector<Entry> items) {
     update_buttons();
 }
 
+void OrderedList::show_items() {
+    list_->clear();
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        const auto& text = items_[i].first;
+        auto* item = new QListWidgetItem(options_.ordered ? QStringLiteral("%1. %2").arg(i + 1).arg(text) : text, list_);
+        item->setData(Qt::UserRole, static_cast<int>(i));
+        // A narrow panel cuts long names.
+        if (!options_.ordered || options_.arrange_only) item->setToolTip(text);
+        if (options_.arrange_only) item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
+    }
+}
+
+void OrderedList::take_dragged_order() {
+    std::vector<Value> order;
+    bool changed = false;
+    for (int row = 0; row < list_->count(); ++row) {
+        const auto from = list_->item(row)->data(Qt::UserRole).toInt();
+        if (from < 0 || static_cast<std::size_t>(from) >= items_.size()) return;
+        changed |= from != row;
+        order.push_back(items_[static_cast<std::size_t>(from)].second);
+    }
+    if (!changed || order.size() != items_.size()) return;
+    const auto row = list_->currentRow();
+    {
+        // A refused order must not stay on screen.
+        const QSignalBlocker blocked(list_);
+        show_items();
+        list_->setCurrentRow(row);
+    }
+    submit(std::move(order), row);
+    update_buttons();
+}
+
 void OrderedList::reveal() {
     toggle_->setChecked(true);
-    (items_.empty() ? static_cast<QWidget*>(add_) : list_)->setFocus(Qt::ShortcutFocusReason);
+    (items_.empty() && !options_.arrange_only ? static_cast<QWidget*>(add_) : list_)->setFocus(Qt::ShortcutFocusReason);
 }
 
 void OrderedList::append(QWidget& widget) {

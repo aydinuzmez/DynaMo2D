@@ -3013,7 +3013,8 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
             BoneDefinition bone;
             bone.length = std::hypot(direction.x, direction.y);
             const auto local = Transform2D::from_components(start, std::atan2(direction.y, direction.x));
-            const auto result = document().execute(CreateObject{"Bone", gesture.parent, local, {}, bone}, gesture.context);
+            const auto result = document().execute(
+                CreateObject{new_bone_name(document(), gesture.parent), gesture.parent, local, {}, bone}, gesture.context);
             if (result && !gesture.keep_parent) select_object(result->created_objects.front());
             if (!result) qWarning().noquote() << QString::fromStdString(result.error().detail);
         }
