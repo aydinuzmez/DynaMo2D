@@ -68,6 +68,9 @@ class ViewportScene {
     }
     [[nodiscard]] std::size_t previewed_weight_vertices() const noexcept { return previewed_weight_vertices_; }
     void begin(ObjectId id, Vector2 world, char mode, bool world_axes);
+    /// The frame that the local transform of an object is measured in, in the pose on screen. Empty when an object
+    /// above it is in the selection too, or when the object cannot be moved.
+    [[nodiscard]] std::optional<Transform2D> transform_parent(ObjectId id, std::span<const ObjectId> selection) const;
     enum class TransformAxis { free, x, y };
     void begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
                          char mode, bool world_axes, TransformAxis axis = TransformAxis::free, bool interactive = false);

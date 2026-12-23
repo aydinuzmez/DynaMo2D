@@ -1247,6 +1247,36 @@ class RigControls {
         if (project.revision() != shared + 1 || !near(local(bone).translation.x, 7) ||
             !near(local(peer).translation.x, 7) || !x->prefix().isEmpty()) return fail(__LINE__);
 
+        // With World chosen X and Y are world positions, also below a turned bone. Local shows the parent's axes.
+        const auto child_made = project.execute(std::array<ProjectCommand, 2>{
+            UpdateTransform{peer, Transform2D::from_components({30, 4}, std::numbers::pi / 2, {1, 1})},
+            CreateObject{"Strip child", peer, {{}, {10, 0}}, {}, BoneDefinition{}}});
+        if (!child_made) return fail(__LINE__);
+        const auto child = child_made->created_objects.front();
+        select({child});
+        const auto close = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+        if (!viewport_.world_axes() || x->accessibleName() != "World X" || !close(x->value(), 30) || !close(y->value(), 14) ||
+            !near(numeric_[0]->value(), 10)) return fail(__LINE__);
+        const auto placed = project.revision();
+        type(*x, "25");
+        if (project.revision() != placed + 1 || !close(local(child).translation.x, 10) ||
+            !close(local(child).translation.y, 5) || !close(x->value(), 25) || !close(y->value(), 14)) return fail(__LINE__);
+        if (!tool("editor.tools.local_axes")) return fail(__LINE__);
+        refresh();
+        if (x->accessibleName() != "Local X" || !close(x->value(), 10) || !close(y->value(), 5)) return fail(__LINE__);
+        type(*y, "0");
+        if (!close(local(child).translation.y, 0) || !tool("editor.tools.world_axes")) return fail(__LINE__);
+        refresh();
+        // A bone below a selected bone has no position of its own to type, so both show local values.
+        select({peer, child});
+        if (x->accessibleName() != "Local X") return fail(__LINE__);
+        select({bone, child});
+        type(*y, "50");
+        if (x->accessibleName() != "World X" || !close(local(bone).translation.y, 50) ||
+            !close(local(child).translation.x, 46) || !y->prefix().isEmpty()) return fail(__LINE__);
+        for (int step = 0; step < 4; ++step)
+            if (!actions_.invoke("history.undo")) return fail(__LINE__);
+
         // Animate: values pose the bone, and the button keys both shown channels in one step.
         select({bone});
         if (!tool("workspace.animation") || !tool("tool.translate")) return fail(__LINE__);
@@ -2054,8 +2084,11 @@ class RigControls {
         transform_state_changed_ = std::move(callback);
         publish_transform_state();
     }
-    /// Edits one transform value exactly as the Inspector field does.
+    /// Edits one transform value of the tool strip. X and Y are world positions while the strip shows them.
     void edit_transform_value(TransformField field, double value) {
+        if (field == TransformField::x || field == TransformField::y)
+            if (const auto world = displayed_world_positions(); !world.empty())
+                return edit_world_position(field, value, world);
         const auto index = transform_numeric(field);
         {
             const QSignalBlocker block(numeric_[index]);
@@ -4839,7 +4872,9 @@ class RigControls {
             return fail(__LINE__);
         // A bone that no mesh uses leaves the painted bone alone.
         select(first[3]);
-        if (viewport_.weight_bone() != first[1] || !actions_.invoke("tool.rotate")) return fail(__LINE__);
+        if (viewport_.weight_bone() != first[1]) return fail(__LINE__);
+        select(first[1]);
+        if (!actions_.invoke("tool.weights") || viewport_.weight_tool_active()) return fail(__LINE__);
         select(second[2]);
         if (!viewport_.weight_target() || viewport_.weight_target()->attachment != second[6]) return fail(__LINE__);
         if (!moves(true)) return fail(__LINE__);
@@ -8926,6 +8961,8 @@ class RigControls {
         if (!context_changed && !hierarchy_selection_dirty_ && inspected_revision_ == project.revision() &&
             channel == inspector_channel_ && (!animate || inspected_tick_ == tick)) {
             follow_displayed_transform();
+            // The World switch, a posed parent and playback change the world position without a local change.
+            if (displayed_world_positions() != published_positions_) publish_transform_state();
             // The frame that shows an edit is drawn after the edit refreshed this panel.
             if (!world_values_->isHidden()) refresh_world_values();
             follow_mesh_vertex();
@@ -11495,10 +11532,65 @@ class RigControls {
         const auto index = static_cast<std::size_t>(field);
         return index < 2 ? index : index + 3;
     }
+    struct WorldPosition {
+        ObjectId object;
+        Transform2D parent, local;
+        Vector2 position;
+        bool operator==(const WorldPosition&) const = default;
+    };
+    /// World positions of the inspected objects while the World axes are chosen. Empty when a selected object has no
+    /// single position of its own, such as a bone whose parent is selected too. The strip shows local values then.
+    std::vector<WorldPosition> displayed_world_positions() const {
+        std::vector<WorldPosition> result;
+        if (!viewport_.world_axes() || !numeric_[0]->isEnabled()) return result;
+        for (const auto id : inspected_objects_) {
+            const auto parent = viewport_.transform_parent(id);
+            const auto local = viewport_.displayed_transform(id, inspector_animate_ || inspector_pose_);
+            if (!parent || !local) return {};
+            result.push_back({id, *parent, *local, parent->local_to_world(local->translation)});
+        }
+        return result;
+    }
+    /// Moves every selected object to one world X or Y in one undo step. Its parent and the other axis stay.
+    void edit_world_position(TransformField field, double value, std::span<const WorldPosition> before) {
+        auto& project = viewport_.document();
+        const bool pose = animating_() || viewport_.authoring_pose();
+        if (refreshing_ || project.id() != document_ || project.revision() != inspected_revision_ ||
+            animating_() != inspector_animate_ || viewport_.authoring_pose() != inspector_pose_ ||
+            viewport_.previewed_character() != inspector_character_ ||
+            (animating_() && viewport_.authoring_tick() != inspected_tick_) ||
+            !std::ranges::equal(viewport_.selected_objects(), inspected_objects_)) return;
+        std::vector<UpdateTransform> moves;
+        for (const auto& object : before) {
+            auto position = object.position;
+            (field == TransformField::x ? position.x : position.y) = value;
+            const auto inverse = object.parent.inverse();
+            if (!inverse) return;
+            if (position == object.position) continue;
+            auto local = object.local;
+            local.translation = inverse->local_to_world(position);
+            moves.push_back({object.object, local});
+        }
+        if (moves.empty()) return;
+        if (pose) {
+            if (!viewport_.apply_authoring_transforms(moves))
+                window_.statusBar()->showMessage("The selected pose changed before the edit could be applied.", 4000);
+        } else {
+            std::vector<ProjectCommand> commands(moves.begin(), moves.end());
+            if (!keep_children(commands)) return;
+            if (const auto result = project.execute(commands, {document_, inspected_revision_}); !result)
+                window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
+        }
+        inspected_revision_ = 0;
+        refresh();
+        viewport_.redraw();
+    }
     void publish_transform_state() {
         if (!transform_state_changed_) return;
         const bool animate = animating_();
         TransformState state;
+        published_positions_ = displayed_world_positions();
+        state.world = !published_positions_.empty();
         for (std::size_t i = 0; i < transform_field_count; ++i) {
             const auto index = transform_numeric(static_cast<TransformField>(i));
             const auto* field = numeric_[index];
@@ -11507,6 +11599,13 @@ class RigControls {
             if (!value.enabled) continue;
             value.value = field->value();
             value.mixed = !field->prefix().isEmpty();
+            if (state.world && i < 2) {
+                const auto axis = [i](const WorldPosition& at) { return i == 0 ? at.position.x : at.position.y; };
+                value.value = axis(published_positions_.front());
+                value.mixed = std::ranges::any_of(published_positions_, [&](const auto& at) {
+                    return std::abs(axis(at) - value.value) > 1e-9;
+                });
+            }
             if (!animate) continue;
             const auto keys = std::ranges::count_if(inspected_objects_, [&](ObjectId object) {
                 return keyed_here_(object, transform_channels[index]);
@@ -14656,6 +14755,7 @@ class RigControls {
     AnimationPanel* property_animation_{};
     std::function<void(const QString&)> authoring_context_changed_;
     std::function<void(const TransformState&)> transform_state_changed_;
+    std::vector<WorldPosition> published_positions_;
     QLabel *inspector_ = nullptr, *inspector_context_ = nullptr, *inspector_edit_scope_ = nullptr;
     QGroupBox *transform_group_{}, *property_group_{};
     QFormLayout *transform_fields_{}, *property_fields_{};

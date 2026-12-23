@@ -124,6 +124,10 @@ class Viewport final : public QWindow {
         const auto record = scene_.document()->object(id);
         return record ? std::optional{record->local} : std::nullopt;
     }
+    /// Whether the transform tools and the values beside them use world axes.
+    [[nodiscard]] bool world_axes() const noexcept { return world_axes_; }
+    /// The frame that the local position of a selected object is measured in. See ViewportScene::transform_parent.
+    [[nodiscard]] std::optional<Transform2D> transform_parent(ObjectId id) const { return scene_.transform_parent(id, selected_); }
     [[nodiscard]] AnimationTick authoring_tick() const noexcept { return scene_.authoring_tick(); }
     [[nodiscard]] bool authoring_pose() const noexcept { return scene_.authoring_pose(); }
     bool preview_numeric_transform(std::span<const UpdateTransform> edits, bool begin) {

@@ -195,7 +195,8 @@ the viewport and never covers the artwork.
 - Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
-  show and edit the same local values as the Inspector. ≠ marks objects with different values. In Animate the key
+  show and edit the same local values as the Inspector, except that X and Y for Move are the world position while the
+  World axes are chosen. When a parent and its child are selected together, X and Y stay local. ≠ marks objects with different values. In Animate the key
   button keys the shown values (`animation.key_transform`).
 - The **View** button holds display switches, camera commands and image reload.
 

@@ -132,13 +132,15 @@ void TransformValues::refresh() {
         labels_[slot]->setText(QString::fromLatin1(item.label));
         input->setRange(item.minimum, item.maximum);
         input->setSingleStep(item.step);
-        input->setAccessibleName(QString::fromLatin1(item.name));
+        const bool position = fields_[slot] == TransformField::x || fields_[slot] == TransformField::y;
+        const auto name = position && state_.world ? QStringLiteral("World %1").arg(QLatin1String(item.label))
+                                                   : QString::fromLatin1(item.name);
+        input->setAccessibleName(name);
         input->setSpecialValueText(value.enabled ? QString{} : QStringLiteral("—"));
         input->setPrefix(value.enabled && value.mixed ? QStringLiteral("≠ ") : QString{});
         input->setValue(value.enabled ? value.value : item.minimum);
         input->setEnabled(value.enabled);
-        const auto hint = value.mixed ? QStringLiteral("%1. Selected objects have different values").arg(item.name)
-                                      : QString::fromLatin1(item.name);
+        const auto hint = value.mixed ? QStringLiteral("%1. Selected objects have different values").arg(name) : name;
         input->setToolTip(hint);
         input->setAccessibleDescription(value.mixed ? hint : QString{});
         input->take_edit();

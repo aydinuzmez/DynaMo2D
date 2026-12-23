@@ -1660,6 +1660,16 @@ void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectI
             target_turn_ = std::move(turn);
         }
 }
+std::optional<Transform2D> ViewportScene::transform_parent(ObjectId id, std::span<const ObjectId> selection) const {
+    // Undo can remove a rig before the next frame rebuilds this scene. The next frame then reports the position.
+    const auto missing = [&](ObjectId object) {
+        const auto owner = owners_.find(object);
+        return owner != owners_.end() && !rigs_.contains(owner->second);
+    };
+    if (missing(id) || std::ranges::any_of(selection, missing)) return std::nullopt;
+    const auto entry = prepare_drag(id, {}, 'g', true, true);
+    return entry && transform_root(id, selection) ? std::optional{entry->parent} : std::nullopt;
+}
 std::optional<Transform2D> ViewportScene::transform_gizmo(ObjectId id) const {
     if (const auto entry = prepare_drag(id, {}, 'g', true))
         return entry->parent * entry->before;

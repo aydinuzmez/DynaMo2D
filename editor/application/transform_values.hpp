@@ -16,7 +16,7 @@ namespace foundation {
 enum class TransformField : std::size_t { x, y, rotation, scale_x, scale_y, shear };
 inline constexpr std::size_t transform_field_count = 6;
 
-/// What the Inspector shows for one transform value of the selection.
+/// One transform value of the selection, as the Inspector shows it. TransformState::world changes X and Y.
 struct TransformValue {
     enum class Keys { none, some, all };
     double value = 0;
@@ -28,6 +28,8 @@ struct TransformValue {
 
 struct TransformState {
     std::array<TransformValue, transform_field_count> values{};
+    /// X and Y are the position in the world instead of the position in the parent.
+    bool world = false;
     bool operator==(const TransformState&) const = default;
 };
 

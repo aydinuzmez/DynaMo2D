@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With World chosen, X and Y below the viewport show and set the world position. With Local they stay the position in the parent, like the Inspector.
 - Paint stays available in Weights while a bone is selected, such as in Test pose. The selected bone becomes the bone to paint.
 - Create bone works in a project without a skeleton. The first drag creates the skeleton and its bone in one step.
 - Graph fits its value axis to the visible curves, including Bézier overshoot. Before, it always kept -1 to 1 in view.
