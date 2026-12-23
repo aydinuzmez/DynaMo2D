@@ -5,6 +5,7 @@
 #include "mesh_editor.hpp"
 #include "image_trace_bar.hpp"
 #include "pick_bar.hpp"
+#include "settings_bar.hpp"
 #include "weight_fix_bar.hpp"
 #include "foundation/core.hpp"
 #include "rig_controls.hpp"
@@ -3173,12 +3174,21 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         const auto* weights_dock = window.findChild<QDockWidget*>(QStringLiteral("dynamo.viewport-weights"));
         auto* fix_bar = dynamic_cast<foundation::WeightFixBar*>(window.findChild<QWidget*>("dynamo.weight-fix"));
         auto* trace_bar = dynamic_cast<foundation::ImageTraceBar*>(window.findChild<QWidget*>("dynamo.image-trace"));
+        auto* ghost_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.ghosts"));
+        auto* mix_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.mix"));
         auto* pick_bar = dynamic_cast<foundation::PickBar*>(window.findChild<QWidget*>("dynamo.pick"));
         router = std::make_unique<foundation::input::InputRouter>(
             actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
             [viewport](QEvent& event) { return viewport->route_pointer(event); },
-            [viewport, weights_dock, fix_bar, trace_bar, pick_bar](QObject* target) {
+            [viewport, weights_dock, fix_bar, trace_bar, pick_bar, ghost_bar, mix_bar](QObject* target) {
                 const auto* widget = qobject_cast<QWidget*>(target);
+                // Escape in the viewport also ends the mix preview, because the pose cannot be edited during it.
+                for (auto* bar : {ghost_bar, mix_bar})
+                    if (bar && bar->isVisible() &&
+                        ((bar == mix_bar && target == viewport) || (widget && bar->isAncestorOf(widget)))) {
+                        bar->close_later();
+                        return true;
+                    }
                 // The hierarchy can hold the focus here, because an object can be picked in it.
                 if (pick_bar && pick_bar->isVisible() &&
                     (target == viewport || qobject_cast<QTreeView*>(target) || (widget && pick_bar->isAncestorOf(widget)))) {

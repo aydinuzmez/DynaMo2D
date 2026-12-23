@@ -231,6 +231,14 @@ or the centralized `InputRouter` input model.
   when playback starts or when nothing that can be animated is selected.
 - **New Empty Track** opens the same list and adds the track without a key.
 
+### Set ghost poses and preview a mix
+
+- **Ghost Skeleton Options** opens a bar below the viewport and shows the ghosts when they are off. Every change shows on
+  the character at once and is kept for the next start. Close, or Escape in the bar, hides the bar and keeps the ghosts.
+- **Preview Animation Mix** opens a bar with up to two layers of other clips of the rig. It follows the playhead. The pose
+  cannot be edited or keyed during the preview. Close, Escape, playback or any change of the project ends it and brings
+  back the pose of the open clip.
+
 ### Add or edit an animation event
 
 - **New Event** in **+ Add** or the Clip menu puts an event at the playhead as one undo step and selects it. The Inspector

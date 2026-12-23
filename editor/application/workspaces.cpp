@@ -257,7 +257,7 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     auto* center = window_.centralWidget();
     strip_ = new ToolStrip(center, actions);
     if (center && center->layout()) {
-        for (const auto* bar : {"dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick"})
+        for (const auto* bar : {"dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix"})
             if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) center->layout()->addWidget(widget);
         center->layout()->addWidget(strip_);
     }

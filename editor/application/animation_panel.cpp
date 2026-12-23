@@ -1,6 +1,7 @@
 #include <QEventLoop>
 #include <QDir>
 #include <QFileInfo>
+#include <QColorDialog>
 #include <QFileDialog>
 #include <QSaveFile>
 #include "audio_output.hpp"
@@ -11,6 +12,7 @@
 #include "key_section.hpp"
 #include "property_picker.hpp"
 #include "property_rows.hpp"
+#include "settings_bar.hpp"
 #include "dock_tab_header.hpp"
 #include "menu_organizer.hpp"
 #ifdef FOUNDATION_PYTHON
@@ -1795,6 +1797,10 @@ struct AnimationPanel::State {
     QPushButton* overview{};
     QAction* add_property_menu{};
     PropertyPicker* property_picker{};
+    QPointer<SettingsBar> ghost_bar, mix_bar;
+    /// The clips that the mix preview offers, and the state they belong to.
+    std::vector<std::shared_ptr<const CompiledAnimation>> mix_choices;
+    std::tuple<std::uint64_t, Revision, ObjectId> mix_context;
     /// The rows of the property list. An empty track gets no first key.
     std::vector<std::pair<ObjectId, AnimationChannel>> picker_properties;
     bool picker_adds_empty_track{};
@@ -1895,7 +1901,7 @@ struct AnimationPanel::State {
 
     bool master_clip_context() const {
         return animating() && data && compiled && !timer.isActive() && !incoming &&
-            !viewport.previewed_character();
+            !viewport.previewed_character() && !mixing();
     }
 
     void copy_bone_pose() {
@@ -2650,6 +2656,8 @@ struct AnimationPanel::State {
             viewport.blend_clip(incoming, incoming_clock.time(),
                                 static_cast<double>(transition_progress) /
                                     static_cast<double>(transition_ticks));
+        show_mix();
+        if (ghost_bar && !animating()) ghost_bar->close_bar();
         refresh_time_fields();
         refresh_mode_state();
         if (clip_picker) {
@@ -3273,109 +3281,163 @@ struct AnimationPanel::State {
     bool mix_preview_available() const {
         return animating() && compiled && !timer.isActive() && !incoming;
     }
+    /// The character shows a mix, so its pose must not be edited or keyed.
+    bool mixing() const { return mix_bar && !mix_bar->isHidden(); }
     void preview_mix() {
         if (!mix_preview_available()) return;
-        const auto session = viewport.project_session();
-        const auto stamp = viewport.document().revision();
-        const auto source = id;
-        const auto tick = playback.time();
-        QDialog dialog(&panel);
-        dialog.setWindowTitle("Preview Animation Mix");
-        dialog.setObjectName("animation.mix_preview");
-        QFormLayout form(&dialog);
-        QComboBox target(&dialog);
-        target.setObjectName("animation.mix.target");
-        target.setAccessibleName("Target animation");
-        std::vector<std::shared_ptr<const CompiledAnimation>> choices;
+        mix_choices.clear();
+        QStringList names;
         for (const auto candidate : ids) {
-            if (candidate == source) continue;
+            if (candidate == id) continue;
             const auto record = viewport.document().object(candidate);
             const auto* animation = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
             if (!animation || animation->rig != compiled->clip().rig) continue;
             const auto result = compile_animation(viewport.document(), candidate);
             if (!result) continue;
-            choices.push_back(*result);
-            target.addItem(QString::fromStdString(record->name));
+            mix_choices.push_back(*result);
+            names.push_back(QString::fromStdString(record->name));
         }
-        if (choices.empty()) {
-            status->setText("No other compatible animation to preview.");
-            return;
+        if (mix_choices.empty()) {
+            mix_bar->close_bar();
+            return reject_timing("No other animation of this rig to preview.");
         }
-        form.addRow("Target animation", &target);
-        QSpinBox weight(&dialog);
-        weight.setObjectName("animation.mix.weight");
-        weight.setAccessibleName("Target weight");
-        weight.setRange(0, 100);
-        weight.setSuffix("%");
-        weight.setValue(50);
-        form.addRow("Layer 1 midpoint weight", &weight);
-        QComboBox mode(&dialog), second_target(&dialog), second_mode(&dialog);
-        mode.setObjectName("animation.mix.mode");
-        second_target.setObjectName("animation.mix.second_target");
-        second_mode.setObjectName("animation.mix.second_mode");
-        mode.addItems({"Override", "Additive"});
-        second_mode.addItems({"Override", "Additive"});
-        second_target.addItem("None");
-        for (int i = 0; i < target.count(); ++i) second_target.addItem(target.itemText(i));
-        form.addRow("Layer 1 blend", &mode);
-        form.addRow("Layer 2 animation", &second_target);
-        form.addRow("Layer 2 blend", &second_mode);
-        QSpinBox first_start(&dialog), first_end(&dialog), second_start(&dialog),
-            second_mid(&dialog), second_end(&dialog), phase(&dialog);
-        const auto percent = [](QSpinBox& field, const char* name, int initial) {
-            field.setObjectName(QString::fromLatin1(name));
-            field.setRange(0, 100);
-            field.setSuffix("%");
-            field.setValue(initial);
+        mix_context = {viewport.project_session(), viewport.document().revision(), id};
+        const auto fill = [&](const char* name, const QStringList& items) {
+            auto* box = mix_bar->findChild<QComboBox*>(QString::fromLatin1(name));
+            const QSignalBlocker blocked(box);
+            const auto previous = box->currentText();
+            box->clear();
+            box->addItems(items);
+            box->setCurrentIndex(std::max(0, box->findText(previous)));
         };
-        percent(first_start, "animation.mix.first_start", 0);
-        percent(first_end, "animation.mix.first_end", 100);
-        percent(second_start, "animation.mix.second_start", 0);
-        percent(second_mid, "animation.mix.second_mid", 50);
-        percent(second_end, "animation.mix.second_end", 100);
-        percent(phase, "animation.mix.phase", 50);
-        form.addRow("Layer 1 start weight", &first_start);
-        form.addRow("Layer 1 end weight", &first_end);
-        form.addRow("Layer 2 start weight", &second_start);
-        form.addRow("Layer 2 midpoint weight", &second_mid);
-        form.addRow("Layer 2 end weight", &second_end);
-        form.addRow("Weight curve position", &phase);
-        QLabel explanation("Layers evaluate in order at the current playhead. Weight curves interpolate between start, midpoint and end. Closing restores the active clip pose.", &dialog);
-        explanation.setWordWrap(true);
-        form.addRow(&explanation);
-        QDialogButtonBox buttons(QDialogButtonBox::Close, &dialog);
-        form.addRow(&buttons);
-        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        const auto update = [&] {
-            if (!mix_preview_available() || viewport.project_session() != session ||
-                viewport.document().revision() != stamp || id != source || playback.time() != tick) {
-                dialog.reject();
-                return;
-            }
-            const auto curve_weight = [&](int start, int middle, int end) {
-                const double t = static_cast<double>(phase.value()) / 50;
-                return (t <= 1 ? std::lerp(static_cast<double>(start), static_cast<double>(middle), t)
-                               : std::lerp(static_cast<double>(middle), static_cast<double>(end), t - 1)) / 100;
-            };
-            std::vector<ViewportScene::PreviewLayer> layers;
-            const auto append = [&](int index, int blend, double amount) {
-                if (index < 0) return;
-                const auto& selected = choices.at(static_cast<std::size_t>(index));
-                layers.push_back({selected, std::clamp(tick, AnimationTick{}, selected->clip().duration), amount,
-                    blend == 0 ? AnimationBlend::override_value : AnimationBlend::additive});
-            };
-            append(target.currentIndex(), mode.currentIndex(), curve_weight(first_start.value(), weight.value(), first_end.value()));
-            append(second_target.currentIndex() - 1, second_mode.currentIndex(),
-                   curve_weight(second_start.value(), second_mid.value(), second_end.value()));
-            viewport.preview_layers(std::move(layers));
+        fill("animation.mix.target", names);
+        fill("animation.mix.second_target", QStringList{"None"} + names);
+        if (ghost_bar) ghost_bar->close_bar();
+        mix_bar->open();
+        show_mix();
+    }
+    /// Shows the mix at the playhead, or closes the bar when its clips changed or playback runs.
+    void show_mix() {
+        if (!mixing()) return;
+        if (!mix_preview_available() ||
+            mix_context != std::tuple{viewport.project_session(), viewport.document().revision(), id})
+            return mix_bar->hide();
+        const auto choice = [&](const char* name) {
+            return mix_bar->findChild<QComboBox*>(QString::fromLatin1(name))->currentIndex();
         };
-        for (auto* choice : {&target, &mode, &second_target, &second_mode})
-            QObject::connect(choice, &QComboBox::currentIndexChanged, &dialog, update);
-        for (auto* field : {&weight, &first_start, &first_end, &second_start, &second_mid, &second_end, &phase})
-            QObject::connect(field, &QSpinBox::valueChanged, &dialog, update);
-        update();
-        dialog.exec();
-        draw();
+        const auto percent = [&](const char* name) {
+            return static_cast<double>(mix_bar->findChild<QSpinBox*>(QString::fromLatin1(name))->value());
+        };
+        const auto curve_weight = [&](double start, double middle, double end) {
+            const double t = percent("animation.mix.phase") / 50;
+            return (t <= 1 ? std::lerp(start, middle, t) : std::lerp(middle, end, t - 1)) / 100;
+        };
+        std::vector<ViewportScene::PreviewLayer> layers;
+        const auto append = [&](int index, int blend, double amount) {
+            if (index < 0) return;
+            const auto& selected = mix_choices.at(static_cast<std::size_t>(index));
+            layers.push_back({selected, std::clamp(playback.time(), AnimationTick{}, selected->clip().duration), amount,
+                blend == 0 ? AnimationBlend::override_value : AnimationBlend::additive});
+        };
+        append(choice("animation.mix.target"), choice("animation.mix.mode"),
+               curve_weight(percent("animation.mix.first_start"), percent("animation.mix.weight"),
+                            percent("animation.mix.first_end")));
+        append(choice("animation.mix.second_target") - 1, choice("animation.mix.second_mode"),
+               curve_weight(percent("animation.mix.second_start"), percent("animation.mix.second_mid"),
+                            percent("animation.mix.second_end")));
+        viewport.preview_layers(std::move(layers));
+    }
+    void create_mix_bar(QWidget& owner) {
+        mix_bar = new SettingsBar(&owner, "dynamo.mix", "Mix preview");
+        const auto choice = [&](const QString& label, const char* name, const QString& accessible, const QStringList& items) {
+            auto* box = new QComboBox(mix_bar);
+            box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            box->setMinimumContentsLength(items.empty() ? 12 : 8);
+            box->addItems(items);
+            mix_bar->add(label, box, QString::fromLatin1(name), accessible);
+            QObject::connect(box, &QComboBox::currentIndexChanged, &panel, [this] { show_mix(); });
+        };
+        const auto percent = [&](const QString& label, const char* name, const QString& accessible, int value) {
+            auto* field = new QSpinBox(mix_bar);
+            field->setRange(0, 100);
+            field->setSuffix("%");
+            field->setValue(value);
+            mix_bar->add(label, field, QString::fromLatin1(name), accessible);
+            QObject::connect(field, &QSpinBox::valueChanged, &panel, [this] { show_mix(); });
+        };
+        choice("with", "animation.mix.target", "Layer 1 animation", {});
+        choice({}, "animation.mix.mode", "Layer 1 blend", {"Override", "Additive"});
+        percent("Weight at start", "animation.mix.first_start", "Layer 1 start weight", 0);
+        percent("middle", "animation.mix.weight", "Layer 1 midpoint weight", 50);
+        percent("end", "animation.mix.first_end", "Layer 1 end weight", 100);
+        mix_bar->add_row();
+        choice("Layer 2", "animation.mix.second_target", "Layer 2 animation", {});
+        choice({}, "animation.mix.second_mode", "Layer 2 blend", {"Override", "Additive"});
+        percent("Weight at start", "animation.mix.second_start", "Layer 2 start weight", 0);
+        percent("middle", "animation.mix.second_mid", "Layer 2 midpoint weight", 50);
+        percent("end", "animation.mix.second_end", "Layer 2 end weight", 100);
+        mix_bar->add_row();
+        percent("Position between start and end", "animation.mix.phase", "Weight curve position", 50);
+        // Closing brings back the pose of the open clip.
+        mix_bar->closed = [this] { draw(); };
+    }
+    void open_ghost_settings() {
+        if (mix_bar) mix_bar->close_bar();
+        // The settings show on the character, so the ghosts must be visible.
+        if (!ghosting) static_cast<void>(actions.invoke("animation.ghosting"));
+        ghost_bar->open();
+    }
+    void change_ghosts(const std::function<void(ViewportScene::GhostOptions&)>& change) {
+        change(ghost_options);
+        write_ghost_preferences();
+        viewport.configure_ghosts(ghost_options);
+    }
+    void create_ghost_bar(QWidget& owner) {
+        using Options = ViewportScene::GhostOptions;
+        ghost_bar = new SettingsBar(&owner, "dynamo.ghosts", "Ghost poses");
+        const auto number = [&](const QString& label, const char* name, const QString& accessible, int minimum,
+                                int maximum, int Options::*value, const QString& suffix = {}) {
+            auto* field = new QSpinBox(ghost_bar);
+            field->setRange(minimum, maximum);
+            field->setSuffix(suffix);
+            field->setValue(ghost_options.*value);
+            ghost_bar->add(label, field, QString::fromLatin1(name), accessible);
+            QObject::connect(field, &QSpinBox::valueChanged, &panel, [this, value](int next) {
+                change_ghosts([&](Options& options) { options.*value = next; });
+            });
+        };
+        const auto color = [&](const QString& label, const char* name, const QString& accessible,
+                               std::uint32_t Options::*value) {
+            auto* button = new QToolButton(ghost_bar);
+            const auto show = [this, button, value] {
+                const auto text = QStringLiteral("#%1").arg(ghost_options.*value, 6, 16, QLatin1Char('0'));
+                button->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #56616f; border-radius: 3px;"
+                                                     " min-width: 24px; min-height: 16px; }"
+                                                     "QToolButton:focus { border-color: #9acbff; }").arg(text));
+                button->setToolTip(text);
+            };
+            show();
+            button->setFocusPolicy(Qt::StrongFocus);
+            ghost_bar->add(label, button, QString::fromLatin1(name), accessible);
+            QObject::connect(button, &QToolButton::clicked, &panel, [this, accessible, value, show] {
+                const auto picked = QColorDialog::getColor(QColor::fromRgb(ghost_options.*value), panel.window(), accessible);
+                if (!picked.isValid()) return;
+                change_ghosts([&](Options& options) { options.*value = picked.rgb() & 0xffffffU; });
+                show();
+            });
+        };
+        number("Before", "ghost.previous", "Previous poses", 0, 4, &Options::previous);
+        color({}, "ghost.past_color", "Past ghost color", &Options::past_rgb);
+        number("After", "ghost.next", "Next poses", 0, 4, &Options::next);
+        color({}, "ghost.future_color", "Future ghost color", &Options::future_rgb);
+        number("Every", "ghost.spacing", "Spacing in frames", 1, 24, &Options::spacing, " fr");
+        number("Opacity", "ghost.opacity", "Opacity", 10, 100, &Options::opacity, "%");
+        auto* textured = new QCheckBox("With images", ghost_bar);
+        textured->setChecked(ghost_options.textured);
+        ghost_bar->add({}, textured, "ghost.textured", "Textured ghosts");
+        QObject::connect(textured, &QCheckBox::toggled, &panel, [this](bool on) {
+            change_ghosts([&](Options& options) { options.textured = on; });
+        });
     }
     void crossfade() {
         if (!animating() || !compiled)
@@ -3744,6 +3806,10 @@ struct AnimationPanel::State {
     }
     bool bone_edit(std::span<const ViewportScene::BoneTransformEdit> edits) {
         if (!animating() || !data) return false;
+        if (mixing()) {
+            reject_timing("Close the mix preview to edit the pose.");
+            return false;
+        }
         std::map<std::pair<ObjectId, AnimationChannel>, double> staged;
         for (const auto& [bone, setup, original, value] : edits) {
             if (value.translation != original.translation) {
@@ -3878,6 +3944,7 @@ struct AnimationPanel::State {
         if (!animating()) return "Switch to Animate.";
         if (!data || !compiled) return "Choose an animation clip.";
         if (incoming) return "Stop playback to end the transition.";
+        if (mixing()) return "Close the mix preview.";
         if (timer.isActive()) return "Pause playback.";
         if (const auto actor = viewport.previewed_character()) {
             const auto record = viewport.document().object(actor);
@@ -5153,53 +5220,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.ghosting = !s.ghosting;
             s.viewport.ghosting(s.ghosting);
         }, {}, input::EditorMode::animate});
-    add("animation.ghost_options", "Ghost Skeleton Options…", {}, {}, [&s] {
-        QDialog dialog(&s.panel);
-        dialog.setWindowTitle("Ghost Skeleton Options");
-        QFormLayout form(&dialog);
-        const auto spin = [&](const char* name, const char* label, int minimum, int maximum, int value) {
-            auto* field = new QSpinBox(&dialog);
-            field->setObjectName(QString::fromLatin1(name));
-            field->setAccessibleName(QString::fromLatin1(label));
-            field->setRange(minimum, maximum);
-            field->setValue(value);
-            form.addRow(QString::fromLatin1(label), field);
-            return field;
-        };
-        auto* previous = spin("ghost.previous", "Previous poses", 0, 4, s.ghost_options.previous);
-        auto* next = spin("ghost.next", "Next poses", 0, 4, s.ghost_options.next);
-        auto* spacing = spin("ghost.spacing", "Spacing (frames)", 1, 24, s.ghost_options.spacing);
-        auto* opacity = spin("ghost.opacity", "Opacity (%)", 10, 100, s.ghost_options.opacity);
-        auto* past_color = new QLineEdit(&dialog);
-        past_color->setObjectName("ghost.past_color");
-        past_color->setAccessibleName("Past ghost color");
-        past_color->setText(QStringLiteral("%1").arg(s.ghost_options.past_rgb, 6, 16, QLatin1Char('0')));
-        form.addRow("Past ghost color", past_color);
-        auto* future_color = new QLineEdit(&dialog);
-        future_color->setObjectName("ghost.future_color");
-        future_color->setAccessibleName("Future ghost color");
-        future_color->setText(QStringLiteral("%1").arg(s.ghost_options.future_rgb, 6, 16, QLatin1Char('0')));
-        form.addRow("Future ghost color", future_color);
-        auto* textured = new QCheckBox("Textured ghosts", &dialog);
-        textured->setObjectName("ghost.textured");
-        textured->setAccessibleName("Textured ghosts");
-        textured->setChecked(s.ghost_options.textured);
-        form.addRow(textured);
-        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        form.addRow(&buttons);
-        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        if (dialog.exec() != QDialog::Accepted) return;
-        bool ok1 = false, ok2 = false;
-        auto past = past_color->text().toUInt(&ok1, 16);
-        auto future = future_color->text().toUInt(&ok2, 16);
-        if (!ok1 || !ok2) return;
-        s.ghost_options = {previous->value(), next->value(), spacing->value(), opacity->value(),
-            static_cast<std::uint32_t>(past), static_cast<std::uint32_t>(future), textured->isChecked()};
-        s.write_ghost_preferences();
-        s.viewport.configure_ghosts(s.ghost_options);
-    }, input::EditorMode::animate);
-    add("animation.mix_preview", "Preview Animation Mix…", {}, {}, [&s] { s.preview_mix(); }, input::EditorMode::animate);
+    add("animation.ghost_options", "Ghost Skeleton Options", {}, {}, [&s] { s.open_ghost_settings(); },
+        input::EditorMode::animate);
+    add("animation.mix_preview", "Preview Animation Mix", {}, {}, [&s] { s.preview_mix(); }, input::EditorMode::animate);
     add("animation.transition", "Crossfade to Clip…", {}, {}, [&s] { s.crossfade(); });
     add("animation.loop_start", "Set Loop Start", "Dopesheet", "Set Loop Start",
         [&s] { s.set_loop_marker(false); });
@@ -5822,6 +5845,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.draw();
     });
     s.load_preferences();
+    s.create_ghost_bar(owner);
+    s.create_mix_bar(owner);
     QWidget::setTabOrder(view_tabs, s.timeline);
     QWidget::setTabOrder(s.timeline, s.curve);
     place_channels(tabs->currentWidget() == s.graph_page);
@@ -5873,6 +5898,8 @@ AnimationPanel::~AnimationPanel() {
     // The Inspector can outlive this panel, and a field that loses the focus would still write.
     if (state_->key_section) state_->key_section->set(std::nullopt);
     if (state_->event_section) state_->event_section->set(std::nullopt);
+    for (auto* bar : {state_->ghost_bar.data(), state_->mix_bar.data()})
+        if (bar) bar->closed = {};
 }
 double AnimationPanel::deformation_value(ObjectId target, AnimationChannel channel, double setup) const {
     const auto& s = *state_;
@@ -6047,6 +6074,7 @@ void AnimationPanel::stage_authoring_values(std::span<const AnimationPreviewValu
     auto& s = *state_;
     if (!s.animating() || !s.data)
         return;
+    if (s.mixing()) return s.reject_timing("Close the mix preview to edit the pose.");
     for (const auto& value : values) {
         if (!can_edit_inspector_channel(value.target, value.channel) || !std::isfinite(value.value) ||
             (value.channel == AnimationChannel::attachment) != value.attachment.has_value())
@@ -7518,24 +7546,16 @@ bool AnimationPanel::exercise_ghosting() {
     const auto bone = s.active_track()->target;
     const auto pose = s.viewport.inspector_bone_tip(bone);
     if (!pose || !s.actions.invoke("animation.ghosting")) return fail("enable");
-    bool options_set = false;
-    QTimer::singleShot(0, this, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        const std::array fields{std::pair{"ghost.previous", 2}, std::pair{"ghost.next", 1},
-                                std::pair{"ghost.spacing", 1}, std::pair{"ghost.opacity", 64}};
-        for (const auto& [name, value] : fields) {
-            auto* field = dialog->findChild<QSpinBox*>(QString::fromLatin1(name));
-            if (!field) { dialog->reject(); return; }
-            field->setValue(value);
-        }
-        auto* buttons = dialog->findChild<QDialogButtonBox*>();
-        if (!buttons) { dialog->reject(); return; }
-        options_set = true;
-        buttons->button(QDialogButtonBox::Ok)->click();
-    });
-    if (!s.actions.invoke("animation.ghost_options") || !options_set || s.viewport.ghost_opacity() != 64)
-        return fail("options");
+    if (!s.actions.invoke("animation.ghost_options") || QApplication::activeModalWidget() || !s.ghosting ||
+        s.ghost_bar->isHidden()) return fail("open options");
+    for (const auto& [name, value] : std::array{std::pair{"ghost.previous", 2}, std::pair{"ghost.next", 1},
+                                                std::pair{"ghost.spacing", 1}, std::pair{"ghost.opacity", 64}}) {
+        auto* field = s.ghost_bar->findChild<QSpinBox*>(QString::fromLatin1(name));
+        if (!field) return fail("option fields");
+        field->setValue(value);
+    }
+    // Each change shows at once, without a button to confirm it.
+    if (s.viewport.ghost_opacity() != 64 || project.revision() != revision) return fail("options");
     const auto samples = [&](AnimationTick at) {
         std::set<std::pair<AnimationTick, bool>> actual;
         for (const auto& ghost : s.viewport.ghost_bones()) actual.emplace(ghost.time, ghost.future);
@@ -7569,7 +7589,7 @@ bool AnimationPanel::exercise_ghosting() {
         project.history_usage().redo_entries != history.redo_entries)
         return fail("pending edit isolation");
     s.mode();
-    if (!s.viewport.ghost_bones().empty()) return fail("Setup clears ghosts");
+    if (!s.viewport.ghost_bones().empty() || !s.ghost_bar->isHidden()) return fail("Setup clears ghosts");
     qInfo("Native configurable skeleton ghost sampling verified during playback and pending edits");
     return true;
 }
@@ -7604,15 +7624,14 @@ bool AnimationPanel::exercise_mix_preview() {
         return std::hypot(actual.x - expected.x, actual.y - expected.y) < 1e-6;
     };
     bool observed = false;
-    QTimer::singleShot(0, this, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        auto* target = dialog->findChild<QComboBox*>("animation.mix.target");
-        auto* weight = dialog->findChild<QSpinBox*>("animation.mix.weight");
-        auto* buttons = dialog->findChild<QDialogButtonBox*>();
-        if (!target || !weight || !buttons || target->findText("Locomotion") < 0) {
-            dialog->reject();
-            return;
+    if (!s.actions.invoke("animation.mix_preview") || QApplication::activeModalWidget() || !s.mixing())
+        return fail("open bar");
+    {
+        auto* bar = s.mix_bar.data();
+        auto* target = bar->findChild<QComboBox*>("animation.mix.target");
+        auto* weight = bar->findChild<QSpinBox*>("animation.mix.weight");
+        if (!target || !weight || target->findText("Locomotion") < 0) {
+            return fail("bar fields");
         }
         target->setCurrentIndex(target->findText("Locomotion"));
         const auto check_weight = [&](int percent, double y) {
@@ -7625,17 +7644,15 @@ bool AnimationPanel::exercise_mix_preview() {
         };
         // The fixture keys Locomotion root Y to +20 at tick 12000. Idle has no root Y track.
         observed = check_weight(0, 0) && check_weight(25, 5) && check_weight(75, 15) && check_weight(100, 20);
-        auto* mode = dialog->findChild<QComboBox*>("animation.mix.mode");
-        auto* second = dialog->findChild<QComboBox*>("animation.mix.second_target");
-        auto* second_mode = dialog->findChild<QComboBox*>("animation.mix.second_mode");
-        auto* phase = dialog->findChild<QSpinBox*>("animation.mix.phase");
-        auto* first_start = dialog->findChild<QSpinBox*>("animation.mix.first_start");
-        auto* first_end = dialog->findChild<QSpinBox*>("animation.mix.first_end");
-        auto* second_mid = dialog->findChild<QSpinBox*>("animation.mix.second_mid");
+        auto* mode = bar->findChild<QComboBox*>("animation.mix.mode");
+        auto* second = bar->findChild<QComboBox*>("animation.mix.second_target");
+        auto* second_mode = bar->findChild<QComboBox*>("animation.mix.second_mode");
+        auto* phase = bar->findChild<QSpinBox*>("animation.mix.phase");
+        auto* first_start = bar->findChild<QSpinBox*>("animation.mix.first_start");
+        auto* first_end = bar->findChild<QSpinBox*>("animation.mix.first_end");
+        auto* second_mid = bar->findChild<QSpinBox*>("animation.mix.second_mid");
         if (!mode || !second || !second_mode || !phase || !first_start || !first_end || !second_mid) {
-            observed = false;
-            dialog->reject();
-            return;
+            return fail("layer fields");
         }
         const auto delta_matches = [&](double y) {
             const auto tip = s.viewport.inspector_bone_tip(root_id);
@@ -7659,9 +7676,14 @@ bool AnimationPanel::exercise_mix_preview() {
         observed = observed && delta_matches(7);
         phase->setValue(75);
         observed = observed && delta_matches(13);
-        buttons->button(QDialogButtonBox::Close)->click();
-    });
-    if (!s.actions.invoke("animation.mix_preview") || !observed) return fail("numeric blend weights");
+        // The mix is only a preview, so the pose cannot be edited or keyed from it.
+        const std::array edit{ViewportScene::BoneTransformEdit{root_id, {}, {}, {{}, {3, 5}}}};
+        if (s.bone_edit(edit) || !s.pending.empty() || !s.mixing() || !delta_matches(13)) return fail("edit during preview");
+        auto* close = bar->findChild<QPushButton*>("dynamo.mix.close");
+        if (!close) return fail("Close button");
+        close->click();
+    }
+    if (!observed || s.mixing()) return fail("numeric blend weights");
     const auto restored = s.viewport.inspector_bone_tip(root_id);
     if (!restored || !close_to(*restored, *before) || s.id != clip || s.playback.time() != tick)
         return fail("restored clip and pose");
