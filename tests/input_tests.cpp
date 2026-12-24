@@ -129,6 +129,35 @@ TEST(Input, ModeAvailabilityAcrossBoundActionsAndShortcuts) {
     EXPECT_TRUE(toolbar.isEnabled());
     EXPECT_FALSE(actions.invoke("animate.key"));
 }
+TEST(Input, BoundMarksFollowEveryWayToChangeAState) {
+    ActionRegistry actions;
+    bool world = true;
+    QAction local_button, world_button, toggle_row;
+    ASSERT_TRUE(actions.add({"axes.local", "Local", {}, {}, InputContext::viewport, false, false,
+        [&](Trigger) { world = false; }, {}, {}, [&] { return !world; }}));
+    ASSERT_TRUE(actions.add({"axes.world", "World", {}, {}, InputContext::viewport, false, false,
+        [&](Trigger) { world = true; }, {}, {}, [&] { return world; }}));
+    ASSERT_TRUE(actions.add({"axes.toggle", "Use World", {}, {}, InputContext::viewport, false, false,
+        [&](Trigger) { world = !world; }, {}, {}, [&] { return world; }}));
+    actions.bind(local_button, "axes.local");
+    actions.bind(world_button, "axes.world");
+    actions.bind(toggle_row, "axes.toggle");
+    const auto shows = [&](bool expected) {
+        return world == expected && world_button.isChecked() == expected && toggle_row.isChecked() == expected &&
+            local_button.isChecked() != expected;
+    };
+    EXPECT_TRUE(shows(true));
+    // A key and the search call invoke. A button and a menu trigger their own control.
+    EXPECT_TRUE(actions.invoke("axes.local"));
+    EXPECT_TRUE(shows(false));
+    toggle_row.trigger();
+    EXPECT_TRUE(shows(true));
+    local_button.trigger();
+    EXPECT_TRUE(shows(false));
+    // The chosen one stays chosen when it is pressed again.
+    local_button.trigger();
+    EXPECT_TRUE(shows(false));
+}
 TEST(Input, ContextConflictsAndReset) {
     ActionRegistry actions;
     const auto no_op = [](Trigger) {};

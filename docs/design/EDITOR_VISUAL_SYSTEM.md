@@ -94,7 +94,8 @@ come from `editor/input/tool_layout.hpp`, which command search and the generated
 - Blue means on. Neighbors of which exactly one is always chosen form a joined bar without gaps (`ToolItem::choice`). The
   chosen one has a gray fill and a 2 px line below it, never blue. The bar wraps as one piece. It
   keeps its look while its tool is off, because a click on it starts the tool. Gray text means that a control cannot be
-  used. The brush kinds of the Weights tab use the bar.
+  used. The brush kinds of the Weights tab, Local and World, and Move, Rotate and Scale of a warp grid use the
+  bar. The bone tools keep separate buttons, because Create bone and the point tools can replace them.
 - In Animate the strip keeps the height of its tallest group, so switching between bones, mesh points and warp grid
   does not resize the viewport. In a narrow window this can leave an empty row.
 - Less frequent commands are in a group's menu button, such as **More** and **Fix weights**.

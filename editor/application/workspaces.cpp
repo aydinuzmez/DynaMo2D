@@ -1323,6 +1323,9 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     if (!world->isChecked() || local->isChecked()) return fail(__LINE__);
     local->click();
     if (world->isChecked() || !local->isChecked()) return fail(__LINE__);
+    // The menu switch and the search move the mark of the bar at once.
+    if (!actions.invoke("viewport.world_axes") || !world->isChecked() || local->isChecked() ||
+        !actions.invoke("editor.tools.local_axes") || world->isChecked() || !local->isChecked()) return fail(__LINE__);
     if (was_world) world->click();
     auto* pose = strip_->button("character.pose_mode");
     const bool was_posed = viewport_.authoring_pose();

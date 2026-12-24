@@ -45,7 +45,8 @@ namespace tool_items {
 inline constexpr ToolItem rig_tools[] = {
     {"tool.create", "Create bone"}, {"tool.translate", "Move"}, {"tool.rotate", "Rotate"},
     {"tool.scale", "Scale"}, {"tool.shear", "Shear"}, {"tool.keep_children", "Don't move"}};
-inline constexpr ToolItem axes[] = {{"editor.tools.local_axes", "Local"}, {"editor.tools.world_axes", "World"}};
+inline constexpr ToolItem axes[] = {
+    {"editor.tools.local_axes", "Local", true}, {"editor.tools.world_axes", "World", true}};
 inline constexpr ToolItem test_pose[] = {{"character.pose_mode", "Test pose"}};
 inline constexpr ToolItem pose_more[] = {{"character.reset_pose"}, {"character.commit_pose"}};
 inline constexpr ToolItem mesh_edit[] = {
@@ -82,10 +83,11 @@ inline constexpr ToolItem point_more[] = {
     {"ffd.copy_pose"}, {"ffd.paste_pose"}, {nullptr},
     {"ffd.soft.radius"}, {"ffd.soft.exponent"}};
 inline constexpr ToolItem warp_setup[] = {
-    {"warp.translate", "Move"}, {"warp.rotate", "Rotate"}, {"warp.scale", "Scale"}, {"warp.soft.toggle", "Soft select"}};
+    {"warp.translate", "Move", true}, {"warp.rotate", "Rotate", true}, {"warp.scale", "Scale", true},
+    {"warp.soft.toggle", "Soft select"}};
 inline constexpr ToolItem warp_setup_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}, {nullptr}, {"warp.clear_offsets"}};
 inline constexpr ToolItem warp_shape[] = {
-    {"warp.translate", "Move"}, {"warp.rotate", "Rotate"}, {"warp.scale", "Scale"},
+    {"warp.translate", "Move", true}, {"warp.rotate", "Rotate", true}, {"warp.scale", "Scale", true},
     {"warp.soft.toggle", "Soft select"}, {"warp.reset_to_setup", "Reset"}};
 inline constexpr ToolItem warp_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}};
 } // namespace tool_items

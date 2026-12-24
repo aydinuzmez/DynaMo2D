@@ -218,7 +218,10 @@ bool ActionRegistry::invoke(const QString& id, Trigger trigger) const {
     if (found == actions_.end() ||
         (!(trigger == Trigger::release && found->second.momentary) && !available(found->second)))
         return false;
+    const bool has_state = static_cast<bool>(found->second.checked);
     found->second.run(trigger);
+    // Buttons and menus that show this state follow a key, the search and other actions at once.
+    if (has_state) refresh_availability();
     return true;
 }
 QAction* ActionRegistry::menu(QMenu& menu, Action action) {

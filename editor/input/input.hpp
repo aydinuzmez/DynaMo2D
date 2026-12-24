@@ -73,6 +73,7 @@ struct Action {
 class ActionRegistry {
   public:
     bool add(Action action);
+    /// Runs an available action. After an action with a `checked` state all bound controls show the current states.
     [[nodiscard]] bool invoke(const QString& id, Trigger trigger = Trigger::press) const;
     QAction* menu(QMenu& menu, Action action);
     void bind(QAction& item, const QString& id);

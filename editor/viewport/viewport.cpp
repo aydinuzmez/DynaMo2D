@@ -4436,8 +4436,6 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         add(id, label, {}, {}, [this, mode, toggle_mesh_tool] {
                 weight_brush_.mode = mode;
                 if (!weight_tool_active()) toggle_mesh_tool(MeshTool::weights);
-                // A key or the search also moves the mark in the tool strip.
-                else input_actions_->refresh_availability();
             }, InputContext::viewport, EditorMode::setup,
             [this] {
                 return weight_tool_active() ||

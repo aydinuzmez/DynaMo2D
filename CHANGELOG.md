@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Local and World, and Move, Rotate and Scale of a warp grid, form a joined bar like the brush kinds. The marks of the tool strip and the menus follow a key and the action search at once.
 - In the Weights tab, Add, Subtract, Replace and Smooth form one bar that marks the chosen kind, also while painting is off. Choosing a kind starts painting. Only Paint is blue, and only Paint ends painting.
 - Icon buttons beside View show and switch the bones in every tab, and the motion path and the ghosts in Animate. A right click on the ghosts opens their options (#319).
 - `M` shows or hides the motion path and `O` the ghosts in Animate. The ghost row of the View menu has a check mark while the ghosts are on (#319).

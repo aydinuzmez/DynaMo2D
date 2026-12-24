@@ -9011,6 +9011,11 @@ bool Viewport::exercise_nested_warp_viewport() {
             const auto a = std::ranges::find(lattice, ids[3], &LatticePoint::id);
             const auto b = std::ranges::find(lattice, ids[4], &LatticePoint::id);
             if (a == lattice.end() || b == lattice.end() || !invoke(transform)) return fail(__LINE__);
+            for (const auto* widget : QApplication::allWidgets())
+                if (const auto* button = qobject_cast<const QToolButton*>(widget))
+                    for (const auto* kind : {"warp.translate", "warp.rotate", "warp.scale"})
+                        if (button->property("actionId").toString() == QLatin1String(kind) &&
+                            button->isChecked() != (QLatin1String(kind) == QLatin1String(transform))) return fail(__LINE__);
             const auto world_of = [&](const LatticePoint& point) {
                 return group_affine.local_to_world(point.base + point.definition.offset);
             };
