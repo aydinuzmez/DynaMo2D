@@ -188,6 +188,10 @@ class Viewport final : public QWindow {
     void set_animation_target(std::function<void(ObjectId, Vector2)> handler) {
         scene_.animation_target = std::move(handler);
     }
+    /// Returns the open clip with the unkeyed pose and the running drag in it, or null when there is neither. The same
+    /// pose returns the same clip, so that the motion path is calculated once for it.
+    using PosedClip = std::function<std::shared_ptr<const CompiledAnimation>(const ViewportScene::PoseDrag&)>;
+    void set_posed_clip(PosedClip handler) { posed_clip_ = std::move(handler); }
     void configure_ghosts(ViewportScene::GhostOptions options) {
         scene_.configure_ghosts(options);
         schedule_draw();
@@ -952,6 +956,7 @@ class Viewport final : public QWindow {
     bool alternate_background_ = false, motion_path_ = false, framed_ = false;
     QElapsedTimer bar_change_;
     std::function<void()> display_changed_;
+    PosedClip posed_clip_;
     std::function<void()> edit_attachment_uv_;
     std::size_t pixel_draw_attempts_ = 0, pixel_presentations_ = 0, pixel_waits_ = 0, pixel_losses_ = 0;
     std::size_t pixel_hidden_polls_ = 0;

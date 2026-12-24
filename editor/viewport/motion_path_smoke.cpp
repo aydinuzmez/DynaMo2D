@@ -144,11 +144,63 @@ bool limb_keys() {
     return scene.motion_path(limb).bone == lower;
 }
 
+bool dragged() {
+    const auto fail = [](int line) {
+        qWarning() << "Motion path does not follow a drag" << line;
+        return false;
+    };
+    Fixture f;
+    constexpr AnimationTick duration = animation_ticks_per_second;
+    const auto rig = f.add("Rig", {}, SkeletonDefinition{});
+    const auto arm = f.add("Arm", rig, BoneDefinition{100});
+    const auto limb = f.add("Limb", rig, BoneDefinition{100}, {{}, {0, 300}});
+    ConstraintDefinition aim;
+    aim.bone = limb;
+    aim.position = {100, 300};
+    const auto constraint = f.add("Aim", rig, aim);
+    const auto id = f.add("Clip", {}, AnimationDefinition{rig, duration, 30, {},
+        {f.swing(arm, AnimationChannel::rotation, 0.4, duration)}, {}, 1000});
+    const auto clip = compile_animation(*f.project, id);
+    if (!clip || !constraint) return fail(__LINE__);
+    ViewportScene scene(std::move(f.project), {});
+    scene.prepare();
+    scene.animate_clip(*clip, 0);
+    scene.animation_edit = [](const auto&) { return true; };
+    const auto quiet = [&] { return scene.pose_drag().bones.empty() && !scene.pose_drag().target; };
+    const std::array selection{arm};
+    if (!quiet()) return fail(__LINE__);
+    scene.begin_transform(selection, arm, {}, 'g', true);
+    if (!quiet()) return fail(__LINE__);
+    scene.preview({20, 30});
+    const auto drag = scene.pose_drag();
+    if (drag.target || drag.bones.size() != 1 || drag.bones.front().id != arm ||
+        !same_place(drag.bones.front().value.translation - drag.bones.front().original.translation, {20, 30})) return fail(__LINE__);
+    // The clip with the drag in it moves the path, and the open clip keeps its keys.
+    const auto before = scene.motion_path(arm);
+    auto moved = (*clip)->clip();
+    moved.tracks.push_back({arm, AnimationChannel::translation_x, {{900, 0, 20.0}}});
+    const auto posed = compile_animation(*scene.document(), id, moved);
+    if (!posed) return fail(__LINE__);
+    const auto after = scene.motion_path(arm, *posed);
+    if (after.keys != before.keys || after.points.size() != before.points.size()) return fail(__LINE__);
+    for (std::size_t i = 0; i < after.points.size(); ++i)
+        if (!same_place(after.points[i].position - before.points[i].position, {20, 0})) return fail(__LINE__);
+    if (scene.motion_path(arm).points != before.points) return fail(__LINE__);
+    scene.finish(false);
+    if (!quiet()) return fail(__LINE__);
+    scene.begin_target(constraint);
+    scene.preview_target({40, 380});
+    const auto target = scene.pose_drag().target;
+    if (!target || target->first != constraint || !same_place(target->second, {40, 380})) return fail(__LINE__);
+    scene.finish_target(false);
+    return quiet() || fail(__LINE__);
+}
+
 } // namespace
 
 int run_motion_path_smoke() {
-    if (!physics() || !variants() || !limb_keys()) return 1;
-    qInfo("Motion paths and ghosts follow physics, skins, linked characters and IK limbs");
+    if (!physics() || !variants() || !limb_keys() || !dragged()) return 1;
+    qInfo("Motion paths and ghosts follow physics, skins, linked characters, IK limbs and a running drag");
     return 0;
 }
 

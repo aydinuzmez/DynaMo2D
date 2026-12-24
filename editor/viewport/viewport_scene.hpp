@@ -31,6 +31,12 @@ class ViewportScene {
     /// Receives the new position of an IK or aim target that was moved in a clip.
     std::function<void(ObjectId, Vector2)> animation_target;
     void clear_animation_edits();
+    /// The pose that the running drag would leave in the open clip: moved bones, or a moved target.
+    struct PoseDrag {
+        std::vector<BoneTransformEdit> bones;
+        std::optional<std::pair<ObjectId, Vector2>> target;
+    };
+    [[nodiscard]] PoseDrag pose_drag() const;
     struct PosedBone { ObjectId bone, owner; Transform2D value; };
     /// The unkeyed bone pose that is drawn over the clip.
     [[nodiscard]] std::vector<PosedBone> animation_pose() const;
@@ -204,9 +210,10 @@ class ViewportScene {
         [[nodiscard]] Vector2 at(AnimationTick time) const;
     };
     /// The motion path of a bone, of the bone that holds an image, or of the end of the limb that a constraint moves.
-    /// Empty without a clip, during a mix preview and for parts of another rig or off the screen. The path shows the keys of
-    /// the clip, not an unkeyed pose. It is calculated again only when the clip, the rig or the part is another one.
-    [[nodiscard]] const MotionPath& motion_path(ObjectId part);
+    /// Empty without a clip, during a mix preview and for parts of another rig or off the screen. `posed` is the open clip
+    /// with an unkeyed pose in it. The path follows that clip, and its keys stay those of the open clip. It is calculated
+    /// again only when a clip, the rig or the part is another one.
+    [[nodiscard]] const MotionPath& motion_path(ObjectId part, std::shared_ptr<const CompiledAnimation> posed = {});
     std::vector<BoneOverlay> bones;
     std::vector<TargetOverlay> targets;
     std::map<ObjectId, Transform2D> evaluated_points;
@@ -369,7 +376,7 @@ class ViewportScene {
     GhostOptions ghost_options_;
     MotionPath motion_path_;
     ObjectId motion_part_;
-    std::shared_ptr<const CompiledAnimation> motion_clip_;
+    std::shared_ptr<const CompiledAnimation> motion_clip_, motion_posed_;
     std::shared_ptr<const CompiledRig> motion_rig_;
     /// A copy of a shown pose with its skin, controls and weights, but without unkeyed edits and previews.
     [[nodiscard]] RigPose clip_pose(ObjectId owner, const RigPose& shown) const;

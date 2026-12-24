@@ -329,8 +329,9 @@ or the centralized `InputRouter` input model.
   the way of its tip, an image that of its bone, and a constraint that of the end of its limb. There is one dot per frame,
   so wide gaps are fast. Where the dots would touch, only the line stays, and zooming in brings them back. Large dots are
   keys of the part or of the IK target that moves it. The white ring is the playhead, and the two colors are those of the
-  ghosts. The path shows the keys, so an unkeyed pose leaves it. It is off at first, takes no click and is kept for the
-  next start. A clip of more than 1,200 frames has fewer dots with
+  ghosts. While a bone or a target is dragged, the path shows the way that a key of this pose would make, and an
+  unkeyed pose keeps showing it. The large dots stay at the keys of the clip. It is off at first, takes no click and is
+  kept for the next start. A clip of more than 1,200 frames has fewer dots with
   straight lines between them. With physics the path ends after ten minutes, where the
   character cannot be posed either.
 - Icons beside the View button show whether the motion path, the ghosts and the bones are on, and switch them. The bones

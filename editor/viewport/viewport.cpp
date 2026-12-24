@@ -403,7 +403,8 @@ bool Viewport::exercise_ghost_images() {
 }
 const ViewportScene::MotionPath& Viewport::motion_path() {
     scene_.prepare();
-    return scene_.motion_path(motion_path_ && !selected_.empty() ? selected_.front() : ObjectId{});
+    if (!motion_path_ || selected_.empty()) return scene_.motion_path({});
+    return scene_.motion_path(selected_.front(), posed_clip_ ? posed_clip_(scene_.pose_drag()) : nullptr);
 }
 void Viewport::draw_motion_path(double unit) {
     const auto& path = motion_path();

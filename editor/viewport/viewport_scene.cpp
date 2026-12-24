@@ -738,7 +738,12 @@ RigPose ViewportScene::clip_pose(ObjectId owner, const RigPose& shown) const {
     static_cast<void>(pose.select_skin(active_skin(owner)));
     return pose;
 }
-const ViewportScene::MotionPath& ViewportScene::motion_path(ObjectId part) {
+ViewportScene::PoseDrag ViewportScene::pose_drag() const {
+    if (!animation_ || adjusting_animation_) return {};
+    if (target_drag_) return {{}, std::pair{target_drag_->id, target_drag_->current}};
+    return {animation_drag_edits(), {}};
+}
+const ViewportScene::MotionPath& ViewportScene::motion_path(ObjectId part, std::shared_ptr<const CompiledAnimation> posed) {
     static const MotionPath none;
     if (!part || !animation_ || clip_preview_ || !preview_layers_.empty() || animation_instances || dirty_) return none;
     const auto record = project_->object(part);
@@ -750,9 +755,11 @@ const ViewportScene::MotionPath& ViewportScene::motion_path(ObjectId part) {
     const auto rig = rigs_.find(owner->second);
     if (rig == rigs_.end() || rig->second.definition->skeleton() != animation_->clip().rig) return none;
     const auto& definition = rig->second.definition;
-    if (motion_part_ == part && motion_path_.bone == bone && motion_clip_ == animation_ && motion_rig_ == definition)
+    if (motion_part_ == part && motion_path_.bone == bone && motion_clip_ == animation_ && motion_posed_ == posed &&
+        motion_rig_ == definition)
         return motion_path_;
     motion_part_ = part;
+    motion_posed_ = std::move(posed);
     motion_clip_ = animation_;
     motion_rig_ = definition;
     motion_path_ = {};
@@ -775,7 +782,7 @@ const ViewportScene::MotionPath& ViewportScene::motion_path(ObjectId part) {
     if (!pose.bone_active(index)) return motion_path_;
     AnimationMixer mixer;
     // A clip that is too long for physics keeps the part that can be sampled.
-    static_cast<void>(mixer.sample_times(pose, *animation_, times, [&](std::size_t i) {
+    static_cast<void>(mixer.sample_times(pose, motion_posed_ ? *motion_posed_ : *animation_, times, [&](std::size_t i) {
         motion_path_.points.push_back({times[i], pose.world()[index].local_to_world({pose.bone_length(index), 0})});
     }));
     // An IK limb is keyed on its target, so those keys belong to the bones of the limb and to the bone at its end.

@@ -1985,6 +1985,13 @@ struct AnimationPanel::State {
 
     ViewportScene::GhostOptions ghost_options;
     std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>> pending;
+    /// The last clip with an unkeyed pose in it, for the motion path.
+    struct {
+        std::shared_ptr<const CompiledAnimation> base;
+        AnimationTick time{};
+        decltype(pending) values;
+        std::shared_ptr<const CompiledAnimation> clip;
+    } posed_preview;
     AnimationTick pending_time{};
     /// The unkeyed state before one change, and the position in the project history at that moment.
     struct PoseStep {
@@ -4311,6 +4318,64 @@ struct AnimationPanel::State {
         }
         return keyed;
     }
+    /// The key that an unkeyed value becomes at the playhead. It keeps the identity and curve of a key that is there.
+    [[nodiscard]] AnimationKey pending_key(const TrackId& target, const std::variant<double, std::string>& value,
+                                           std::uint64_t& watermark) const {
+        const auto [bone, channel] = target;
+        const auto track = std::ranges::find_if(
+            data->tracks, [&](const auto& row) { return row.target == bone && row.channel == channel; });
+        const auto existing = track == data->tracks.end() ? nullptr : [&]() -> const AnimationKey* {
+            const auto key = std::ranges::find(track->keys, playback.time(), &AnimationKey::time);
+            return key == track->keys.end() ? nullptr : &*key;
+        }();
+        auto key = existing ? *existing : AnimationKey{++watermark, playback.time(), value};
+        key.value = value;
+        if (channel == AnimationChannel::ik_bend || channel == AnimationChannel::draw_order ||
+            channel == AnimationChannel::attachment || channel == AnimationChannel::physics_reset ||
+            (channel >= AnimationChannel::sequence_index && channel <= AnimationChannel::sequence_mode))
+            key.interpolation = Interpolation::stepped;
+        if (channel == AnimationChannel::control_value) {
+            const auto record = viewport.document().object(bone);
+            if (const auto control = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
+                control && control->kind != ControlValueKind::scalar)
+                key.interpolation = Interpolation::stepped;
+        }
+        return key;
+    }
+    /// The open clip as it would be with the unkeyed pose and the running drag keyed. Nothing is written.
+    [[nodiscard]] std::shared_ptr<const CompiledAnimation> posed_clip(const ViewportScene::PoseDrag& drag) {
+        if (!animating() || !data || !compiled || reduced || timer.isActive() || !pose_blocker().isEmpty()) return nullptr;
+        auto values = pending_time == playback.time() ? pending : decltype(pending){};
+        if (const auto staged = staged_channels(drag.bones))
+            for (const auto& [channel, value] : *staged) values.insert_or_assign(channel, value);
+        if (drag.target) {
+            values.insert_or_assign({drag.target->first, AnimationChannel::constraint_x}, drag.target->second.x);
+            values.insert_or_assign({drag.target->first, AnimationChannel::constraint_y}, drag.target->second.y);
+        }
+        // Mesh and warp points do not move a bone.
+        std::erase_if(values, [](const auto& entry) { return shape_channel(entry.first.second); });
+        if (values.empty()) return nullptr;
+        auto& last = posed_preview;
+        if (last.clip && last.base == compiled && last.time == playback.time() && last.values == values) return last.clip;
+        auto candidate = *data;
+        auto watermark = std::uint64_t{};
+        for (const auto& track : candidate.tracks)
+            for (const auto& key : track.keys) watermark = std::max(watermark, key.id);
+        for (const auto& [target, value] : values) {
+            auto key = pending_key(target, value, watermark);
+            auto track = std::ranges::find_if(candidate.tracks, [&](const auto& row) {
+                return row.target == target.first && row.channel == target.second;
+            });
+            if (track == candidate.tracks.end())
+                track = candidate.tracks.insert(track, AnimationTrack{target.first, target.second, {}});
+            const auto place = std::ranges::lower_bound(track->keys, key.time, {}, &AnimationKey::time);
+            if (place != track->keys.end() && place->time == key.time) *place = std::move(key);
+            else track->keys.insert(place, std::move(key));
+        }
+        const auto result = compile_animation(viewport.document(), id, candidate);
+        last = {compiled, playback.time(), std::move(values), result ? *result : nullptr};
+        return last.clip;
+    }
     bool key_pending(std::span<const AnimationPreviewValue> only = {}) {
         if (!animating() || !data || pending.empty())
             return false;
@@ -4328,24 +4393,7 @@ struct AnimationPanel::State {
                 shapes.insert(viewport.document().object(bone)->parent);
                 continue;
             }
-            const auto track = std::ranges::find_if(
-                data->tracks, [&](const auto& row) { return row.target == bone && row.channel == channel; });
-            const auto existing = track == data->tracks.end() ? nullptr : [&]() -> const AnimationKey* {
-                const auto key = std::ranges::find(track->keys, playback.time(), &AnimationKey::time);
-                return key == track->keys.end() ? nullptr : &*key;
-            }();
-            auto key = existing ? *existing : AnimationKey{++watermark, playback.time(), value};
-            key.value = value;
-            if (channel == AnimationChannel::ik_bend || channel == AnimationChannel::draw_order ||
-                channel == AnimationChannel::attachment || channel == AnimationChannel::physics_reset ||
-                (channel >= AnimationChannel::sequence_index && channel <= AnimationChannel::sequence_mode))
-                key.interpolation = Interpolation::stepped;
-            if (channel == AnimationChannel::control_value) {
-                const auto record = viewport.document().object(bone);
-                if (const auto control = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
-                    control && control->kind != ControlValueKind::scalar)
-                    key.interpolation = Interpolation::stepped;
-            }
+            auto key = pending_key(target, value, watermark);
             edits.edits.push_back({bone, channel, key.id, std::move(key)});
         }
         auto& project = viewport.document();
@@ -4456,13 +4504,10 @@ struct AnimationPanel::State {
         }
         return true;
     }
-    bool bone_edit(std::span<const ViewportScene::BoneTransformEdit> edits) {
-        if (!animating() || !data) return false;
-        if (const auto problem = pose_blocker(); !problem.isEmpty()) {
-            reject_timing(problem);
-            return false;
-        }
-        std::map<std::pair<ObjectId, AnimationChannel>, double> staged;
+    /// The clip values that a bone drag changes, or nothing when a transform cannot be keyed.
+    [[nodiscard]] std::optional<std::map<TrackId, double>> staged_channels(
+        std::span<const ViewportScene::BoneTransformEdit> edits) const {
+        std::map<TrackId, double> staged;
         for (const auto& [bone, setup, original, value] : edits) {
             // Turning a bone under a turned parent moves it by a rounding error, which is no edit.
             const auto moved = [](double now, double before) {
@@ -4475,10 +4520,7 @@ struct AnimationPanel::State {
             if (value.linear == original.linear) continue;
             const auto inverse = setup.linear.inverse();
             const auto components = inverse ? editable_linear_transform(*inverse * value.linear) : std::nullopt;
-            if (!components) {
-                tell("Cannot key a singular bone transform");
-                return false;
-            }
+            if (!components) return std::nullopt;
             auto angle = components->rotation;
             const auto rotation = std::ranges::find_if(data->tracks, [&](const auto& track) {
                 return track.target == bone && track.channel == AnimationChannel::rotation;
@@ -4505,8 +4547,21 @@ struct AnimationPanel::State {
                 staged[{bone, AnimationChannel::shear_y}] = 0;
             }
         }
+        return staged;
+    }
+    bool bone_edit(std::span<const ViewportScene::BoneTransformEdit> edits) {
+        if (!animating() || !data) return false;
+        if (const auto problem = pose_blocker(); !problem.isEmpty()) {
+            reject_timing(problem);
+            return false;
+        }
+        const auto staged = staged_channels(edits);
+        if (!staged) {
+            tell("Cannot key a singular bone transform");
+            return false;
+        }
         begin_pose_step();
-        for (const auto& [key, value] : staged) pending.insert_or_assign(key, value);
+        for (const auto& [key, value] : *staged) pending.insert_or_assign(key, value);
         posed_bones = viewport.animation_pose();
         if (auto_key) key_pending();
         else draw();
@@ -5395,6 +5450,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     viewport.set_animation_edit([&s](std::span<const ViewportScene::BoneTransformEdit> edits) {
         return s.bone_edit(edits);
     });
+    viewport.set_posed_clip([&s](const ViewportScene::PoseDrag& drag) { return s.posed_clip(drag); });
     viewport.set_animation_target([&s](ObjectId constraint, Vector2 position) {
         const std::array values{AnimationPreviewValue{constraint, AnimationChannel::constraint_x, position.x},
                                 AnimationPreviewValue{constraint, AnimationChannel::constraint_y, position.y}};
@@ -9124,14 +9180,20 @@ bool AnimationPanel::exercise_motion_path() {
     s.seek(path.points[1].time);
     s.draw();
     if (s.viewport.motion_path().points != path.points) return fail("the playhead keeps the path");
-    // An unkeyed pose leaves the path of the keys as it is.
+    // An unkeyed pose shows the path that its keys would make. The large dots stay at the keys of the clip.
     const std::array edit{ViewportScene::BoneTransformEdit{bone, {}, {}, {{}, {30, 50}}}};
-    if (!s.bone_edit(edit) || s.viewport.motion_path().points != path.points) return fail("unkeyed pose");
-    // Its key changes the path, and Undo brings the old one back.
+    if (!s.bone_edit(edit) || project.revision() != revision) return fail("unkeyed pose");
+    const auto unkeyed = s.viewport.motion_path();
+    const auto held = s.viewport.inspector_bone_tip(bone);
+    if (unkeyed.points == path.points || unkeyed.keys != path.keys || !held ||
+        !same_place(*held, unkeyed.at(s.playback.time()))) return fail("the path follows an unkeyed pose");
+    if (!s.actions.invoke("history.undo") || s.viewport.motion_path().points != path.points || !s.bone_edit(edit) ||
+        s.viewport.motion_path().points != unkeyed.points) return fail("undo the unkeyed pose");
+    // Its key keeps that path, and Undo brings the old one back.
     if (!s.actions.invoke("animation.key_edited") || project.revision() == revision) return fail("key the pose");
     s.draw();
     const auto keyed = s.viewport.motion_path();
-    if (keyed.points.size() != path.points.size() || keyed.points == path.points) return fail("the path follows a key");
+    if (keyed.points != unkeyed.points) return fail("the path follows a key");
     const auto tip = s.viewport.inspector_bone_tip(bone);
     if (!tip || !same_place(*tip, s.viewport.motion_path().at(s.playback.time()))) return fail("the new key is on the path");
     if (!s.actions.invoke("history.undo")) return fail("undo");
