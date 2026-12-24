@@ -1392,6 +1392,16 @@ ObjectId ViewportScene::rig_of(ObjectId id) const {
         record = record->parent ? project_->object(record->parent) : std::nullopt;
     return record ? record->id : ObjectId{};
 }
+ObjectId ViewportScene::bone_of(ObjectId id) const {
+    const auto read = [&](ObjectId object) {
+        const auto record = project_->object(object);
+        return record ? record : pinned_source_record(object);
+    };
+    auto record = read(id);
+    while (record && !std::holds_alternative<BoneDefinition>(record->rig))
+        record = record->parent ? read(record->parent) : std::nullopt;
+    return record ? record->id : ObjectId{};
+}
 ObjectId ViewportScene::rotation_driver(ObjectId bone) const {
     const auto rig = owners_.find(bone);
     if (rig == owners_.end()) return {};

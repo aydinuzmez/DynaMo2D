@@ -210,7 +210,9 @@ float linear_component(std::uint32_t value) {
 
 /// A tapered bone: a joint at the origin, the widest part near it, and a point at the tip. Sizes are screen pixels.
 void append_bone_shape(render::Geometry& geometry, Vector2 origin, Vector2 tip, double unit, double fringe,
-                       render::Color fill, render::Color outline) {
+                       render::Color fill, render::Color outline, bool dark_edge = false) {
+    // White alone disappears on light artwork.
+    constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.85f};
     const auto d = tip - origin;
     const auto length = std::hypot(d.x, d.y);
     const auto pixels = length / unit;
@@ -221,6 +223,10 @@ void append_bone_shape(render::Geometry& geometry, Vector2 origin, Vector2 tip, 
         const auto half = std::clamp(pixels * 0.09, 2.0, 7.0) * unit;
         const auto shoulder = origin + along * (std::min(pixels * 0.2, 16.0) * unit);
         const std::array points{origin, shoulder + across * half, tip, shoulder - across * half};
+        if (dark_edge) {
+            geometry.polygon(points, 2.5 * unit, fringe, edge);
+            geometry.disc(origin, (joint + 2.5) * unit, fringe, edge);
+        }
         geometry.polygon(points, 1.25 * unit, fringe, outline);
         geometry.polygon(points, 0, fringe, fill);
     }
@@ -243,7 +249,15 @@ ObjectId Viewport::hovered_bone() const {
     const auto world = camera_.world(*outline_pointer_);
     if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom)) return {};
     if (const auto bone = pick_bone(world)) return bone;
-    return hovered_label_;
+    if (hovered_label_) return hovered_label_;
+    const auto* image = scene_.pick_attachment(world, picked_rig());
+    return image ? posed_from(image->id) : ObjectId{};
+}
+ObjectId Viewport::posed_from(ObjectId image) const {
+    const bool animating = input_actions_ && input_actions_->mode() == input::EditorMode::animate;
+    if ((!animating && !scene_.posed()) || std::ranges::contains(selected_, image)) return {};
+    const auto bone = scene_.bone_of(image);
+    return bone && std::ranges::contains(selected_, bone) && transform_gizmo() ? bone : ObjectId{};
 }
 ObjectId Viewport::hovered_object() const {
     if (const auto bone = hovered_bone()) return bone;
@@ -418,7 +432,7 @@ void Viewport::draw_bones(double unit) {
             } else if (selected) {
                 outline = {0.02f, 0.008f, 0, 1};
             }
-            append_bone_shape(geometry_, bone.origin, bone.tip, unit, fringe, fill, outline);
+            append_bone_shape(geometry_, bone.origin, bone.tip, unit, fringe, fill, outline, hover);
         }
 }
 
@@ -1665,6 +1679,121 @@ bool Viewport::exercise_bone_drag(ObjectId bone) {
     cancel_input();
     return moves;
 }
+bool Viewport::exercise_image_drag(ObjectId bone, ObjectId image, bool poses) {
+    const auto failed = [](int line) { qWarning() << "Drag from an image failed" << line; return false; };
+    const auto saved_mode = std::exchange(mode_, 'r');
+    const auto saved_pointer = outline_pointer_;
+    const auto restore = qScopeGuard([&] {
+        mode_ = saved_mode;
+        outline_pointer_ = saved_pointer;
+    });
+    const auto send = [&](QEvent::Type type, Vector2 at, Qt::MouseButton button, Qt::MouseButtons held,
+                          Qt::KeyboardModifiers keys = {}) {
+        const QPointF position(at.x, at.y);
+        QMouseEvent event(type, position, position, button, held, keys);
+        type == QEvent::MouseButtonPress ? mousePressEvent(&event)
+            : type == QEvent::MouseMove  ? mouseMoveEvent(&event)
+                                         : mouseReleaseEvent(&event);
+    };
+    const auto click = [&](Vector2 at) {
+        send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {});
+    };
+    const auto select = [&](ObjectId id) {
+        select_object(id);
+        scene_.prepare();
+    };
+    // A place where only the wanted image lies, on or beside the ring of the selected bone.
+    const auto place = [&](ObjectId wanted, bool on_ring) -> std::optional<Vector2> {
+        for (int y = 6; y < height(); y += 3)
+            for (int x = 6; x < width(); x += 3) {
+                const Vector2 at{static_cast<double>(x), static_cast<double>(y)};
+                const auto world = camera_.world(at);
+                if ((gizmo_part(at) != GizmoPart::none) != on_ring || pick_bone(world) ||
+                    scene_.pick_target(world, 11 / camera_.zoom)) continue;
+                const auto* item = scene_.pick_attachment(world, picked_rig());
+                if ((item ? item->id : ObjectId{}) == wanted) return at;
+            }
+        return {};
+    };
+    select(bone);
+    const auto revision = document().revision();
+    const auto at = place(image, false);
+    if (!at) return failed(__LINE__);
+    outline_pointer_ = at;
+    if (hovered_object() != (poses ? bone : image)) return failed(__LINE__);
+    show_bones_ = false;
+    const auto without_bones = hovered_object();
+    show_bones_ = true;
+    if (without_bones != image) return failed(__LINE__);
+    send(QEvent::MouseButtonPress, *at, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, *at + Vector2{24, 12}, Qt::NoButton, Qt::LeftButton);
+    if (!scene_.dragging() || selected_object() != (poses ? bone : image)) return failed(__LINE__);
+    cancel_input();
+    // A click still chooses the image, and then a drag moves that image.
+    select(bone);
+    click(*at);
+    if (selected_object() != image) return failed(__LINE__);
+    scene_.prepare();
+    send(QEvent::MouseButtonPress, *at, Qt::LeftButton, Qt::LeftButton);
+    if (pressed_object_ != image) return failed(__LINE__);
+    cancel_input();
+    // A click on the ring chooses the part below it, but keeps the bone over its own image and beside the artwork.
+    select(bone);
+    const auto own = place(image, true), empty = place({}, true);
+    if (own) click(*own);
+    if (selected_object() != bone) return failed(__LINE__);
+    if (empty) click(*empty);
+    if (selected_object() != bone || (!own && !empty)) return failed(__LINE__);
+    std::vector<ObjectId> others;
+    for (const auto& item : scene_.items)
+        if (item.id != image && item.visible && scene_.bone_of(item.id) != bone) others.push_back(item.id);
+    for (const auto other : others) {
+        const auto behind = place(other, true);
+        if (!behind) continue;
+        // A drag on the ring turns the bone, whatever lies below.
+        send(QEvent::MouseButtonPress, *behind, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, *behind + Vector2{24, 12}, Qt::NoButton, Qt::LeftButton);
+        if (selected_object() != bone || !(scene_.dragging() || scene_.dragging_target())) return failed(__LINE__);
+        cancel_input();
+        click(*behind);
+        if (selected_object() != other) return failed(__LINE__);
+        qInfo("A click through the ring chose the part below it");
+        break;
+    }
+    select(bone);
+    return document().revision() == revision || failed(__LINE__);
+}
+bool Viewport::exercise_posing_from_images() {
+    scene_.prepare();
+    const auto selected = selected_;
+    std::vector<ObjectId> images;
+    for (const auto& item : scene_.items) images.push_back(item.id);
+    int checked = 0;
+    for (const auto image : images) {
+        const auto bone = scene_.bone_of(image);
+        if (!bone) continue;
+        select_object(bone);
+        scene_.prepare();
+        const auto saved = std::exchange(mode_, 'r');
+        bool reachable = false;
+        for (int y = 6; y < height() && !reachable; y += 3)
+            for (int x = 6; x < width() && !reachable; x += 3) {
+                const Vector2 at{static_cast<double>(x), static_cast<double>(y)};
+                const auto world = camera_.world(at);
+                const auto* item = scene_.pick_attachment(world, picked_rig());
+                reachable = item && item->id == image && gizmo_part(at) == GizmoPart::none && !pick_bone(world) &&
+                    !scene_.pick_target(world, 11 / camera_.zoom);
+            }
+        mode_ = saved;
+        if (!reachable || !transform_gizmo()) continue;
+        if (!exercise_image_drag(bone, image, true)) return false;
+        ++checked;
+    }
+    select_objects(selected);
+    qInfo() << "Posing from images verified on" << checked;
+    return checked > 0;
+}
 bool Viewport::exercise_arrow_drag(ObjectId image) {
     const auto saved_mode = std::exchange(mode_, 'g');
     const auto restore = qScopeGuard([&] { mode_ = saved_mode; });
@@ -2050,12 +2179,14 @@ bool Viewport::exercise_attachment_outlines() {
     geometry_.rebuild({});
     draw_attachment_outlines(1 / camera_.zoom);
     if (geometry_.vertices.size() <= 8 * 6) return false; // Six long outer edges must generate multiple dashes.
-    const auto white = geometry_.vertices[1].color;
+    const auto has_white = [&] {
+        return std::ranges::contains(geometry_.vertices, render::white, &render::Vertex::color);
+    };
+    const bool white = has_white();
     select_objects({mesh});
     geometry_.rebuild({});
     draw_attachment_outlines(1 / camera_.zoom);
-    if (geometry_.vertices.size() != 8 * 6 || white != render::white ||
-        geometry_.vertices[1].color == white) return false;
+    if (geometry_.vertices.size() != 8 * 6 || !white || has_white()) return false;
     QEvent leave(QEvent::Leave);
     QCoreApplication::sendEvent(this, &leave);
     if (hovered_attachment()) return false;
@@ -2064,7 +2195,7 @@ bool Viewport::exercise_attachment_outlines() {
     const auto outlined = [&] {
         geometry_.rebuild({});
         draw_attachment_outlines(1 / camera_.zoom);
-        return geometry_.vertices.size() > 1 && geometry_.vertices[1].color == render::white;
+        return has_white();
     };
     if (outlined()) return false;
     point_at({mesh});
@@ -3209,11 +3340,16 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
                 return std::hypot(delta.x, delta.y) <= 9;
             };
             const auto gizmo = transform_gizmo();
-            if (move_shaft(press_at_) != GizmoPart::none && !tip(gizmo->x) && !tip(gizmo->y)) {
-                press_below(event->position(), world);
-                pressed_below_ = pressed_target_ ? pressed_target_ : pressed_object_;
-                pressed_target_ = {};
-            }
+            const bool shaft = move_shaft(press_at_) != GizmoPart::none && !tip(gizmo->x) && !tip(gizmo->y);
+            press_below(event->position(), world);
+            const auto below = pressed_target_ ? pressed_target_ : pressed_object_;
+            const auto bone = pressed_target_ ? ObjectId{} : scene_.bone_of(below);
+            pressed_target_ = {};
+            pressed_below_.reset();
+            // A click over an image of the selected bone keeps the bone. Beside the artwork the selection stays,
+            // except on a shaft, which covers empty space.
+            if (std::ranges::contains(selected_, bone)) pressed_below_ = bone;
+            else if (below || shaft) pressed_below_ = below;
             pressed_object_ = selected_object();
             capture_transform_scope(pressed_object_);
             if (part == GizmoPart::x) pressed_axis_ = ViewportScene::TransformAxis::x;
@@ -3237,7 +3373,15 @@ void Viewport::press_below(QPointF at, Vector2 world) {
                 return;
             }
     if (!pressed_object_)
-        if (const auto* item = scene_.pick_attachment(world, picked_rig())) pressed_object_ = item->id;
+        if (const auto* item = scene_.pick_attachment(world, picked_rig())) {
+            pressed_object_ = item->id;
+            if (const auto bone = command_drag_ ? ObjectId{} : posed_from(item->id)) {
+                pressed_below_ = item->id;
+                pressed_object_ = bone;
+                capture_transform_scope(bone);
+                return;
+            }
+        }
     if (!selected_.empty() && !command_drag_ && mode_ != 'n' && transforms_enabled()) {
         const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
         if (selected != scene_.items.end() && selected->visible &&
@@ -3255,7 +3399,9 @@ const render::Item* Viewport::hovered_attachment() const {
     if (hovered_label_ || gizmo_part(*outline_pointer_) != GizmoPart::none ||
         scene_.pick_target(world, 11 / camera_.zoom) || pick_bone(world))
         return {};
-    return scene_.pick_attachment(world, picked_rig());
+    const auto* image = scene_.pick_attachment(world, picked_rig());
+    // The light shows what a drag moves. With hidden bones only the image can show it.
+    return image && show_bones_ && posed_from(image->id) ? nullptr : image;
 }
 
 void Viewport::draw_attachment_outlines(double unit) {
@@ -3265,13 +3411,9 @@ void Viewport::draw_attachment_outlines(double unit) {
     constexpr render::Color selection{0.055f, 0.76f, 0.62f, 1};
     constexpr std::size_t cache_limit = 128;
     const auto fringe = unit * 0.7 / devicePixelRatio();
-    for (const auto& item : scene_.items) {
-        if (!item.id || !item.visible || !item.mesh || item.tint[3] <= 0) continue;
-        const bool selected = &item == editing || std::ranges::find(selected_, item.id) != selected_.end();
-        if (!selected && &item != hovered && !std::ranges::contains(pointed_, item.id)) continue;
-        const auto color = selected ? selection : render::white;
+    const auto draw = [&](const render::Item& item, bool selected, double width, render::Color color) {
         const auto line = [&](Vector2 a, Vector2 b) {
-            geometry_.antialiased_line(a, b, 1.5 * unit, fringe, color);
+            geometry_.antialiased_line(a, b, width * unit, fringe, color);
         };
         if (item.mesh_attachment) {
             if (mesh_contours_.size() >= cache_limit && !mesh_contours_.contains(item.id))
@@ -3324,12 +3466,12 @@ void Viewport::draw_attachment_outlines(double unit) {
                     }
                 }
             }
-            continue;
+            return;
         }
-        if (item.mesh->vertices.size() != 4) continue;
+        if (item.mesh->vertices.size() != 4) return;
         const auto& lower = item.mesh->vertices[0];
         const auto& upper = item.mesh->vertices[2];
-        if (lower.u == upper.u || lower.v == upper.v) continue;
+        if (lower.u == upper.u || lower.v == upper.v) return;
         const auto crop = std::array{lower.u, upper.v, upper.u, lower.v};
         const auto key = std::pair{item.texture, crop};
         if (region_contours_.size() >= cache_limit && !region_contours_.contains(key))
@@ -3352,6 +3494,14 @@ void Viewport::draw_attachment_outlines(double unit) {
         };
         for (const auto& segment : cache.segments)
             line(world(segment.a), world(segment.b));
+    };
+    for (const auto& item : scene_.items) {
+        if (!item.id || !item.visible || !item.mesh || item.tint[3] <= 0) continue;
+        const bool selected = &item == editing || std::ranges::find(selected_, item.id) != selected_.end();
+        if (!selected && &item != hovered && !std::ranges::contains(pointed_, item.id)) continue;
+        // A dark edge below the white line keeps the hover light readable on light artwork.
+        if (!selected) draw(item, false, 3.5, {0.004f, 0.006f, 0.01f, 0.85f});
+        draw(item, selected, 1.5, selected ? selection : render::white);
     }
 }
 

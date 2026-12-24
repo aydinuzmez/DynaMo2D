@@ -211,6 +211,8 @@ class ViewportScene {
     [[nodiscard]] std::optional<Transform2D> bone_world(ObjectId id) const;
     /// Skeleton that owns a bone, constraint or attachment, or an empty ID.
     [[nodiscard]] ObjectId rig_of(ObjectId id) const;
+    /// The bone that carries an image through its slot, or no object for free artwork.
+    [[nodiscard]] ObjectId bone_of(ObjectId id) const;
     /// Nearest bone within `tolerance`. While a clip is shown its rig comes first. Otherwise `preferred` wins
     /// between bones that are about equally close, for example on rigs that lie on top of each other.
     [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance, ObjectId preferred = {}) const;

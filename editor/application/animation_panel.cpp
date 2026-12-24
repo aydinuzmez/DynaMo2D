@@ -9009,6 +9009,8 @@ bool AnimationPanel::exercise_ghosting() {
     s.seek(tick(4));
     s.draw();
     const auto bone = s.active_track()->target;
+    if (!s.viewport.exercise_posing_from_images() || project.revision() != revision || !s.pending.empty())
+        return fail("posing from images");
     const auto pose = s.viewport.inspector_bone_tip(bone);
     if (!pose || !s.actions.invoke("animation.ghosting")) return fail("enable");
     if (!s.actions.invoke("animation.ghost_options") || QApplication::activeModalWidget() || !s.ghosting ||

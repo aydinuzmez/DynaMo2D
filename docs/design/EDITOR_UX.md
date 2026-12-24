@@ -35,8 +35,12 @@ or the centralized `InputRouter` input model.
   and an open Warp grid need no hint either.
 - **Warp grid** opens from a selected warp, one of its points, or the mesh that owns it. With several warps it opens
   the one edited last, otherwise the first.
-- The arrows of Move can be dragged at the tip or along the shaft, and they travel with the part. A click on a shaft
-  without a drag still chooses what lies below it. The middle stays free for a drag in every direction.
+- The light under the pointer shows what a drag moves. In Animate and in a Test pose, an image that hangs on the selected
+  bone lights up that bone, and a drag from the image moves the bone. A click there chooses the image, and an image that
+  is selected itself moves alone. In Rig a drag always places the image. With hidden bones the image lights up instead.
+- Handles take drags. A click on a handle without a drag chooses the part below it, keeps the bone over an image of that
+  bone, and keeps the selection beside the artwork. The arrows of Move can be dragged at the tip or along the shaft, and
+  they travel with the part. The middle stays free for a drag in every direction.
 - **Undo** and **Redo** without a step answer `Nothing to undo` or `Nothing to redo` in the status bar for four seconds.
 - The Animation panel reports the result or the refusal of a command in the status bar for a few seconds.
 - The chevron hides the strip. The choice is kept after a restart.

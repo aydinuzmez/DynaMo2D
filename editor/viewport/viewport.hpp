@@ -311,6 +311,11 @@ class Viewport final : public QWindow {
     /// Clicks through the name of another bone at a bone, at an empty place and, on request, at a handle.
     /// Presses on the middle of a selected bone and drags. Returns whether the bone starts to move.
     [[nodiscard]] bool exercise_bone_drag(ObjectId bone);
+    /// With the bone selected, checks the light, a drag and a click over its image and over the ring of Rotate.
+    /// `poses` tells whether a drag from the image moves the bone instead of the image.
+    [[nodiscard]] bool exercise_image_drag(ObjectId bone, ObjectId image, bool poses);
+    /// Runs `exercise_image_drag` for every image of the open clip that can be reached beside its bone.
+    [[nodiscard]] bool exercise_posing_from_images();
     /// Drags a selected image by the shaft of its X arrow and compares the preview with the result.
     [[nodiscard]] bool exercise_arrow_drag(ObjectId image);
     [[nodiscard]] bool exercise_name_clicks(Vector2 on_bone, bool with_handle);
@@ -851,7 +856,7 @@ class Viewport final : public QWindow {
     std::array<std::vector<ObjectId>, 10> groups_;
     Vector2 last_, box_start_, press_at_;
     ObjectId pressed_object_{}, pressed_target_{};
-    /// What a click on the shaft of an arrow selects. A drag there moves along the arrow.
+    /// What a click selects when a drag from the same place moves something else, such as a handle or a posed bone.
     std::optional<ObjectId> pressed_below_;
     Qt::MouseButton pressed_button_ = Qt::NoButton;
     input::GestureBinding pointer_mode_ = input::GestureBinding::none;
@@ -859,7 +864,9 @@ class Viewport final : public QWindow {
     void append_bone_names(double unit);
     void draw_bones(double unit);
     [[nodiscard]] bool exercise_bone_hover();
-    /// The bone that a click would pick, or no object while a tool or gesture owns the pointer.
+    /// The selected bone that a drag from this image poses. Setup without a Test pose places the image instead.
+    [[nodiscard]] ObjectId posed_from(ObjectId image) const;
+    /// The bone that a click would pick or a drag would pose, or no object while a tool or gesture owns the pointer.
     [[nodiscard]] ObjectId hovered_bone() const;
     /// The rig that a click prefers where rigs overlap.
     [[nodiscard]] ObjectId picked_rig() const { return selected_.empty() ? ObjectId{} : scene_.rig_of(selected_.front()); }

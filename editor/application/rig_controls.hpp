@@ -5392,6 +5392,12 @@ class RigControls {
         }
         // A name never takes the click of a handle or bone below it.
         if (!viewport_.exercise_name_clicks({16, 0}, true)) return fail(__LINE__);
+        // The light shows what a drag moves: the image in Setup, and the selected bone in a Test pose and in Animate.
+        if (!viewport_.exercise_image_drag(first[1], first[6], false)) return fail(__LINE__);
+        viewport_.set_pose_mode(true);
+        const bool posed = viewport_.exercise_image_drag(first[1], first[6], true);
+        viewport_.set_pose_mode(false);
+        if (!posed) return fail(__LINE__);
         // A bent mesh follows an arrow and lands where the drag showed it.
         const auto straight = project.object(first[1])->local;
         const auto bent = Transform2D::from_components({12, -7}, 0.6);
