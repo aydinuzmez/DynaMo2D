@@ -4,9 +4,12 @@
 
 #include <gtest/gtest.h>
 
-#include <limits>
-#include <cmath>
+#include <array>
 #include <cfenv>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <vector>
 
 namespace foundation {
 namespace {
@@ -308,6 +311,97 @@ TEST(Deformation, CoarseAlphaMeshCoversEveryVisiblePixel) {
                 })) << "pixel " << i << " hull " << hull << " flipped " << flipped;
             }
         }
+}
+
+TEST(Deformation, TraceFollowsTheOutlineOfAnImage) {
+    constexpr unsigned size = 180;
+    const auto make = [&](const auto& visible) {
+        std::vector<std::uint8_t> rgba(std::size_t{size} * size * 4);
+        for (unsigned y = 0; y < size; ++y)
+            for (unsigned x = 0; x < size; ++x)
+                rgba[(std::size_t{y} * size + x) * 4 + 3] = visible(static_cast<double>(x), static_cast<double>(y)) ? 255 : 0;
+        return rgba;
+    };
+    const auto disc = [](double x, double y, double cx, double cy, double r) { return std::hypot(x - cx, y - cy) < r; };
+    struct Case { std::vector<std::uint8_t> pixels; std::size_t borders; double most_empty; };
+    const std::vector<Case> cases{
+        // A limb across the image, a ring with an island, a comb that touches the edge, and two separate parts.
+        {make([&](double x, double y) { return std::abs(x - y) < 24 && x + y > 40 && x + y < 320; }), 1, 0.35},
+        {make([&](double x, double y) { return (disc(x, y, 90, 90, 80) && !disc(x, y, 90, 90, 40)) || disc(x, y, 90, 90, 14); }), 3, 0.35},
+        {make([&](double x, double y) { return y > 120 || (y > 20 && static_cast<int>(x) % 60 < 30); }), 1, 0.35},
+        {make([&](double x, double y) { return disc(x, y, 45, 45, 35) || disc(x, y, 130, 130, 45); }), 2, 0.35}};
+    for (std::size_t index = 0; index < cases.size(); ++index) {
+        const auto& sample = cases[index];
+        std::size_t fewer = 0;
+        for (const unsigned detail : {2U, 8U, 20U, 64U}) {
+            SCOPED_TRACE(testing::Message() << "case " << index << " detail " << detail);
+            const auto mesh = mesh_from_alpha(sample.pixels, size, size, {0, 0, 1, 1}, detail, 128, false);
+            ASSERT_TRUE(mesh) << mesh.error().detail;
+            EXPECT_EQ(*mesh, *mesh_from_alpha(sample.pixels, size, size, {0, 0, 1, 1}, detail, 128, false));
+            EXPECT_GT(mesh->vertices.size(), fewer);
+            fewer = mesh->vertices.size();
+            auto compiled = *mesh;
+            compiled.id = {1, 1};
+            EXPECT_TRUE(compile_mesh(compiled, {}, {}));
+
+            std::map<MeshVertexId, Vector2> uv;
+            for (const auto& vertex : mesh->vertices) {
+                EXPECT_TRUE(vertex.uv.x >= 0 && vertex.uv.x <= 1 && vertex.uv.y >= 0 && vertex.uv.y <= 1);
+                uv.emplace(vertex.id, vertex.uv);
+            }
+            std::vector<std::uint8_t> covered(std::size_t{size} * size);
+            std::map<std::pair<MeshVertexId, MeshVertexId>, int> sides;
+            double area = 0;
+            for (const auto& triangle : mesh->triangles) {
+                const std::array corner{uv.at(triangle.vertices[0]), uv.at(triangle.vertices[1]), uv.at(triangle.vertices[2])};
+                const auto turn = [](Vector2 a, Vector2 b, Vector2 at) {
+                    return (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x);
+                };
+                // The same direction as the triangles of the exact grid.
+                EXPECT_LT(turn(corner[0], corner[1], corner[2]), 0);
+                area -= turn(corner[0], corner[1], corner[2]) / 2;
+                for (std::size_t i = 0; i < 3; ++i) ++sides[std::minmax(triangle.vertices[i], triangle.vertices[(i + 1) % 3])];
+                const auto [left, right] = std::minmax({corner[0].x, corner[1].x, corner[2].x});
+                const auto [top, bottom] = std::minmax({corner[0].y, corner[1].y, corner[2].y});
+                for (auto y = static_cast<unsigned>(top * size); y < std::min<double>(size, bottom * size + 1); ++y)
+                    for (auto x = static_cast<unsigned>(left * size); x < std::min<double>(size, right * size + 1); ++x) {
+                        const Vector2 at{(x + 0.5) / size, (y + 0.5) / size};
+                        if (turn(corner[0], corner[1], at) <= 1e-12 && turn(corner[1], corner[2], at) <= 1e-12 &&
+                            turn(corner[2], corner[0], at) <= 1e-12) covered[std::size_t{y} * size + x] = 1;
+                    }
+            }
+            std::size_t missed = 0, visible = 0;
+            for (std::size_t i = 0; i < covered.size(); ++i)
+                if (sample.pixels[i * 4 + 3]) {
+                    ++visible;
+                    missed += !covered[i];
+                }
+            EXPECT_EQ(missed, 0);
+            // Every side is a border or lies between two triangles, and holes and parts stay apart.
+            std::map<MeshVertexId, std::vector<MeshVertexId>> border;
+            for (const auto& [side, count] : sides) {
+                EXPECT_LE(count, 2);
+                if (count != 1) continue;
+                border[side.first].push_back(side.second);
+                border[side.second].push_back(side.first);
+            }
+            if (detail < 8) continue;
+            EXPECT_LT(area - static_cast<double>(visible) / (size * size), sample.most_empty * area);
+            std::size_t loops = 0;
+            while (!border.empty()) {
+                ++loops;
+                std::vector<MeshVertexId> open{border.begin()->first};
+                while (!open.empty()) {
+                    const auto entry = border.find(open.back());
+                    open.pop_back();
+                    if (entry == border.end()) continue;
+                    open.insert(open.end(), entry->second.begin(), entry->second.end());
+                    border.erase(entry);
+                }
+            }
+            EXPECT_EQ(loops, sample.borders);
+        }
+    }
 }
 
 TEST(Deformation, BindAndWeightedAffineSkinning) {

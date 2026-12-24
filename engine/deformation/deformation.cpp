@@ -1,6 +1,8 @@
 #include <foundation/deformation.hpp>
 #include <foundation/skeleton.hpp>
 
+#include "image_outline.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -457,10 +459,10 @@ ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
         }) || crop[0] == crop[2] || crop[1] == crop[3])
         return invalid(ProjectErrorCode::malformed, "Alpha mesh needs decoded pixels, a valid crop, and 2–64 samples");
 
-    const auto columns = std::min(resolution, static_cast<std::uint32_t>(
-        std::ceil(std::abs(crop[2] - crop[0]) * width)));
-    const auto rows = std::min(resolution, static_cast<std::uint32_t>(
-        std::ceil(std::abs(crop[3] - crop[1]) * height)));
+    const auto pixel_columns = static_cast<std::uint32_t>(std::ceil(std::abs(crop[2] - crop[0]) * width));
+    const auto pixel_rows = static_cast<std::uint32_t>(std::ceil(std::abs(crop[3] - crop[1]) * height));
+    const auto columns = std::min(resolution, pixel_columns);
+    const auto rows = std::min(resolution, pixel_rows);
     MeshGeometry result;
     using GridPoint = std::pair<std::uint32_t, std::uint32_t>;
     std::map<GridPoint, MeshVertexId> vertices;
@@ -484,15 +486,36 @@ ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
         const auto last = std::min(pixels, static_cast<std::uint32_t>(std::ceil(std::max(a, b) - 1e-9)));
         return std::pair{first, std::max(first + 1, last)};
     };
+    const auto sample = [&](std::uint32_t across, std::uint32_t down) {
+        detail::AlphaCells cells{across, down, std::vector<std::uint8_t>(std::size_t{across} * down)};
+        for (std::uint32_t y = 0; y < down; ++y) {
+            const auto [top, bottom] = span(crop[1], crop[3], y, down, height);
+            for (std::uint32_t x = 0; x < across; ++x) {
+                const auto [left, right] = span(crop[0], crop[2], x, across, width);
+                bool visible = false;
+                for (auto row = top; row < bottom && !visible; ++row)
+                    for (auto col = left; col < right && !visible; ++col)
+                        visible = rgba[(std::size_t{row} * width + col) * 4 + 3] >= threshold;
+                cells.visible[std::size_t{y} * across + x] = visible;
+            }
+        }
+        return cells;
+    };
+    // The grid is exact when its cells are pixels. A coarser trace follows the outline instead.
+    if (!convex_hull && (columns < pixel_columns || rows < pixel_rows)) {
+        const auto scale = std::min(1.0, static_cast<double>(detail::outline_cells) / std::max(pixel_columns, pixel_rows));
+        const auto cells = [&](std::uint32_t pixels) {
+            return std::clamp(static_cast<std::uint32_t>(std::lround(pixels * scale)), 1U, detail::outline_cells);
+        };
+        const auto shape = sample(cells(pixel_columns), cells(pixel_rows));
+        if (std::ranges::none_of(shape.visible, [](auto cell) { return cell != 0; }))
+            return invalid(ProjectErrorCode::malformed, "No sampled image coverage reaches the alpha threshold");
+        if (auto outline = detail::outline_mesh(shape, resolution)) return std::move(*outline);
+    }
+    const auto grid = sample(columns, rows);
     for (std::uint32_t y = 0; y < rows; ++y) {
-        const auto [top, bottom] = span(crop[1], crop[3], y, rows, height);
         for (std::uint32_t x = 0; x < columns; ++x) {
-            const auto [left, right] = span(crop[0], crop[2], x, columns, width);
-            bool visible = false;
-            for (auto row = top; row < bottom && !visible; ++row)
-                for (auto col = left; col < right && !visible; ++col)
-                    visible = rgba[(std::size_t{row} * width + col) * 4 + 3] >= threshold;
-            if (!visible) continue;
+            if (!grid.visible[std::size_t{y} * columns + x]) continue;
             const auto a = vertex({x, y + 1}), b = vertex({x + 1, y + 1});
             const auto c = vertex({x + 1, y}), d = vertex({x, y});
             if (!convex_hull) {

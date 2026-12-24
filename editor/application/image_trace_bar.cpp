@@ -46,7 +46,7 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
         return button;
     };
     trace_ = shape(QStringLiteral("Trace image"), "dynamo.image-trace.trace",
-                   QStringLiteral("Cover the visible pixels with a grid that leaves holes open"));
+                   QStringLiteral("Follow the outline of the visible pixels and leave holes open"));
     hull_ = shape(QStringLiteral("Simple hull"), "dynamo.image-trace.hull",
                   QStringLiteral("Draw a simple outline around the visible pixels"));
     trace_->setChecked(true);

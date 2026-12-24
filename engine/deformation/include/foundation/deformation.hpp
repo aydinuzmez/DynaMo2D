@@ -80,8 +80,11 @@ class CompiledMesh {
     std::span<const MeshVertex> vertices, std::span<const std::vector<MeshVertexId>> contours,
     std::span<const std::array<MeshVertexId, 2>> constraints);
 
-/// Sample straight-alpha RGBA within a normalized crop. Generate an editable grid silhouette
-/// that covers every visible pixel and retains holes and islands of at least one cell, or its convex hull.
+/// Sample straight-alpha RGBA within a normalized crop. Generate a mesh that follows the outline of the visible
+/// pixels with a small margin and covers all of them, or the convex hull of a grid of `resolution` steps.
+/// Holes and islands stay when they are clearly larger than the margin. An image with no more pixels than steps
+/// gives an exact grid, and so does an outline that cannot be simplified without crossing itself.
+/// The same input gives the same mesh.
 /// Positions and UVs are region-local.
 [[nodiscard]] ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
     std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,

@@ -249,8 +249,10 @@ or the centralized `InputRouter` input model.
 
 - Select an image, or the slot that shows it, in Mesh and choose **Trace image** or **Simple hull**. A bar opens below the viewport, the new mesh is
   drawn on the character above other artwork, and the pointer and camera keep working.
-- **Alpha** leaves out pixels that are more transparent. **Detail** adds points. It starts low, and the mesh covers every visible pixel at any value. The mesh changes while a slider is
-  dragged. The bar shows the counts and the affected rig, or why no mesh can be made.
+- **Trace image** follows the outline of the artwork with a small margin, keeps holes and separate parts open, and puts
+  even triangles inside so that the image can bend. **Simple hull** draws one outline around everything.
+- **Alpha** leaves out pixels that are more transparent. **Detail** follows the outline more closely and adds points. It
+  starts low, and the mesh covers every visible pixel at any value. The mesh changes while a slider is dragged. The bar shows the counts and the affected rig, or why no mesh can be made.
 - Focus starts in the Alpha number. **Apply**, or Enter in the bar, creates the mesh as one undo step and selects it.
   **Cancel**, Escape in the bar or viewport, or another tab drops it.
 - Selecting another image previews that one with the same settings. After any other edit, Apply shows the new result

@@ -5919,9 +5919,9 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             std::size_t faces;
             const char* capture_name;
         };
-        // Cells of two pixels cover every visible pixel: 4 by 4 for the ring with its nested island, 2 by 2 for the other.
+        // One step per pixel gives the exact grid. With fewer steps the mesh follows the outline.
         for (const auto& sample : std::array<AlphaCase, 2>{{
-                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 40, "00d-alpha-density"}}}) {
+                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 0, "00d-alpha-density"}}}) {
             select_object(region->id);
             scene_.prepare();
             const auto before = document().revision();
@@ -5932,7 +5932,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             const auto generated_id = selected_object();
             const auto generated = document().object(generated_id);
             const auto* mesh = generated ? std::get_if<MeshDefinition>(&generated->rig) : nullptr;
-            if (!mesh || mesh->triangles.size() != sample.faces) return fail(__LINE__);
+            if (!mesh || (sample.faces ? mesh->triangles.size() != sample.faces
+                                       : mesh->triangles.empty() || mesh->triangles.size() >= 90)) return fail(__LINE__);
             scene_.prepare();
             if (!input_actions_->invoke("mesh.viewport_edges") || !mesh_item() || !frame(sample.capture_name) ||
                 !document().undo() || document().object(generated_id) ||
