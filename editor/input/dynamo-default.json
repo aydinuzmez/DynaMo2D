@@ -454,6 +454,13 @@
     },
     {
       "category": "General",
+      "action": "Frame Selection",
+      "bindings": [
+        "B"
+      ]
+    },
+    {
+      "category": "General",
       "action": "Next Skin",
       "bindings": [
         "PERIOD"

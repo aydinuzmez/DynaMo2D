@@ -338,6 +338,8 @@ or the centralized `InputRouter` input model.
   have theirs in every tab.
 - `M` switches the motion path and `O` the ghosts, in Animate, from the viewport, the Dopesheet and the Graph. The keys do
   nothing while text is typed and can be changed in Shortcut Settings.
+- `B` or Frame Selection in the View menu brings the selection into view, in every tab. A constraint is framed with its
+  bones and its target, and a visible motion path as a whole.
 - **Preview Animation Mix** opens a bar with up to two layers of other clips of the rig. It follows the playhead. The pose
   cannot be edited or keyed during the preview. Close, Escape, playback or any change of the project ends it and brings
   back the pose of the open clip.

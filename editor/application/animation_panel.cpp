@@ -9177,6 +9177,13 @@ bool AnimationPanel::exercise_motion_path() {
         moves = moves || !same_place(point.position, path.points.front().position);
     }
     if (!moves) return fail("moving fixture");
+    // Frame Selection brings the whole path into view.
+    if (!s.actions.invoke("viewport.zoom_100") || !s.actions.invoke("viewport.frame_selection")) return fail("frame");
+    for (const auto& point : path.points) {
+        const auto place = s.viewport.screen_position(point.position);
+        if (place.x < 0 || place.y < 0 || place.x > s.viewport.width() || place.y > s.viewport.height())
+            return fail("the path is in view");
+    }
     s.seek(path.points[1].time);
     s.draw();
     if (s.viewport.motion_path().points != path.points) return fail("the playhead keeps the path");

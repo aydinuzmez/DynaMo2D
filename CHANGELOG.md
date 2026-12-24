@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `B` frames the selection in every tab. The frame includes the motion path, and a constraint is framed with its bones and its target (#319).
 - The motion path follows a bone or a target while it is dragged and shows an unkeyed pose, before a key is set (#319).
 - Commands with a visible button are no longer repeated in the View menu: Show Bones, Motion Path, Ghost Skeleton Poses and Use World Axes. Ghosting also left the Panels menu. The icons, the keys and the action search stay.
 - Local and World, and Move, Rotate and Scale of a warp grid, form a joined bar like the brush kinds. The marks of the tool strip and the menus follow a key and the action search at once.

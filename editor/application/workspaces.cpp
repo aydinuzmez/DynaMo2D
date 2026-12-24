@@ -994,6 +994,12 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
                 left = button;
             }
         }
+        // B frames the selection in every tab, and does nothing without one.
+        for (const auto context : {input::InputContext::viewport, input::InputContext::dopesheet, input::InputContext::graph})
+            if (const auto* match = shortcuts.match(QKeyEvent(QEvent::KeyPress, Qt::Key_B, Qt::NoModifier, "b"), context);
+                shortcuts.binding_text("viewport.frame_selection") != "B" ||
+                (viewport_.selected_objects().empty() ? match != nullptr : !match || match->id != "viewport.frame_selection"))
+                return fail(__LINE__);
         // M and O work in Animate, from the viewport and from the panels below it, and nowhere else.
         for (const auto context : {input::InputContext::viewport, input::InputContext::dopesheet, input::InputContext::graph})
             for (const auto& [key, letter, id] : {std::tuple{Qt::Key_M, "m", "viewport.motion_path"},

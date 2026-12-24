@@ -4518,8 +4518,17 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         change_selection(std::move(selected));
     });
     const auto frame = [this](bool selection_only) {
-        const auto included = [this, selection_only](ObjectId id) {
-            if (!selection_only) return true;
+        // A selected constraint stands for its bones and its target, which are what it shows on the character.
+        std::set<ObjectId> held;
+        if (selection_only)
+            for (const auto id : selected_)
+                if (const auto record = document().object(id))
+                    if (const auto* constraint = std::get_if<ConstraintDefinition>(&record->rig)) {
+                        held.insert({constraint->bone, constraint->child, constraint->target});
+                        held.insert(constraint->path_bones.begin(), constraint->path_bones.end());
+                    }
+        const auto included = [&](ObjectId id) {
+            if (!selection_only || (id && held.contains(id))) return true;
             while (id) {
                 if (std::ranges::find(selected_, id) != selected_.end()) return true;
                 const auto record = document().object(id);
@@ -4554,12 +4563,17 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                 all.expand(knot.outgoing.position);
             }
         }
+        if (selection_only) {
+            for (const auto& target : scene_.targets)
+                if (included(target.id)) all.expand(target.position);
+            for (const auto& point : motion_path().points) all.expand(point.position);
+        }
         // A layout change may precede the next draw, which normally refreshes these dimensions.
         if (!size().isEmpty()) update_camera_size();
         camera_.frame(all);
     };
     add("viewport.frame_all", "Zoom To Fit", "General", "Zoom To Fit", [frame] { frame(false); });
-    add("viewport.frame_selection", "Frame Selection", {}, {}, [frame] { frame(true); },
+    add("viewport.frame_selection", "Frame Selection", "General", "Frame Selection", [frame] { frame(true); },
         InputContext::global, {}, [this] { return !selected_.empty(); });
     add("viewport.flip_horizontal", "Flip View Horizontally", {}, {}, [this] {
         cancel_input();
