@@ -92,8 +92,9 @@ come from `editor/input/tool_layout.hpp`, which command search and the generated
 - Whole groups stay on one row when that needs no extra row. Otherwise tools wrap individually. Labels are never
   removed. The display switches beside View are icons with a tooltip.
 - Blue means on. Neighbors of which exactly one is always chosen form a joined bar without gaps (`ToolItem::choice`). The
-  chosen one has a gray fill and a 2 px line below it, never blue. The bar wraps as one piece, and is paler while its tool
-  is off. The brush kinds of the Weights tab use it.
+  chosen one has a gray fill and a 2 px line below it, never blue. The bar wraps as one piece. It
+  keeps its look while its tool is off, because a click on it starts the tool. Gray text means that a control cannot be
+  used. The brush kinds of the Weights tab use the bar.
 - In Animate the strip keeps the height of its tallest group, so switching between bones, mesh points and warp grid
   does not resize the viewport. In a narrow window this can leave an empty row.
 - Less frequent commands are in a group's menu button, such as **More** and **Fix weights**.

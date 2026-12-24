@@ -4413,8 +4413,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         [this] { mesh_bind_overlay_ = !mesh_bind_overlay_; }, InputContext::viewport, {},
         [this] { return viewport_mesh_record().has_value(); }, [this] { return mesh_bind_overlay_; });
     add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool",
-        [toggle_mesh_tool] { toggle_mesh_tool(MeshTool::weights); },
-        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; },
+        [this, toggle_mesh_tool] {
+            if (mesh_tool_target(MeshTool::weights)) toggle_mesh_tool(MeshTool::weights);
+            // Painting goes on without a selected mesh or bone, and Paint still ends it.
+            else activate_mesh_tool(MeshTool::none, mesh_attachment_, {});
+        },
+        InputContext::viewport, EditorMode::setup,
+        [this] { return weight_tool_active() || mesh_tool_target(MeshTool::weights); },
         [this] { return mesh_tool_ == MeshTool::weights; });
     const auto bone_selected = [this] {
         const auto record = document().object(selected_object());
@@ -4427,12 +4432,17 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_weight_subtract", "Weight Paint Subtract", WeightPaintMode::subtract},
              std::tuple{"mesh.viewport_weight_replace", "Weight Paint Replace", WeightPaintMode::replace},
              std::tuple{"mesh.viewport_weight_smooth", "Weight Paint Smooth", WeightPaintMode::smooth}}) {
-        // A kind also starts painting. Only Paint ends it.
+        // A kind also starts painting, only in the tab that shows it. Only Paint ends it.
         add(id, label, {}, {}, [this, mode, toggle_mesh_tool] {
                 weight_brush_.mode = mode;
-                if (mesh_tool_ != MeshTool::weights || !mesh_item()) toggle_mesh_tool(MeshTool::weights);
-            }, InputContext::viewport,
-            EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; },
+                if (!weight_tool_active()) toggle_mesh_tool(MeshTool::weights);
+                // A key or the search also moves the mark in the tool strip.
+                else input_actions_->refresh_availability();
+            }, InputContext::viewport, EditorMode::setup,
+            [this] {
+                return weight_tool_active() ||
+                    (tab_ == input::EditorTab::weights && mesh_tool_target(MeshTool::weights));
+            },
             [this, mode] { return weight_brush_.mode == mode; });
     }
     const auto transform_active = [this](char tool) {

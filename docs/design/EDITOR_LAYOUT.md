@@ -265,7 +265,8 @@ the viewport and never covers the artwork.
   unavailable for the moment, such as Frame Selection, stays visible. Each row shows its shortcut.
 - In the Weights tab **Add**, **Subtract**, **Replace** and **Smooth** form one joined bar, because exactly one kind of
   brush is always chosen. Choosing a kind also starts painting, and only **Paint** ends it. The chosen kind stays marked
-  while painting is off.
+  while painting is off. **Paint** and the kinds stay available while painting is on, also after Escape clears the
+  selection. A kind starts painting only in the Weights tab.
 - Icon buttons stand at the left of **View**: **Show Bones** in every tab, and before it **Motion Path** and **Ghost
   Skeleton Poses** in Animate. They are filled while the display is on and stay when the tools are hidden. A right click on
   the ghosts opens Ghost Skeleton Options. They are the only viewport buttons without a text label, by owner decision on

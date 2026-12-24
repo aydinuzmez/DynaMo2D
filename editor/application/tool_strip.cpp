@@ -15,7 +15,6 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
-#include <QStyle>
 #include <QToolButton>
 #include <algorithm>
 
@@ -288,10 +287,8 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
         " border-top-left-radius: 4px; border-bottom-left-radius: 4px; }"
         "QToolButton[choice=\"last\"] { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }"
         "QToolButton[choice]:hover { background: #2e3642; }"
-        "QToolButton[choice]:checked, QToolButton[choice]:pressed { background: #343d49; border-bottom-color: #e1e7ef; }"
-        "QToolButton[choice][idle=\"true\"] { background: #1d2229; color: #8a95a3; }"
-        "QToolButton[choice][idle=\"true\"]:hover { background: #2e3642; color: palette(window-text); }"
-        "QToolButton[choice][idle=\"true\"]:checked { border-bottom-color: #8a95a3; }"
+        "QToolButton[choice]:checked, QToolButton[choice]:pressed { background: #343d49;"
+        " border-color: #343d49; border-bottom-color: #e1e7ef; }"
         "QToolButton[choice]:disabled { background: #1d2229; color: #66717f; border-color: #2a323d; }"
         "QToolButton[choice]:disabled:checked { border-bottom-color: #66717f; }"
         "QToolButton[choice]:focus { border: 1px solid #9acbff; border-bottom-width: 2px; }");
@@ -602,15 +599,6 @@ void ToolStrip::refresh() {
     for (const auto& cell : cells_)
         if (const auto* tool = qobject_cast<QToolButton*>(cell.widget); tool && tool->isChecked() && cell.tab == tab_)
             for (auto* values : transform_values_) values->show_tool(tool->property("actionId").toString());
-    // The kinds of the brush are paler while painting is off.
-    const auto* paint = tab_ == input::EditorTab::weights ? button("tool.weights") : nullptr;
-    const bool idle = paint && !paint->isChecked();
-    for (const auto& cell : cells_)
-        if (cell.choice && cell.tab == tab_ && cell.widget->property("idle").toBool() != idle) {
-            cell.widget->setProperty("idle", idle);
-            cell.widget->style()->unpolish(cell.widget);
-            cell.widget->style()->polish(cell.widget);
-        }
     arrange(width(), context(), true);
     if (const int next = heightForWidth(width()); tab_ == input::EditorTab::mesh && next != height_) {
         if (height_ && height_change_) height_change_();

@@ -9125,12 +9125,36 @@ bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
     // A kind of brush starts painting and stays on when it is chosen again. Only Paint ends it, and the kind is kept.
     const auto previous_mode = weight_brush_.mode;
     const auto kinds_revision = document().revision();
+    const auto marked = [](const char* kind) {
+        const auto widgets = QApplication::allWidgets();
+        return std::ranges::any_of(widgets, [&](const QWidget* widget) {
+            const auto* button = qobject_cast<const QToolButton*>(widget);
+            return button && button->property("actionId").toString() == QLatin1String(kind) && button->isChecked();
+        });
+    };
     for (int press = 0; press < 2; ++press)
         if (!input_actions_->invoke("mesh.viewport_weight_subtract") || !weight_tool_active() ||
             weight_brush_.mode != WeightPaintMode::subtract) return fail(__LINE__);
-    if (!input_actions_->invoke("mesh.viewport_weight_smooth") || !weight_tool_active() ||
+    // The mark in the tool strip follows a key or the search at once.
+    if (!marked("mesh.viewport_weight_subtract") || !input_actions_->invoke("mesh.viewport_weight_smooth") ||
+        !marked("mesh.viewport_weight_smooth") || marked("mesh.viewport_weight_subtract") || !weight_tool_active() ||
         weight_brush_.mode != WeightPaintMode::smooth || !input_actions_->invoke("tool.weights") || weight_tool_active() ||
         weight_brush_.mode != WeightPaintMode::smooth || document().revision() != kinds_revision) return fail(__LINE__);
+    // Painting goes on after the selection is cleared. The kinds still change and Paint still ends it.
+    const auto selection = selected_;
+    if (!input_actions_->invoke("tool.weights")) return fail(__LINE__);
+    select_object({});
+    if (!weight_tool_active() || !input_actions_->invoke("mesh.viewport_weight_replace") || !weight_tool_active() ||
+        weight_brush_.mode != WeightPaintMode::replace || !input_actions_->invoke("tool.weights") || weight_tool_active() ||
+        input_actions_->invoke("mesh.viewport_weight_add") || input_actions_->invoke("tool.weights")) return fail(__LINE__);
+    // Other tabs do not show the kinds, so a key or the search starts nothing there.
+    select_object(attachment);
+    if (!input_actions_->invoke("workspace.mesh_editing")) return fail(__LINE__);
+    const bool elsewhere = input_actions_->invoke("mesh.viewport_weight_add") || weight_tool_active();
+    if (!input_actions_->invoke("workspace.weight_painting") || elsewhere ||
+        !input_actions_->available("mesh.viewport_weight_add")) return fail(__LINE__);
+    select_objects(selection);
+    if (document().revision() != kinds_revision) return fail(__LINE__);
     weight_brush_.mode = previous_mode;
     // The bone of these weights has its name on the character.
     bone_name_lines_.clear();
