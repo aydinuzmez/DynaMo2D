@@ -263,6 +263,9 @@ the viewport and never covers the artwork.
   only in its tab: the motion path and the ghosts at the top in Animate, the reference image in Rig, and the mesh checks in
   Mesh and with the point and warp tools of Animate. The rows of every tab keep their order. A row that is only
   unavailable for the moment, such as Frame Selection, stays visible. Each row shows its shortcut.
+- In the Weights tab **Add**, **Subtract**, **Replace** and **Smooth** form one joined bar, because exactly one kind of
+  brush is always chosen. Choosing a kind also starts painting, and only **Paint** ends it. The chosen kind stays marked
+  while painting is off.
 - Icon buttons stand at the left of **View**: **Show Bones** in every tab, and before it **Motion Path** and **Ghost
   Skeleton Poses** in Animate. They are filled while the display is on and stay when the tools are hidden. A right click on
   the ghosts opens Ghost Skeleton Options. They are the only viewport buttons without a text label, by owner decision on

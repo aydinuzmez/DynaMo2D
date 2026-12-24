@@ -984,6 +984,17 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
             settle();
             if (command.checked() != before || button->isChecked() != before) return fail(__LINE__);
         }
+        // A bar of kinds stays in one piece.
+        for (const auto& group : input::tool_groups) {
+            if (group.tab != info.tab) continue;
+            const QToolButton* left = nullptr;
+            for (const auto& item : group.buttons) {
+                const auto* button = item.choice ? strip_->button(QString::fromLatin1(item.id)) : nullptr;
+                if (left && button && (button->y() != left->y() || button->x() != left->geometry().right() + 1))
+                    return fail(__LINE__);
+                left = button;
+            }
+        }
         // M and O work in Animate, from the viewport and from the panels below it, and nowhere else.
         for (const auto context : {input::InputContext::viewport, input::InputContext::dopesheet, input::InputContext::graph})
             for (const auto& [key, letter, id] : {std::tuple{Qt::Key_M, "m", "viewport.motion_path"},

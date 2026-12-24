@@ -500,18 +500,18 @@ Total: **370** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.options.bone_names` | Bone Names | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4571` | view-button |
-| `editor.options.show_bones` | Show Bones | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4569` | view-button |
-| `editor.tools.local_axes` | Local Axes | existing | yes | yes | Viewport |  |  | `editor/viewport/viewport.cpp:4590` | viewport-tools |
-| `editor.tools.nudge_down` | Nudge Down | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.nudge_down_10` | Nudge Down (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.nudge_left` | Nudge Left | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.nudge_left_10` | Nudge Left (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.nudge_right` | Nudge Right | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.nudge_right_10` | Nudge Right (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.nudge_up` | Nudge Up | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.nudge_up_10` | Nudge Up (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4455` | menu |
-| `editor.tools.world_axes` | World Axes | existing | yes | yes | Viewport |  |  | `editor/viewport/viewport.cpp:4592` | viewport-tools |
+| `editor.options.bone_names` | Bone Names | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4575` | view-button |
+| `editor.options.show_bones` | Show Bones | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4573` | view-button |
+| `editor.tools.local_axes` | Local Axes | existing | yes | yes | Viewport |  |  | `editor/viewport/viewport.cpp:4594` | viewport-tools |
+| `editor.tools.nudge_down` | Nudge Down | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.nudge_down_10` | Nudge Down (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.nudge_left` | Nudge Left | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.nudge_left_10` | Nudge Left (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.nudge_right` | Nudge Right | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.nudge_right_10` | Nudge Right (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.nudge_up` | Nudge Up | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.nudge_up_10` | Nudge Up (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:4459` | menu |
+| `editor.tools.world_axes` | World Axes | existing | yes | yes | Viewport |  |  | `editor/viewport/viewport.cpp:4596` | viewport-tools |
 | `ffd.clear_offsets` | Clear Selected FFD Offsets | existing | yes | yes | Deformation | Setup |  | `editor/viewport/viewport.cpp:4344` | viewport-tools |
 | `ffd.copy_pose` | Copy FFD Pose | existing | yes | yes | Deformation |  |  | `editor/viewport/viewport.cpp:4340` | viewport-tools |
 | `ffd.edit_offsets` | Edit FFD Offsets in Viewport | existing | yes | yes | Deformation | Setup |  | `editor/viewport/viewport.cpp:4308` | viewport-tools |
@@ -554,37 +554,37 @@ Total: **370** registered actions across **10** menus or groups.
 | `mesh.viewport_weight_replace` | Weight Paint Replace | existing | yes | yes | Weights |  |  | `editor/viewport/viewport.cpp:4425` | viewport-tools |
 | `mesh.viewport_weight_smooth` | Weight Paint Smooth | existing | yes | yes | Weights |  |  | `editor/viewport/viewport.cpp:4425` | viewport-tools |
 | `mesh.viewport_weight_subtract` | Weight Paint Subtract | existing | yes | yes | Weights |  |  | `editor/viewport/viewport.cpp:4425` | viewport-tools |
-| `selection.add.<n>` | Add Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4609` | menu |
-| `selection.all` | Select All | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4499` | menu |
-| `selection.clear` | Deselect | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4477` | menu |
-| `selection.manage_groups` | Selection Groups… | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4603` | dialog |
-| `selection.next` | Next Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4497` | menu |
-| `selection.previous` | Previous Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4495` | menu |
-| `selection.set.<n>` | Set Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4609` | menu |
-| `selection.store.<n>` | Store Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4609` | menu |
-| `tool.create` | Create Tool | existing | no | yes |  | Setup |  | `editor/viewport/viewport.cpp:4463` | viewport-tools |
-| `tool.keep_children` | Don't Move Children | existing | yes | yes | Viewport | Setup |  | `editor/viewport/viewport.cpp:4594` | viewport-tools |
-| `tool.last` | Last Tool | existing | yes |  | Tools | Setup |  | `editor/viewport/viewport.cpp:4466` | menu |
-| `tool.rotate` | Rotate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4437` | viewport-tools |
-| `tool.scale` | Scale | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4441` | viewport-tools |
-| `tool.shear` | Shear | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4443` | viewport-tools |
-| `tool.translate` | Translate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4439` | viewport-tools |
+| `selection.add.<n>` | Add Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4613` | menu |
+| `selection.all` | Select All | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4503` | menu |
+| `selection.clear` | Deselect | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4481` | menu |
+| `selection.manage_groups` | Selection Groups… | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4607` | dialog |
+| `selection.next` | Next Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4501` | menu |
+| `selection.previous` | Previous Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:4499` | menu |
+| `selection.set.<n>` | Set Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4613` | menu |
+| `selection.store.<n>` | Store Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4613` | menu |
+| `tool.create` | Create Tool | existing | no | yes |  | Setup |  | `editor/viewport/viewport.cpp:4467` | viewport-tools |
+| `tool.keep_children` | Don't Move Children | existing | yes | yes | Viewport | Setup |  | `editor/viewport/viewport.cpp:4598` | viewport-tools |
+| `tool.last` | Last Tool | existing | yes |  | Tools | Setup |  | `editor/viewport/viewport.cpp:4470` | menu |
+| `tool.rotate` | Rotate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4441` | viewport-tools |
+| `tool.scale` | Scale | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4445` | viewport-tools |
+| `tool.shear` | Shear | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4447` | viewport-tools |
+| `tool.translate` | Translate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:4443` | viewport-tools |
 | `tool.weights` | Paint Mesh Weights in Viewport | existing | no | yes |  | Setup |  | `editor/viewport/viewport.cpp:4415` | viewport-tools |
-| `viewport.background` | Toggle Background | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4579` | view-button |
-| `viewport.demo` | Toggle Demo Motion | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:4597` | menu |
-| `viewport.filter` | Toggle Texture Filtering | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4577` | view-button |
-| `viewport.flip_horizontal` | Flip View Horizontally | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4551` | view-button |
-| `viewport.frame_all` | Zoom To Fit | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4548` | view-button |
-| `viewport.frame_selection` | Frame Selection | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4549` | view-button |
-| `viewport.grid` | Toggle Grid | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4567` | view-button |
-| `viewport.motion_path` | Motion Path | existing | no |  |  | Animate |  | `editor/viewport/viewport.cpp:4581` | view-button |
-| `viewport.overlays` | Toggle Selection Overlays | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4573` | view-button |
-| `viewport.pan_drag` | Pan Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4598` | menu |
-| `viewport.reload_images` | Reload Images | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4596` | view-button |
-| `viewport.wireframe` | Toggle Wireframe | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4575` | view-button |
-| `viewport.world_axes` | Toggle World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:4588` | view-button |
-| `viewport.zoom_100` | Zoom To 100% | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4555` | view-button |
-| `viewport.zoom_drag` | Zoom Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4600` | menu |
+| `viewport.background` | Toggle Background | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4583` | view-button |
+| `viewport.demo` | Toggle Demo Motion | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:4601` | menu |
+| `viewport.filter` | Toggle Texture Filtering | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4581` | view-button |
+| `viewport.flip_horizontal` | Flip View Horizontally | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4555` | view-button |
+| `viewport.frame_all` | Zoom To Fit | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4552` | view-button |
+| `viewport.frame_selection` | Frame Selection | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4553` | view-button |
+| `viewport.grid` | Toggle Grid | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4571` | view-button |
+| `viewport.motion_path` | Motion Path | existing | no |  |  | Animate |  | `editor/viewport/viewport.cpp:4585` | view-button |
+| `viewport.overlays` | Toggle Selection Overlays | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4577` | view-button |
+| `viewport.pan_drag` | Pan Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4602` | menu |
+| `viewport.reload_images` | Reload Images | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4600` | view-button |
+| `viewport.wireframe` | Toggle Wireframe | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4579` | view-button |
+| `viewport.world_axes` | Toggle World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:4592` | view-button |
+| `viewport.zoom_100` | Zoom To 100% | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4559` | view-button |
+| `viewport.zoom_drag` | Zoom Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4604` | menu |
 | `warp.clear_offsets` | Clear Selected Warp Offsets | existing | yes | yes | Deformation | Setup |  | `editor/viewport/viewport.cpp:4321` | viewport-tools |
 | `warp.reset_to_setup` | Reset Selected Warp Points to Setup | existing | yes | yes | Deformation | Animate |  | `editor/viewport/viewport.cpp:4323` | viewport-tools |
 | `warp.rotate` | Rotate Warp Points | existing | yes | yes | Deformation |  |  | `editor/viewport/viewport.cpp:4326` | viewport-tools |

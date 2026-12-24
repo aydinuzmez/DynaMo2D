@@ -4427,8 +4427,12 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_weight_subtract", "Weight Paint Subtract", WeightPaintMode::subtract},
              std::tuple{"mesh.viewport_weight_replace", "Weight Paint Replace", WeightPaintMode::replace},
              std::tuple{"mesh.viewport_weight_smooth", "Weight Paint Smooth", WeightPaintMode::smooth}}) {
-        add(id, label, {}, {}, [this, mode] { weight_brush_.mode = mode; }, InputContext::viewport,
-            EditorMode::setup, [this] { return mesh_tool_ == MeshTool::weights && mesh_item(); },
+        // A kind also starts painting. Only Paint ends it.
+        add(id, label, {}, {}, [this, mode, toggle_mesh_tool] {
+                weight_brush_.mode = mode;
+                if (mesh_tool_ != MeshTool::weights || !mesh_item()) toggle_mesh_tool(MeshTool::weights);
+            }, InputContext::viewport,
+            EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; },
             [this, mode] { return weight_brush_.mode == mode; });
     }
     const auto transform_active = [this](char tool) {

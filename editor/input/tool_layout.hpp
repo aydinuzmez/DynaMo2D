@@ -27,6 +27,8 @@ enum class ToolContext { always, bones, points, warp };
 struct ToolItem {
     const char* id;
     const char* label = nullptr;
+    /// One of several neighbors of which exactly one is always chosen. They form one joined bar.
+    bool choice = false;
 };
 
 /// Buttons, followed by an optional menu button for less frequent commands.
@@ -63,8 +65,9 @@ inline constexpr ToolItem mesh_create[] = {
     {"mesh.trace_image", "Trace image"}, {"mesh.generate_hull", "Simple hull"}, {"mesh.from_region", "From image…"}};
 inline constexpr ToolItem bind[] = {{"mesh.bind_bones", "Bind bones"}, {"mesh.auto_weights", "Auto weights"}};
 inline constexpr ToolItem brush[] = {
-    {"tool.weights", "Paint"}, {"mesh.viewport_weight_add", "Add"}, {"mesh.viewport_weight_subtract", "Subtract"},
-    {"mesh.viewport_weight_replace", "Replace"}, {"mesh.viewport_weight_smooth", "Smooth"},
+    {"tool.weights", "Paint"}, {"mesh.viewport_weight_add", "Add", true},
+    {"mesh.viewport_weight_subtract", "Subtract", true}, {"mesh.viewport_weight_replace", "Replace", true},
+    {"mesh.viewport_weight_smooth", "Smooth", true},
     {"mesh.viewport_weight_bone", "Use bone"}};
 inline constexpr ToolItem weight_fixes[] = {
     {"mesh.clean_weights", "Clean up…"}, {"mesh.copy_weights", "Copy from image…"}, {nullptr},

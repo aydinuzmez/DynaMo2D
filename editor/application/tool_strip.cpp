@@ -15,6 +15,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
+#include <QStyle>
 #include <QToolButton>
 #include <algorithm>
 
@@ -24,6 +25,7 @@ constexpr int row_height = 26;
 constexpr int row_gap = 3;
 constexpr int cell_gap = 3;
 constexpr int group_gap = 11;
+constexpr int bar_gap = 8;
 constexpr int margin = 6;
 
 void arrow(QPainter& painter, QPointF from, QPointF to) {
@@ -278,7 +280,21 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
         "QToolButton:hover { background: #2e3642; border-color: #465263; }"
         "QToolButton:pressed, QToolButton:checked { background: #2b4560; border-color: palette(highlight); }"
         "QToolButton:disabled { color: #66717f; background: #1d2229; border-color: #2a323d; }"
-        "QToolButton:focus { border-color: #9acbff; }");
+        "QToolButton:focus { border-color: #9acbff; }"
+        // A bar of kinds. Blue means on, so the chosen kind is gray with a line below it.
+        "QToolButton[choice] { background: #1c2027; border-radius: 0; border-left: 0;"
+        " padding: 2px 7px 1px 6px; border-bottom: 2px solid #343d49; }"
+        "QToolButton[choice=\"first\"] { border-left: 1px solid #343d49;"
+        " border-top-left-radius: 4px; border-bottom-left-radius: 4px; }"
+        "QToolButton[choice=\"last\"] { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }"
+        "QToolButton[choice]:hover { background: #2e3642; }"
+        "QToolButton[choice]:checked, QToolButton[choice]:pressed { background: #343d49; border-bottom-color: #e1e7ef; }"
+        "QToolButton[choice][idle=\"true\"] { background: #1d2229; color: #8a95a3; }"
+        "QToolButton[choice][idle=\"true\"]:hover { background: #2e3642; color: palette(window-text); }"
+        "QToolButton[choice][idle=\"true\"]:checked { border-bottom-color: #8a95a3; }"
+        "QToolButton[choice]:disabled { background: #1d2229; color: #66717f; border-color: #2a323d; }"
+        "QToolButton[choice]:disabled:checked { border-bottom-color: #66717f; }"
+        "QToolButton[choice]:focus { border: 1px solid #9acbff; border-bottom-width: 2px; }");
 
     const auto style = [](QToolButton& button) {
         button.setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -306,7 +322,8 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
             cells_.push_back({widget, group.tab, group.context, index});
         };
         const auto tab_name = text(input::editor_tabs[static_cast<std::size_t>(group.tab)].title).toLower();
-        for (const auto& item : group.buttons) {
+        for (std::size_t place = 0; place < group.buttons.size(); ++place) {
+            const auto& item = group.buttons[place];
             const auto id = text(item.id);
             const auto found = actions.actions().find(id);
             if (found == actions.actions().end()) continue;
@@ -323,11 +340,15 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
             });
             if (action->isCheckable()) connect(action, &QAction::toggled, this, [this] { refresh(); });
             button->setDefaultAction(action);
+            if (item.choice)
+                button->setProperty("choice", place == 0 || !group.buttons[place - 1].choice ? "first"
+                    : place + 1 == group.buttons.size() || !group.buttons[place + 1].choice ? "last" : "middle");
             style(*button);
             // The visible label stays in the accessible name so voice control can address the button.
             button->setAccessibleName(text(item.label));
             button->setAccessibleDescription(found->second.label);
             add_cell(button);
+            cells_.back().choice = item.choice;
         }
         if (group.buttons.data() == input::tool_items::brush) {
             const auto field = [&](const char* title, const char* name, double minimum, double maximum, double step,
@@ -461,6 +482,11 @@ bool ToolStrip::shown(const Cell& cell, input::ToolContext context) const {
            (cell.context == input::ToolContext::always || cell.context == context);
 }
 
+int ToolStrip::gap_between(const Cell& left, const Cell& right) {
+    if (left.group != right.group) return group_gap;
+    return left.choice && right.choice ? 0 : left.choice || right.choice ? bar_gap : cell_gap;
+}
+
 int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
     // Hidden widgets have no style yet, and the style decides their width.
     for (auto* widget : findChildren<QWidget*>()) widget->ensurePolished();
@@ -479,25 +505,39 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
         const auto available = [&] {
             return std::max(1, width - 2 * margin - (rows.size() == 1 ? trailing : 0));
         };
-        for (const auto& cell : cells_) {
+        // Width of the visible cells from `first` while `keep` accepts them.
+        const auto run = [&](std::size_t first, const auto& keep) {
+            int total = 0;
+            const Cell* last = nullptr;
+            for (std::size_t at = first; at < cells_.size() && keep(cells_[at]); ++at) {
+                if (!shown(cells_[at], context)) continue;
+                total += (last ? gap_between(*last, cells_[at]) : 0) + cells_[at].widget->sizeHint().width();
+                last = &cells_[at];
+            }
+            return total;
+        };
+        const Cell* previous = nullptr;
+        for (std::size_t index = 0; index < cells_.size(); ++index) {
+            const auto& cell = cells_[index];
             if (!shown(cell, context)) continue;
             const int size = cell.widget->sizeHint().width();
-            if (auto& last = rows.back(); keep_groups && !last.cells.empty() &&
-                                          last.cells.back().first->group != cell.group) {
-                int needed = group_gap - cell_gap;
-                for (const auto& peer : cells_)
-                    if (peer.group == cell.group && shown(peer, context)) needed += cell_gap + peer.widget->sizeHint().width();
-                if (last.width + needed > available()) rows.emplace_back();
-            }
+            const bool new_group = previous && previous->group != cell.group;
+            if (keep_groups && new_group && !rows.back().cells.empty() &&
+                rows.back().width + group_gap +
+                    run(index, [&](const Cell& peer) { return peer.group == cell.group; }) > available()) rows.emplace_back();
+            // A bar of kinds moves to the next row as one piece, unless no row can hold it.
+            int needed = size;
+            if (cell.choice && !(previous && previous->choice && !new_group))
+                if (const int bar = run(index, [&](const Cell& peer) { return peer.choice && peer.group == cell.group; });
+                    bar <= width - 2 * margin) needed = bar;
             auto* row = &rows.back();
-            const auto gap = [&] {
-                return row->cells.empty() ? 0 : row->cells.back().first->group == cell.group ? cell_gap : group_gap;
-            };
-            if (row->width + gap() + size > available() && !row->cells.empty()) row = &rows.emplace_back();
+            const auto gap = [&] { return row->cells.empty() ? 0 : gap_between(*row->cells.back().first, cell); };
+            if (row->width + gap() + needed > available() && !row->cells.empty()) row = &rows.emplace_back();
             // The first row shares its width with View. A narrow window may leave it to those buttons.
-            else if (rows.size() == 1 && size > available()) row = &rows.emplace_back();
+            else if (rows.size() == 1 && needed > available()) row = &rows.emplace_back();
             row->width += gap() + size;
             row->cells.emplace_back(&cell, size);
+            previous = &cell;
         }
         return rows;
     };
@@ -519,7 +559,7 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
             if (previous) {
                 const bool same = previous->group == cell->group;
                 if (!same) dividers_.emplace_back(x + group_gap / 2, y + 5, x + group_gap / 2, y + row_height - 6);
-                x += same ? cell_gap : group_gap;
+                x += gap_between(*previous, *cell);
             }
             cell->widget->setGeometry(x, y, size, row_height);
             x += size;
@@ -562,6 +602,15 @@ void ToolStrip::refresh() {
     for (const auto& cell : cells_)
         if (const auto* tool = qobject_cast<QToolButton*>(cell.widget); tool && tool->isChecked() && cell.tab == tab_)
             for (auto* values : transform_values_) values->show_tool(tool->property("actionId").toString());
+    // The kinds of the brush are paler while painting is off.
+    const auto* paint = tab_ == input::EditorTab::weights ? button("tool.weights") : nullptr;
+    const bool idle = paint && !paint->isChecked();
+    for (const auto& cell : cells_)
+        if (cell.choice && cell.tab == tab_ && cell.widget->property("idle").toBool() != idle) {
+            cell.widget->setProperty("idle", idle);
+            cell.widget->style()->unpolish(cell.widget);
+            cell.widget->style()->polish(cell.widget);
+        }
     arrange(width(), context(), true);
     if (const int next = heightForWidth(width()); tab_ == input::EditorTab::mesh && next != height_) {
         if (height_ && height_change_) height_change_();
@@ -654,7 +703,7 @@ QString ToolStrip::guidance() const {
             ? QStringLiteral("UV: select one vertex. Split: select one edge.") : QString{};
     case input::EditorTab::weights:
         if (unavailable("tool.weights")) return QStringLiteral("Select a visible mesh to paint.");
-        return unavailable("mesh.viewport_weight_add") ? QStringLiteral("Choose Paint to use the brush.") : QString{};
+        return in_use("tool.weights") ? QString{} : QStringLiteral("Choose Paint or a kind of brush to paint.");
     case input::EditorTab::animate:
         // Posing needs no mesh. The shape tools say in their tooltips what they need.
         return {};

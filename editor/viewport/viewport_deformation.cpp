@@ -9122,6 +9122,16 @@ bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
     if (tab_ != input::EditorTab::weights || mesh_tool_ != MeshTool::none || !colored(rest) || colored_bone_ != bone ||
         rest.amounts != weights() || std::ranges::minmax(rest.amounts).min == std::ranges::minmax(rest.amounts).max)
         return fail(__LINE__);
+    // A kind of brush starts painting and stays on when it is chosen again. Only Paint ends it, and the kind is kept.
+    const auto previous_mode = weight_brush_.mode;
+    const auto kinds_revision = document().revision();
+    for (int press = 0; press < 2; ++press)
+        if (!input_actions_->invoke("mesh.viewport_weight_subtract") || !weight_tool_active() ||
+            weight_brush_.mode != WeightPaintMode::subtract) return fail(__LINE__);
+    if (!input_actions_->invoke("mesh.viewport_weight_smooth") || !weight_tool_active() ||
+        weight_brush_.mode != WeightPaintMode::smooth || !input_actions_->invoke("tool.weights") || weight_tool_active() ||
+        weight_brush_.mode != WeightPaintMode::smooth || document().revision() != kinds_revision) return fail(__LINE__);
+    weight_brush_.mode = previous_mode;
     // The bone of these weights has its name on the character.
     bone_name_lines_.clear();
     append_bone_names(1 / camera_.zoom);

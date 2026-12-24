@@ -76,7 +76,9 @@ class ToolStrip final : public QWidget {
         input::EditorTab tab;
         input::ToolContext context;
         std::size_t group;
+        bool choice = false;
     };
+    [[nodiscard]] static int gap_between(const Cell& left, const Cell& right);
     [[nodiscard]] bool shown(const Cell& cell, input::ToolContext context) const;
     int arrange(int width, input::ToolContext context, bool apply);
     void refresh();
