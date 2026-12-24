@@ -312,6 +312,13 @@ class Viewport final : public QWindow {
     void benchmark_rig() noexcept { rig_benchmark_ = true; }
     [[nodiscard]] bool exercise_capture_teardown();
     [[nodiscard]] bool exercise_images_first();
+    /// Treats the view as one that shows artwork, which an empty project does not have. Returns the earlier state.
+    bool exercise_framed(bool framed) { return std::exchange(framed_, framed); }
+    /// Where the world origin is in the viewport at its present size, also before the next frame.
+    [[nodiscard]] Vector2 exercise_origin() {
+        update_camera_size();
+        return camera_.screen({});
+    }
     /// Clicks a tool handle beside the artwork. The whole selection must stay.
     [[nodiscard]] bool exercise_handle_click(std::size_t selected);
     /// Points at and clicks a target ring or link mark. It must light up, show its name and be selected only when shown.

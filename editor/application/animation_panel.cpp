@@ -8968,9 +8968,10 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
             s.viewport.select_object(selected);
         } else if (owner_stage == 2) {
             owner_valid &= s.timer.isActive() && s.viewport.previewed_character() == owner &&
-                s.viewport.selected_object() == selected && s.viewport.exercise_bind_overlay_frame(false) &&
-                s.viewport.exercise_visible_mesh(selected) && !s.viewport.exercise_visible_mesh(peer_attachment) &&
-                activate_vertices();
+                // The point tool stays on and follows the mesh that is selected again.
+                s.viewport.selected_object() == selected && s.viewport.vertex_tool_active() &&
+                s.viewport.exercise_bind_overlay_frame(true) &&
+                s.viewport.exercise_visible_mesh(selected) && !s.viewport.exercise_visible_mesh(peer_attachment);
         } else {
             owner_valid &= s.timer.isActive() && s.viewport.previewed_character() == owner &&
                 s.viewport.selected_object() == selected &&

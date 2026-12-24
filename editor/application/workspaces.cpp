@@ -1011,16 +1011,18 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     settle();
     // Rig, Mesh and Weights keep the side widths and the place of the character.
     {
+        // The project of this check is empty, and only a view with artwork keeps its place.
+        const bool framed = viewport_.exercise_framed(true);
         const int before = docks_[0]->width(), wide = before + 24;
         window_.resizeDocks({docks_[0]}, {wide}, Qt::Horizontal);
         settle();
         const int left = docks_[0]->width(), right = docks_[1]->width();
-        const auto place = viewport_.screen_position({});
+        const auto place = viewport_.exercise_origin();
         for (const auto* id : {"workspace.mesh_editing", "workspace.weight_painting", "workspace.mesh_editing",
                                "workspace.weight_painting", "workspace.rigging"}) {
             if (!actions.invoke(QString::fromLatin1(id))) return fail(__LINE__);
             settle();
-            const auto now = viewport_.screen_position({});
+            const auto now = viewport_.exercise_origin();
             if (docks_[0]->width() != left || side_dock(1)->width() != right ||
                 std::hypot(now.x - place.x, now.y - place.y) > 1) {
                 qWarning() << "Tab change moved the picture" << id << docks_[0]->width() << left << side_dock(1)->width()
@@ -1031,7 +1033,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         // The place stays when a tab has other panels, and a width chosen before Focus View is kept.
         if (!actions.invoke("workspace.mesh_editing")) return fail(__LINE__);
         settle();
-        const auto global = [&] { return viewport_.screen_position({}).x + canvas->mapTo(&window_, QPoint(0, 0)).x(); };
+        const auto global = [&] { return viewport_.exercise_origin().x + canvas->mapTo(&window_, QPoint(0, 0)).x(); };
         const auto across = global();
         docks_[0]->hide();
         settle();
@@ -1056,6 +1058,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         settle();
         window_.resizeDocks({docks_[0]}, {before}, Qt::Horizontal);
         settle();
+        viewport_.exercise_framed(framed);
     }
     const int open_height = strip_->height();
     const int canvas_height = canvas->height();
