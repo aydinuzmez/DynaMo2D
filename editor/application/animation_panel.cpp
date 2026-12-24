@@ -9499,7 +9499,8 @@ bool AnimationPanel::exercise_timeline_layout() {
         zoom->mapToGlobal(QPoint()).y() <= s.timeline->mapToGlobal(QPoint()).y())
         return fail(__LINE__);
     if (split->sizes().front() < TimelineLayout::channel_min_width || s.timeline->summary_keys().empty() ||
-        transport->parentWidget()->parentWidget() != split || transport->y() != 0 ||
+        !split->widget(0)->isAncestorOf(transport) ||
+        transport->mapToGlobal(QPoint()).y() != s.timeline->mapToGlobal(QPoint()).y() ||
         transport->mapToGlobal(transport->rect().topRight()).x() >= s.timeline->mapToGlobal(QPoint()).x() || !split->handle(1)->isVisible())
         return fail(__LINE__);
     auto* divider = split->handle(1);
@@ -9627,7 +9628,7 @@ bool AnimationPanel::exercise_timeline_layout() {
     time_scroll->setValue(time_scroll->maximum());
     if (s.timeline->offset <= 0) return fail(__LINE__);
     views->setCurrentIndex(0);
-    if (transport->parentWidget()->parentWidget() != s.graph_page || zoom->value() != 0) return fail(__LINE__);
+    if (!s.graph_page->isAncestorOf(transport) || zoom->value() != 0) return fail(__LINE__);
     QCoreApplication::processEvents();
     if (frame_positions(s.curve) != sheet_positions) {
         qWarning() << "Timeline geometry" << sheet_positions.front() << sheet_positions.back()
@@ -9662,7 +9663,7 @@ bool AnimationPanel::exercise_timeline_layout() {
     views->setCurrentIndex(1);
     if (s.graph_channels || s.timeline->event_row < 0 || s.hierarchy->topLevelItemCount() < 2)
         return fail(__LINE__);
-    if (transport->parentWidget()->parentWidget() != split || time_scroll->value() == 0 ||
+    if (!split->isAncestorOf(transport) || time_scroll->value() == 0 ||
         s.viewport.document().revision() != revision)
         return fail(__LINE__);
     zoom->setValue(0);
