@@ -10400,7 +10400,7 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
         if (mode == WeightPaintMode::smooth) {
             record_checkpoint("before", before_positions, expected_geometry);
             record_checkpoint("preview", preview_positions, paint_gesture_->geometry);
-            visual_errors[1] = check_marker(QStringLiteral("stroke-preview.png"), preview_positions[vertex], old);
+            visual_errors[1] = check_marker(QStringLiteral("stroke-preview.png"), preview_positions[vertex], expected);
         }
         double total = 0;
         for (const auto& influence : row) total += influence.weight;
@@ -10442,7 +10442,8 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
     }
     qInfo() << "Pinned visual checkpoints before preview commit undo redo" << visual_errors[0] << visual_errors[1]
             << visual_errors[2] << visual_errors[3] << visual_errors[4];
-    if (visual_errors[0] > 8 || !std::isfinite(visual_errors[1]) || visual_errors[1] <= 8 ||
+    // The stroke already shows the new weight. The old one would be further away than this limit.
+    if (visual_errors[0] > 8 || visual_errors[1] > 2 ||
         visual_errors[2] > 8 || visual_errors[3] > 8 || visual_errors[4] > 8) return fail(__LINE__);
     qInfo() << "Pinned locked weights preview commit undo redo position error" << max_checkpoint_error;
     if (smooth_displacement <= 0.01) return fail(__LINE__);
@@ -12019,8 +12020,13 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
             if (row == rows.end()) continue;
             const auto left_weight = std::ranges::find(row->second, ids[1], &MeshInfluence::bone);
             if (left_weight == row->second.end()) return false;
-            const auto expected_red = static_cast<float>(0.18 + 0.82 * left_weight->weight);
-            if (std::abs(item->mesh->vertices[i].color[0] - expected_red) > 1e-6f) return false;
+            // Only the selected mesh wears the colors. The other one that shares its geometry changes shape with it.
+            const auto& color = item->mesh->vertices[i].color;
+            const auto full = ViewportScene::weight_color(static_cast<float>(left_weight->weight));
+            if (object != attachment_id ? color != render::white
+                    : scene_.shown_weights().size() != inherited.vertices.size() ||
+                        std::abs(scene_.shown_weights()[i] - static_cast<float>(left_weight->weight)) > 1e-6f ||
+                        std::abs(color[0] - (0.35f + 0.65f * full[0])) > 1e-6f) return false;
         }
         return true;
     };
@@ -12030,6 +12036,7 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
         bones->setCurrentIndex(influence);
         preview->click();
         scene_.prepare();
+        show_weights();
         return apply->isEnabled() && weight_cleanup_ready() && weight_cleanup_->rows == rows &&
             preview_attachment(attachment_id, rows) && preview_attachment(sibling_id, rows) &&
             scene_.previewed_weight_vertices() == 2 * rows.size();
