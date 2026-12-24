@@ -43,6 +43,11 @@ if(FOUNDATION_TESTS AND TARGET foundation_format)
     set_tests_properties(editor.runtime-export PROPERTIES TIMEOUT 25 LABELS background)
     add_test(NAME editor.agent-panel COMMAND foundation_editor --agent-panel-smoke)
     set_tests_properties(editor.agent-panel PROPERTIES TIMEOUT 25 LABELS background)
+    if(WIN32)
+        # These run without a window. Qt cannot find its minimal plugin beside the program and would wait in an error window.
+        set_tests_properties(editor.runtime-export editor.agent-panel PROPERTIES ENVIRONMENT
+            "QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QMinimalIntegrationPlugin>")
+    endif()
     if(APPLE)
         # No window is shown, and the process does not become a foreground application.
         add_test(NAME editor.metal-layer COMMAND foundation_editor --metal-layer-smoke)

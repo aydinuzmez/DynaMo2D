@@ -93,11 +93,9 @@ jobs:
         with:
           path: .tools/vcpkg-cache
           key: ${{ steps.cache-name.outputs.key }}
-          # A failed run leaves its dependencies under a longer key. Run 51444039725 saved its Windows editor build without
-          # the start of the key. Remove that line after a Windows editor run has passed.
+          # A failed run leaves its dependencies under a longer key.
           restore-keys: |
             ${{ steps.cache-name.outputs.key }}-
-            ${{ matrix.suite == 'editor' && runner.os == 'Windows' && '-51444039725-1' || '' }}
       - name: Prepare pkg-config on macOS
         if: runner.os == 'macOS'
         shell: bash
