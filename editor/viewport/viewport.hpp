@@ -19,6 +19,12 @@ class SceneRenderer;
 struct ResizeTiming;
 class AnimationPanel;
 
+/// Names the characters that a change of a master rig reaches, or nothing when no character uses the rig.
+[[nodiscard]] inline QString linked_character_note(std::size_t count) {
+    if (!count) return {};
+    return count == 1 ? QStringLiteral(" · 1 linked character") : QStringLiteral(" · %1 linked characters").arg(count);
+}
+
 /// Qt owns the native window. The renderer is released before the platform surface.
 class Viewport final : public QWindow {
   public:

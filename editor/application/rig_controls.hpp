@@ -9758,9 +9758,11 @@ class RigControls {
                 owner = project.object(owner->parent);
             if (owner && std::holds_alternative<SkeletonDefinition>(owner->rig)) {
                 const auto dependents = project.rig_dependents(owner->id).size();
-                if (const auto revision = project.rig_revision(owner->id))
-                    description.prepend(QStringLiteral("Master rig revision %1 · %2 linked characters\n\n")
-                        .arg(*revision).arg(dependents));
+                const auto revision = project.rig_revision(owner->id);
+                // The revision only matters to the characters that use the rig.
+                if (revision && dependents)
+                    description.prepend(QStringLiteral("Master rig revision %1").arg(*revision) + linked_character_note(dependents) +
+                                        QStringLiteral("\n\n"));
             }
             if (const auto scope = project.object(character); scope && character != record->id)
                 description.prepend(QStringLiteral("%1 · %2\n")
@@ -14634,9 +14636,8 @@ class RigControls {
             return QStringLiteral("Linked character: %1").arg(name);
         const auto owner = project.object(skeleton_owner(target));
         if (!owner) return {};
-        return QStringLiteral("Master rig: %1 · Target: %2 · %3 linked characters")
-            .arg(QString::fromStdString(owner->name), name)
-            .arg(project.rig_dependents(owner->id).size());
+        return QStringLiteral("Master rig: %1 · Target: %2").arg(QString::fromStdString(owner->name), name) +
+            linked_character_note(project.rig_dependents(owner->id).size());
     }
     QStringList rig_edit_scopes(std::span<const ObjectId> selection) const {
         QStringList scopes;

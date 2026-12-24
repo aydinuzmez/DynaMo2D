@@ -2300,8 +2300,8 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         if (link) {
             scope = QStringLiteral("Linked character: %1").arg(QString::fromStdString(character->name));
         } else if (const auto master = document().object(mesh->parent)) {
-            scope = QStringLiteral("Master rig: %1 · %2 linked characters")
-                .arg(QString::fromStdString(master->name)).arg(document().rig_dependents(master->id).size());
+            scope = QStringLiteral("Master rig: %1").arg(QString::fromStdString(master->name)) +
+                linked_character_note(document().rig_dependents(master->id).size());
         }
         paint_gesture_ = PaintGesture{mesh->id, link ? character->id : ObjectId{},
             {document().id(), document().revision()}, project_session(), previewed_character(), item->id, paint_bone_,
@@ -9268,8 +9268,8 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         const auto master = document().object(original->parent);
         const auto expected_scope = linked_owner
             ? QStringLiteral("Linked character: %1").arg(QString::fromStdString(previous_owner->name))
-            : QStringLiteral("Master rig: %1 · %2 linked characters")
-                  .arg(QString::fromStdString(master->name)).arg(document().rig_dependents(master->id).size());
+            : QStringLiteral("Master rig: %1").arg(QString::fromStdString(master->name)) +
+                  linked_character_note(document().rig_dependents(master->id).size());
         if (!send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
             !paint_gesture_ || !status().contains(expected_scope) ||
             !send(QEvent::MouseMove, at + Vector2{2, 1}, Qt::NoButton, Qt::LeftButton) ||

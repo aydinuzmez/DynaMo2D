@@ -2524,8 +2524,8 @@ QString Viewport::write_scope(ObjectId target) const {
         return QStringLiteral("Linked character: %1").arg(QString::fromStdString(record->name));
     while (record && record->parent) record = project.object(record->parent);
     if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig)) return {};
-    return QStringLiteral("Master rig: %1 · %2 linked characters")
-        .arg(QString::fromStdString(record->name)).arg(project.rig_dependents(record->id).size());
+    return QStringLiteral("Master rig: %1").arg(QString::fromStdString(record->name)) +
+        linked_character_note(project.rig_dependents(record->id).size());
 }
 
 void Viewport::capture_transform_scope(ObjectId target) {
