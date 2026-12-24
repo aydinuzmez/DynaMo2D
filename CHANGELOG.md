@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The arrows of Move can be dragged along the whole shaft and travel with the part.
+- A mesh with bone weights shows its true place while it is dragged. The preview jumped and turned before, the result was right.
+- **Warp grid** opens from the mesh that owns the warp, and the button stays on after a grid point moved.
+- **Undo** and **Redo** say "Nothing to undo" or "Nothing to redo" for four seconds. A technical message stayed in the status bar before.
+- Test pose and an open Warp grid no longer ask for a selection that they do not need.
 - Animate no longer asks for a mesh in the status bar while bones are posed. The tooltips of the shape tools say what they need.
 - The Inspector and the status bar name linked characters only when a character uses the rig.
 - The results and errors of the animation commands appear in the status bar, such as a failed audio export, the keys that a paste replaced or an unkeyed pose that was dropped. They were written to a hidden line before.

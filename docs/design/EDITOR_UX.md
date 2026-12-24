@@ -31,7 +31,13 @@ or the centralized `InputRouter` input model.
   there. Menu buttons open with Space.
 - Tooltips and accessible descriptions hold the full action name and active shortcut.
 - When a tool needs a selection, the status bar states the reason, such as `Select a visible mesh to paint.`
-  Animate states none, because posing needs no mesh. The tooltips of its shape tools say what they need.
+  Animate states none, because posing needs no mesh. The tooltips of its shape tools say what they need. A Test pose
+  and an open Warp grid need no hint either.
+- **Warp grid** opens from a selected warp, one of its points, or the mesh that owns it. With several warps it opens
+  the one edited last, otherwise the first.
+- The arrows of Move can be dragged at the tip or along the shaft, and they travel with the part. A click on a shaft
+  without a drag still chooses what lies below it. The middle stays free for a drag in every direction.
+- **Undo** and **Redo** without a step answer `Nothing to undo` or `Nothing to redo` in the status bar for four seconds.
 - The Animation panel reports the result or the refusal of a command in the status bar for a few seconds.
 - The chevron hides the strip. The choice is kept after a restart.
 
