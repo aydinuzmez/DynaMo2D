@@ -153,8 +153,6 @@ class ViewportScene {
         /// A constraint that copies a bone. It has a link mark instead of a ring.
         bool link = false;
         bool in_active_clip = true;
-        /// Middle of the line from the constrained bone to its target, where the link mark is.
-        [[nodiscard]] Vector2 mark() const { return origin + (position - origin) * 0.5; }
     };
     struct GhostOptions {
         int previous = 1, next = 1, spacing = 2, opacity = 38;

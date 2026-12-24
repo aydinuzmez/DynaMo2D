@@ -312,6 +312,8 @@ class Viewport final : public QWindow {
     void benchmark_rig() noexcept { rig_benchmark_ = true; }
     [[nodiscard]] bool exercise_capture_teardown();
     [[nodiscard]] bool exercise_images_first();
+    /// Clicks a tool handle beside the artwork. The whole selection must stay.
+    [[nodiscard]] bool exercise_handle_click(std::size_t selected);
     /// Points at and clicks a target ring or link mark. It must light up, show its name and be selected only when shown.
     [[nodiscard]] bool exercise_target_handle(ObjectId id, bool shown);
     [[nodiscard]] bool exercise_rig();
@@ -803,6 +805,7 @@ class Viewport final : public QWindow {
     bool draw_pending_ = false;
     ViewportScene scene_;
     render::Camera camera_;
+    double camera_left_ = 0;
     render::Geometry geometry_;
     void draw_attachment_outlines(double unit);
     [[nodiscard]] const render::Item* hovered_attachment() const;
@@ -884,7 +887,14 @@ class Viewport final : public QWindow {
     [[nodiscard]] ObjectId pick_target(Vector2 world) const;
     /// A Transform constraint shows a link mark while it or its bone is selected.
     [[nodiscard]] bool shows_link(const ViewportScene::TargetOverlay& target) const;
+    /// Where the link mark is: in the middle between the two bones, or beside them where a bone would cover it.
+    [[nodiscard]] Vector2 link_mark(const ViewportScene::TargetOverlay& target) const;
     [[nodiscard]] ObjectId pick_link(Vector2 world) const;
+    /// The selected image that a press near its origin takes, whatever else lies there.
+    [[nodiscard]] const render::Item* held_image(Vector2 world) const;
+    /// A point tool stays on for the next selected mesh.
+    void follow_mesh_tool();
+    [[nodiscard]] double left_edge() const;
     [[nodiscard]] ObjectId hovered_target() const;
     /// Frames the picture while a pose is tested, because nothing done to it is stored.
     void draw_pose_frame(double unit);
@@ -910,6 +920,7 @@ class Viewport final : public QWindow {
     ObjectId hovered_label_;
     std::vector<double> bone_name_widths_;
     QStringList bone_name_lines_;
+    bool keep_selection_ = false;
     std::shared_ptr<render::Image> pose_label_;
     double pose_label_dpr_ = 0;
     double bone_name_dpr_ = 0;

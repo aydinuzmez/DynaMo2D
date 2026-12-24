@@ -36,8 +36,9 @@ or the centralized `InputRouter` input model.
 - **Warp grid** opens from a selected warp, one of its points, or the mesh that owns it. With several warps it opens
   the one edited last, otherwise the first.
 - The light under the pointer shows what a drag moves. In Animate and in a Test pose, an image that hangs on the selected
-  bone lights up that bone, and a drag from the image moves the bone. A click there chooses the image, and an image that
-  is selected itself moves alone. In Rig a drag always places the image. With hidden bones the image lights up instead.
+  bone lights up that bone, and a drag from the image moves the bone. A click there chooses the image. An image
+  that is selected itself has no pose, so its drag moves nothing and the status bar says to select the bone. In Rig a
+  drag always places the image. With hidden bones the image lights up instead.
 - Handles take drags. A click on a handle without a drag chooses the part below it, keeps the bone over an image of that
   bone, and keeps the selection beside the artwork. The arrows of Move can be dragged at the tip or along the shaft, and
   they travel with the part. The middle stays free for a drag in every direction.
@@ -88,7 +89,8 @@ or the centralized `InputRouter` input model.
 - Rings show in Rig, in Animate while no point tool is on, and in Weights while **Test pose** is on and Paint is off.
   Mesh has none. A hidden ring cannot be clicked. In Animate the rings of other rigs fade with their bones.
 - A Transform constraint follows a bone, so it has no ring. While it or its bone is selected, a link mark lies in the
-  middle of the line between the two bones. Click the mark to select the constraint. A bone under the mark wins.
+  middle of the line between the two bones, or beside it where a bone would cover it. Click the mark to select the
+  constraint, also over a tool handle.
 - While a pose is tested, a frame with the words **Test pose** surrounds the picture.
 - The target stays in place when it is a bone, when Mix is below 1, when Softness, Stretch or Compress is used, when
   another constraint changes the same bones, in a character pose and while **Don't move** or an Adjust of selected

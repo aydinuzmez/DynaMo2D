@@ -249,7 +249,7 @@ ObjectId Viewport::hovered_bone() const {
     // The highlight follows the order of a click: handle, target, bone, name.
     const auto world = camera_.world(*outline_pointer_);
     if (gizmo_part(*outline_pointer_) != GizmoPart::none || pick_target(world)) return {};
-    if (const auto bone = pick_bone(world)) return bone;
+    if (const auto bone = pick_bone(world)) return held_image(world) ? ObjectId{} : bone;
     if (pick_link(world)) return {};
     if (hovered_label_) return hovered_label_;
     const auto* image = scene_.pick_attachment(world, picked_rig());
@@ -281,10 +281,34 @@ bool Viewport::shows_link(const ViewportScene::TargetOverlay& target) const {
     const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
     return constraint && std::ranges::contains(selected_, constraint->bone);
 }
+Vector2 Viewport::link_mark(const ViewportScene::TargetOverlay& target) const {
+    const auto middle = target.origin + (target.position - target.origin) * 0.5;
+    const auto step = 26 / camera_.zoom;
+    for (const auto beside : {Vector2{}, Vector2{0, -step}, Vector2{0, step}, Vector2{-step, 0}, Vector2{step, 0}})
+        if (!scene_.pick_bone(middle + beside, 14 / camera_.zoom, picked_rig())) return middle + beside;
+    return middle;
+}
+const render::Item* Viewport::held_image(Vector2 world) const {
+    if (selected_.empty() || mode_ == 'n' || !transforms_enabled()) return nullptr;
+    const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
+    if (selected == scene_.items.end() || !selected->visible) return nullptr;
+    const auto away = world - selected->transform.translation;
+    return std::hypot(away.x, away.y) <= 42 / camera_.zoom ? &*selected : nullptr;
+}
+void Viewport::follow_mesh_tool() {
+    if (mesh_attachment_ || (mesh_tool_ != MeshTool::vertex && mesh_tool_ != MeshTool::edge && mesh_tool_ != MeshTool::face)) return;
+    if (const auto* next = mesh_tool_target(mesh_tool_)) mesh_attachment_ = next->id;
+}
+double Viewport::left_edge() const {
+    double left = 0;
+    for (const QWindow* window = this; window->parent(); window = window->parent()) left += window->position().x();
+    return left;
+}
 ObjectId Viewport::pick_link(Vector2 world) const {
     for (const auto& target : scene_.targets) {
-        const auto away = target.mark() - world;
-        if (std::hypot(away.x, away.y) <= 9 / camera_.zoom && shows_link(target)) return target.id;
+        if (!shows_link(target)) continue;
+        const auto away = link_mark(target) - world;
+        if (std::hypot(away.x, away.y) <= 9 / camera_.zoom) return target.id;
     }
     return {};
 }
@@ -566,7 +590,7 @@ void Viewport::append_bone_names(double unit) {
         target != scene_.targets.end())
         if (const auto record = document().object(target_id)) {
             names.append(QString::fromStdString(record->name));
-            origins.emplace_back(target_id, target->link ? target->mark() : target->position);
+            origins.emplace_back(target_id, target->link ? link_mark(*target) : target->position);
         }
     if (bone_names_ || hovered || weighted) {
         collect(true);
@@ -862,6 +886,8 @@ void Viewport::draw() {
         scene_.benchmark_pose();
         rig_update_ms_ = static_cast<double>(update.nsecsElapsed()) / 1e6;
     }
+    // A mesh that was made and selected before this frame is only drawn now.
+    follow_mesh_tool();
     update_camera_size();
     auto& items = scene_.items;
     for (auto& item : items)
@@ -1082,12 +1108,13 @@ void Viewport::draw() {
                                        selected ? pink : render::Color{0.64f, 0.25f, 0.40f, 0.5f * strength});
             if (target.link) {
                 // Two links of a chain along the line.
+                const auto mark = link_mark(target);
                 const auto along = target.position - target.origin;
                 const auto length = std::hypot(along.x, along.y);
                 const auto step = length > 0 ? along * (4 * unit / length) : Vector2{4 * unit, 0};
-                for (const auto center : {target.mark() - step, target.mark() + step})
+                for (const auto center : {mark - step, mark + step})
                     geometry_.ring(center, 5 * unit, 4 * unit, fringe, edge);
-                for (const auto center : {target.mark() - step, target.mark() + step})
+                for (const auto center : {mark - step, mark + step})
                     geometry_.ring(center, 5 * unit, 1.8 * unit, fringe, ring_color);
                 continue;
             }
@@ -1375,16 +1402,48 @@ bool Viewport::exercise_images_first() {
     qInfo() << "Mesh tab clicks choose the image over the bone on" << checked;
     return true;
 }
+bool Viewport::exercise_handle_click(std::size_t selected) {
+    scene_.prepare();
+    const auto saved = std::exchange(mode_, 'r');
+    const auto gizmo = transform_gizmo();
+    bool clicked = false;
+    for (int step = 0; gizmo && step < 16 && !clicked; ++step) {
+        const auto angle = step * std::numbers::pi / 8;
+        const auto at = camera_.screen(gizmo->center) + Vector2{std::cos(angle), std::sin(angle)} * handle_length;
+        const auto world = camera_.world(at);
+        if (gizmo_part(at) == GizmoPart::none || pick_bone(world) || pick_target(world) || pick_link(world) ||
+            scene_.pick_attachment(world, picked_rig())) continue;
+        const QPointF position(at.x, at.y);
+        QMouseEvent press(QEvent::MouseButtonPress, position, position, Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, position, position, Qt::LeftButton, {}, {});
+        mousePressEvent(&press);
+        mouseReleaseEvent(&release);
+        clicked = true;
+    }
+    mode_ = saved;
+    outline_pointer_.reset();
+    if (!clicked || selected_.size() != selected) qWarning() << "Handle click" << clicked << selected_.size() << selected;
+    return clicked && selected_.size() == selected;
+}
 bool Viewport::exercise_target_handle(ObjectId id, bool shown) {
     const auto fail = [&](int line) { qWarning() << "Target handle check failed" << line << "shown" << shown; return false; };
     scene_.prepare();
     const auto target = std::ranges::find(scene_.targets, id, &ViewportScene::TargetOverlay::id);
     if (target == scene_.targets.end()) return fail(__LINE__);
-    const auto at = camera_.screen(target->link ? target->mark() : target->position);
+    const auto at = camera_.screen(target->link ? link_mark(*target) : target->position);
     const auto selection = selected_;
     const auto revision = document().revision();
-    outline_pointer_ = at;
+    // The pointer comes from an empty place, so only the target can ask for a new picture.
+    outline_pointer_ = Vector2{-10000, -10000};
+    draw_pending_ = false;
+    const QPointF over(at.x, at.y);
+    QMouseEvent hover(QEvent::MouseMove, over, over, Qt::NoButton, Qt::NoButton, {});
+    mouseMoveEvent(&hover);
+    const bool drawn = draw_pending_;
+    draw_pending_ = false;
+    schedule_draw();
     const bool lit = hovered_object() == id;
+    if (shown && !drawn) return fail(__LINE__);
     bone_label_hits_.clear();
     bone_name_lines_.clear();
     append_bone_names(1 / camera_.zoom);
@@ -3190,8 +3249,7 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
         stack_selection_.reset();
     selected_ = std::move(selection);
     // A point tool stays on for the next mesh and shows its points at once.
-    if (!mesh_attachment_ && (mesh_tool_ == MeshTool::vertex || mesh_tool_ == MeshTool::edge || mesh_tool_ == MeshTool::face))
-        if (const auto* next = mesh_tool_target(mesh_tool_)) mesh_attachment_ = next->id;
+    follow_mesh_tool();
     follow_weight_selection();
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
@@ -3249,8 +3307,15 @@ void Viewport::update_camera_size() {
     // half of it, and the artwork stays where it was below the pointer.
     // The next frame can come late on a busy computer.
     constexpr qint64 bar_change_ms = 2000;
+    const auto left = left_edge();
     if (framed_ && bar_change_.isValid() && bar_change_.elapsed() < bar_change_ms)
+    {
         camera_.center.y += (camera_.viewport.y - next.y) / (2 * camera_.zoom);
+        // Side panels that open or close with the tab move the middle as well.
+        const auto shift = (left + next.x / 2 - camera_left_ - camera_.viewport.x / 2) / camera_.zoom;
+        camera_.center.x += camera_.flipped_x ? -shift : shift;
+    }
+    camera_left_ = left;
     camera_.viewport = next;
 }
 bool Viewport::creates_first_skeleton() const {
@@ -3470,6 +3535,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     moved_ = false;
     pressed_object_ = pressed_target_ = {};
     pressed_below_.reset();
+    keep_selection_ = false;
     pressed_axis_ = ViewportScene::TransformAxis::free;
     if (pressed_button_ != Qt::LeftButton || pan_key_ || zoom_key_)
         return;
@@ -3522,7 +3588,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             const auto gizmo = transform_gizmo();
             const bool shaft = move_shaft(press_at_) != GizmoPart::none && !tip(gizmo->x) && !tip(gizmo->y);
             press_below(event->position(), world);
-            const auto below = pressed_target_ ? pressed_target_ : pressed_object_;
+            const auto below = pressed_target_ ? pressed_target_ : pressed_object_ ? pressed_object_ : pressed_below_.value_or(ObjectId{});
             const auto bone = pressed_target_ ? ObjectId{} : scene_.bone_of(below);
             pressed_target_ = {};
             pressed_below_.reset();
@@ -3530,6 +3596,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             // except on a shaft, which covers empty space.
             if (std::ranges::contains(selected_, bone)) pressed_below_ = bone;
             else if (below || shaft) pressed_below_ = below;
+            else keep_selection_ = true;
             pressed_object_ = selected_object();
             capture_transform_scope(pressed_object_);
             if (part == GizmoPart::x) pressed_axis_ = ViewportScene::TransformAxis::x;
@@ -3568,13 +3635,7 @@ void Viewport::press_below(QPointF at, Vector2 world) {
                 return;
             }
         }
-    if (!selected_.empty() && !command_drag_ && mode_ != 'n' && transforms_enabled()) {
-        const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
-        if (selected != scene_.items.end() && selected->visible &&
-            std::hypot(world.x - selected->transform.translation.x,
-                       world.y - selected->transform.translation.y) <= 42 / camera_.zoom)
-            pressed_object_ = selected->id;
-    }
+    if (const auto* held = command_drag_ ? nullptr : held_image(world)) pressed_object_ = held->id;
     if (!command_drag_) capture_transform_scope(pressed_object_);
 }
 const render::Item* Viewport::hovered_attachment() const {
@@ -3583,11 +3644,15 @@ const render::Item* Viewport::hovered_attachment() const {
         return {};
     const auto world = camera_.world(*outline_pointer_);
     if (hovered_label_ || gizmo_part(*outline_pointer_) != GizmoPart::none ||
-        pick_target(world) || pick_bone(world) || pick_link(world))
+        pick_target(world))
         return {};
+    if (pick_bone(world)) return held_image(world);
+    if (pick_link(world)) return {};
     const auto* image = scene_.pick_attachment(world, picked_rig());
     // The light shows what a drag moves. With hidden bones only the image can show it.
-    return image && show_bones_ && posed_from(image->id) ? nullptr : image;
+    if (image && posed_from(image->id)) return show_bones_ ? nullptr : image;
+    const auto* held = held_image(world);
+    return held ? held : image;
 }
 
 void Viewport::draw_attachment_outlines(double unit) {
@@ -3696,9 +3761,11 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     if (pressed_button_ == Qt::NoButton) {
         const auto previous = hovered_attachment();
         const auto previous_bone = hovered_bone();
+        const auto previous_target = hovered_target();
         const auto previous_part = outline_pointer_ ? gizmo_part(*outline_pointer_) : GizmoPart::none;
         outline_pointer_ = now;
-        if (previous != hovered_attachment() || previous_bone != hovered_bone() || previous_part != gizmo_part(now) || (mesh_tool_ != MeshTool::none && mesh_item()))
+        if (previous != hovered_attachment() || previous_bone != hovered_bone() ||
+            previous_target != hovered_target() || previous_part != gizmo_part(now) || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
         return;
     }
@@ -3749,6 +3816,9 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
                 if (std::ranges::find(selected_, pressed_object_) == selected_.end())
                     change_selection({pressed_object_});
                 scene_.begin_transform(selected_, pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_, true);
+                const bool posing = scene_.posed() || (input_actions_ && input_actions_->mode() == input::EditorMode::animate);
+                if (posing && !scene_.dragging() && std::ranges::contains(scene_.items, pressed_object_, &render::Item::id))
+                    show_notice(QStringLiteral("An image moves with its bone. Select the bone to pose it."));
             }
         }
     }
@@ -3819,7 +3889,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
         if (mode == input::GestureBinding::last_tool) {
             if (input_actions_)
                 static_cast<void>(input_actions_->invoke(QStringLiteral("tool.last")));
-        } else if (mode == input::GestureBinding::select) {
+        } else if (mode == input::GestureBinding::select && !keep_selection_) {
             const auto id = pressed_below_ ? *pressed_below_ : pressed_target_ ? pressed_target_ : pressed_object_;
             if (id && command_drag_) {
                 auto selection = selected_;
@@ -4294,7 +4364,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         // The first Escape ends Add point and keeps the mesh.
         if (adding_points()) return toggle_add_point();
         // In the Mesh tab Escape leaves the tool and keeps the mesh, so no click beside a point opens another picture.
-        if (tab_ == input::EditorTab::mesh && mesh_tool_ != MeshTool::none && mesh_item()) {
+        if (tab_ == input::EditorTab::mesh && mesh_tool_ != MeshTool::none) {
             select_tool(mode_ == 'n' ? 'g' : mode_);
             transform_chosen_ = false;
             input_actions_->refresh_availability();

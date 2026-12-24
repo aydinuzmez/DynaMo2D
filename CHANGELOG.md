@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A drag from a selected image in Animate or a Test pose says that the image moves with its bone. The light near the origin of a selected image shows the image that a drag moves. A click on a tool handle beside the artwork keeps a multiple selection.
 - A weight stroke that starts exactly on the edge or a corner of a bent mesh paints there. Rounding could make it miss.
 - Rig, Mesh and Weights share the widths of their side panels, and the character stays at the same place when the tab changes. The Mesh tools reserve no empty row.
 - In the Mesh tab a click takes the image before the bone over it, bones are faint, and the outline of the mesh has one color with and without a tool. A point tool stays on when another mesh is chosen and shows its points at once. Escape leaves the tool and keeps the mesh.

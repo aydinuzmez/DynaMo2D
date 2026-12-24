@@ -1426,6 +1426,14 @@ class RigControls {
         if (!viewport_.exercise_target_handle(aim, true) || !viewport_.exercise_target_handle(copy, false)) return fail(__LINE__);
         select({copied});
         if (!viewport_.exercise_target_handle(copy, true)) return fail(__LINE__);
+        // A full copy lies on its bone. The mark stays beside it and can still be clicked.
+        auto full = std::get<ConstraintDefinition>(project.object(copy)->rig);
+        full.mix = 1;
+        if (!project.execute(UpdateRig{copy, full})) return fail(__LINE__);
+        select({copied});
+        if (!viewport_.exercise_target_handle(copy, true) || !project.undo()) return fail(__LINE__);
+        select({bone, peer});
+        if (!viewport_.exercise_handle_click(2)) return fail(__LINE__);
         select({copy});
         if (viewport_.movable_target(copy)) return fail(__LINE__);
         if (!tool("tool.rotate")) return fail(__LINE__);

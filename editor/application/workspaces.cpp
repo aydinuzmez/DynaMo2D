@@ -511,7 +511,9 @@ bool Workspaces::setup_preset(const QString& name) {
 QDockWidget* Workspaces::side_dock(std::size_t side) const {
     const auto area = side == 0 ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea;
     for (auto* dock : docks_)
-        if (!dock->isHidden() && !dock->isFloating() && window_.dockWidgetArea(dock) == area) return dock;
+        if (!dock->isHidden() && !dock->isFloating() && window_.dockWidgetArea(dock) == area &&
+            // Qt keeps a panel behind another tab outside the window, at an older width.
+            window_.rect().intersects(dock->geometry())) return dock;
     return nullptr;
 }
 
@@ -523,6 +525,8 @@ bool Workspaces::activate(const QString& name) {
             return false;
         }
     }
+    // The widths of a maximized viewport are those of its panels before.
+    if (!maximized_layout_.isEmpty() && setup_preset(active_) && setup_preset(name) && active_ != name) maximize_viewport();
     if (!active_.isEmpty()) layouts_[active_] = current_layout();
     // Rig, Mesh and Weights share their side widths, and the character stays at the same place between them.
     const bool still = maximized_layout_.isEmpty() && setup_preset(active_) && setup_preset(name) && active_ != name;
@@ -1024,6 +1028,32 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
                 return fail(__LINE__);
             }
         }
+        // The place stays when a tab has other panels, and a width chosen before Focus View is kept.
+        if (!actions.invoke("workspace.mesh_editing")) return fail(__LINE__);
+        settle();
+        const auto global = [&] { return viewport_.screen_position({}).x + canvas->mapTo(&window_, QPoint(0, 0)).x(); };
+        const auto across = global();
+        docks_[0]->hide();
+        settle();
+        for (const auto* id : {"workspace.rigging", "workspace.mesh_editing", "workspace.rigging"}) {
+            const auto from = global();
+            if (!actions.invoke(QString::fromLatin1(id))) return fail(__LINE__);
+            settle();
+            if (std::abs(global() - from) > 1) {
+                qWarning() << "Tab change moved the picture sideways" << id << from << global() << across;
+                return fail(__LINE__);
+            }
+        }
+        window_.resizeDocks({docks_[0]}, {wide + 16}, Qt::Horizontal);
+        settle();
+        const int focused = docks_[0]->width();
+        if (!actions.invoke("workspace.maximize_viewport") || !actions.invoke("workspace.weight_painting")) return fail(__LINE__);
+        settle();
+        if (docks_[0]->isHidden() || docks_[0]->width() != focused) return fail(__LINE__);
+        if (!actions.invoke("workspace.mesh_editing")) return fail(__LINE__);
+        docks_[0]->show();
+        if (!actions.invoke("workspace.rigging")) return fail(__LINE__);
+        settle();
         window_.resizeDocks({docks_[0]}, {before}, Qt::Horizontal);
         settle();
     }
