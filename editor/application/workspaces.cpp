@@ -483,7 +483,7 @@ bool Workspaces::open_tab(input::EditorTab tab) {
 void Workspaces::show_deformation_tools() {
     if (!open_tab(input::EditorTab::animate)) return;
     actions_->refresh_availability();
-    for (const auto* id : {"mesh.viewport_warp", "mesh.viewport_vertices"}) {
+    for (const auto* id : {"mesh.viewport_vertices", "mesh.viewport_warp"}) {
         const auto key = QString::fromLatin1(id);
         const auto* button = strip_->button(key);
         if (!button || !actions_->available(key)) continue;

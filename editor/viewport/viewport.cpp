@@ -3660,7 +3660,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     const auto toggle_mesh_tool = [this](MeshTool tool) {
         const auto* target = mesh_tool_target(tool);
         if (!target) return;
-        const auto warp = tool == MeshTool::warp ? selected_object() : ObjectId{};
+        const auto warp = tool == MeshTool::warp ? warp_tool_target() : ObjectId{};
         const auto active = mesh_tool_ == tool && mesh_attachment_ == target->id && mesh_warp_ == warp;
         activate_mesh_tool(active ? MeshTool::none : tool, target->id, warp);
     };

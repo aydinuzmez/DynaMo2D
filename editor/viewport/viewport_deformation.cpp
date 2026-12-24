@@ -105,6 +105,19 @@ void Viewport::select_mesh_vertex(ObjectId mesh, MeshVertexId vertex) {
     schedule_draw();
 }
 
+ObjectId Viewport::warp_tool_target() const {
+    const auto& project = *scene_.document();
+    const auto record = project.object(selected_object());
+    if (!record) return {};
+    if (std::holds_alternative<WarpDefinition>(record->rig)) return record->id;
+    if (std::holds_alternative<WarpPointDefinition>(record->rig)) return record->parent;
+    const auto* binding = std::get_if<MeshAttachmentDefinition>(&record->rig);
+    if (!binding && !std::holds_alternative<MeshDefinition>(record->rig)) return {};
+    const auto warps = mesh_warps(binding ? binding->mesh : record->id);
+    if (std::ranges::contains(warps, mesh_warp_, &ObjectRecord::id)) return mesh_warp_;
+    return warps.empty() ? ObjectId{} : warps.front().id;
+}
+
 const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
     const auto& project = *scene_.document();
     const auto character = project.object(previewed_character());
@@ -117,11 +130,11 @@ const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
     auto owner = source_record(selected);
     if (!owner) return nullptr;
     if (tool == MeshTool::warp) {
-        if (!std::holds_alternative<WarpDefinition>(owner->rig)) return nullptr;
-        do {
+        if (!warp_tool_target()) return nullptr;
+        while (owner && (std::holds_alternative<WarpDefinition>(owner->rig) ||
+                         std::holds_alternative<WarpPointDefinition>(owner->rig)))
             owner = project.object(owner->parent);
-        } while (owner && std::holds_alternative<WarpDefinition>(owner->rig));
-        if (!owner || !std::holds_alternative<MeshDefinition>(owner->rig)) return nullptr;
+        if (!owner) return nullptr;
     }
     if (tool == MeshTool::weights && std::holds_alternative<BoneDefinition>(owner->rig)) {
         // Posing a bone to check its weights keeps the painted mesh. Otherwise the front mesh of the bone is used.
@@ -8077,6 +8090,11 @@ bool Viewport::exercise_nested_warp_viewport() {
                 send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {}) &&
                 mesh_warp_ == warps[index].id && selected_object() == warps[index].id && !mesh_gesture_;
         };
+        // The tool also opens from the mesh that owns the warp, and closes again.
+        select_object(attachment->id);
+        if (!input_actions_->invoke("mesh.viewport_warp") || mesh_tool_ != MeshTool::warp || mesh_warp_ != warps[0].id ||
+            !input_actions_->available("mesh.viewport_warp") || !input_actions_->invoke("mesh.viewport_warp") ||
+            mesh_tool_ != MeshTool::none) return fail(__LINE__);
         select_object(warps[0].id);
         if (!mesh || !input_actions_->invoke("mesh.viewport_warp") || !mesh_item()) return fail(__LINE__);
         {

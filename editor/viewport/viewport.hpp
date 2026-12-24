@@ -599,6 +599,8 @@ class Viewport final : public QWindow {
     /// The geometry of `mesh` while the vertex or weight tool edits it.
     [[nodiscard]] std::optional<MeshDefinition> vertex_tool_geometry(ObjectId mesh) const;
     [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;
+    /// The warp that the Warp grid tool edits: the selected one, or a warp of the selected mesh.
+    [[nodiscard]] ObjectId warp_tool_target() const;
     void activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId warp = {});
     void edit_stack_viewport_controls();
     struct LatticePoint {
