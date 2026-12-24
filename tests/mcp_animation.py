@@ -115,6 +115,39 @@ def analysis(rig, clip, **changes):
             "missing": "none", "deformation": "none, all parts are stiff", "plan": "Contact on 0, 12 and 24"} | changes
 
 
+def ik_run(executable, folder):
+    """An IK leg whose thigh is scaled along one axis does not follow its target, and the agent hears of it."""
+    project = folder / "ik.dynamo"
+    created = json.loads(subprocess.check_output([executable, "new", project]))
+
+    def create(name, rig, parent=None, at=(0, 0)):
+        command = {"type": "create", "name": name, "rig": rig, "transform": [1, 0, 0, 1, *at]}
+        return command | ({"parent": {"created": parent}} if parent is not None else {})
+
+    bone = {"kind": "bone", "length": 50, "inheritance": 0, "visible": True, "display_rgb": 0}
+    leg = {"kind": "constraint", "solver": 1, "bone": {"created": 1}, "child": {"created": 2}, "target": {"created": 3},
+           "position": [0, 0], "order": 0, "enabled": True, "mix": 1, "bend": 1, "local": False,
+           "offset": [1, 0, 0, 1, 0, 0], "influences": [1, 1, 1, 1]}
+    edit = {"document": created["document"], "revision": created["revision"], "operations": [{"commands": [
+        create("Hero", {"kind": "skeleton"}), create("Thigh", bone, 0), create("Shin", bone, 1, (50, 0)),
+        create("Foot target", bone, 0, (60, 20)), create("Leg IK", leg, 0)]}]}
+    receipt = json.loads(subprocess.check_output([executable, "edit", project], input=json.dumps(edit).encode()))
+    hero, thigh, shin, _, ik = receipt["operations"][0]["objects"]
+    with Session(executable, project) as agent:
+        agent.call("read_rig", rig=hero)
+        agent.call("submit_analysis", **analysis(hero, "Run"))
+        keys = [{"part": thigh, "channel": channel, "frame": frame, "value": value, "curve": "stepped"}
+                for channel in ("scale_x", "scale_y") for frame, value in ((0, 1), (6, 0.8), (12, 0.8))
+                if (channel, frame) != ("scale_y", 6)]
+        plan = agent.call("preview_animation", new_clip={"name": "Run", "rig": hero, "frames": 16}, steps=[{"keys": keys}])
+        still, uneven, even = agent.call("read_poses", plan=plan["plan"], frames=[0, 6, 12], parts=[shin])["poses"]
+        for pose in (still, even):
+            assert "constraints_without_effect" not in pose
+            assert near(pose["bones"][0]["end"][0], 60) and near(pose["bones"][0]["end"][1], 20), pose
+        assert uneven["constraints_without_effect"] == [{"part": ik, "name": "Leg IK"}]
+        assert not near(uneven["bones"][0]["end"][1], 20)
+
+
 def warp_run(executable, folder):
     """A plain image learns to bend. It lies along an upright bone, so its own axes differ from the screen."""
     project = folder / "warp.dynamo"
@@ -250,6 +283,7 @@ def run():
     executable = sys.argv[1]
     with tempfile.TemporaryDirectory() as tmp:
         warp_run(executable, Path(tmp))
+        ik_run(executable, Path(tmp))
         project = Path(tmp) / "project.dynamo"
         created = json.loads(subprocess.check_output([executable, "new", project]))
 
@@ -380,7 +414,7 @@ def run():
                 {"remove": [{"part": left, "channel": "rotation", "frame": 7}]})
             bad("do not fit", {"copy": {"from": 0, "until": 24, "to": 12}})
             bad("no keys to copy", {"copy": {"from": 7, "to": 12}})
-            bad("does not belong", {"keys": [key(prop, "rotation", 0, 1)]})
+            bad(f'"{prop}" does not belong', {"keys": [key(prop, "rotation", 0, 1)]})
             bad("does not exist", {"keys": []}, clip=left)
             bad("Name a clip", new_clip=walk)
             agent.refused("preview_animation", "rig does not exist", new_clip=walk | {"rig": left})

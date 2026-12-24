@@ -271,6 +271,12 @@ Json describe_poses(const Project& project, ObjectId id, const std::vector<doubl
                              {"end", {rounded(tip.x), rounded(tip.y)}}, {"world_rotation", rounded(heading(world))}});
         }
         result.push_back({{"frame", frame}, {"bones", std::move(bones)}});
+        // A constraint that cannot be solved leaves its bones where their own keys put them.
+        auto unsolved = Json::array();
+        for (const auto& found : pose.diagnostics())
+            if (const auto record = project.object(found.constraint))
+                unsolved.push_back({{"part", id_string(found.constraint)}, {"name", record->name}});
+        if (!unsolved.empty()) result.back()["constraints_without_effect"] = std::move(unsolved);
         auto images = Json::array();
         for (const auto part : parts) {
             const auto points = pose.mesh_positions(part);
@@ -305,10 +311,14 @@ AnimationDefinition new_clip(const Project& project, const Json& request) {
 }
 
 namespace {
+Refusal not_in_rig(const std::string& part) {
+    return Refusal{"The part \"" + part + "\" does not belong to the rig of this clip."};
+}
+
 AnimationTrack& track_for(const Project& project, AnimationDefinition& clip, const Json& entry, bool create) {
     const auto target = parse_object_id(text(entry, "part"));
     const auto record = project.object(target);
-    if (!record || !within(project, target, clip.rig)) throw Refusal{"A part does not belong to the rig of this clip."};
+    if (!record || !within(project, target, clip.rig)) throw not_in_rig(text(entry, "part"));
     const auto wanted = text(entry, "channel");
     const auto name = std::ranges::find(channel_names, wanted, [](const char* item) { return std::string_view(item); });
     const auto channel = static_cast<AnimationChannel>(name - channel_names.begin());
@@ -379,7 +389,7 @@ Json copy_keys(const Project& project, ClipDraft& draft, const Json& request) {
     if (!wanted.is_array()) throw Refusal{"Expected a list for \"parts\"."};
     for (const auto& part : wanted) {
         const auto id = part.is_string() ? parse_object_id(part.get<std::string>()) : ObjectId{};
-        if (!within(project, id, clip.rig)) throw Refusal{"A part does not belong to the rig of this clip."};
+        if (!within(project, id, clip.rig)) throw not_in_rig(part.is_string() ? part.get<std::string>() : part.dump());
         parts.insert(id);
     }
     std::vector<AnimationKeyEdit> keys;

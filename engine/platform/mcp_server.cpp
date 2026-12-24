@@ -505,7 +505,8 @@ public:
             tools.push_back(tool("read_clip", "Read length, loop and keys of a clip by frame. Name a plan instead of a clip to read its result",
                 {{"clip", text}, {"parts", list_of_text}, {"plan", whole}}, Json::array()));
             tools.push_back(tool("read_poses",
-                "Read where bones start and end on 1 to 120 frames, after constraints. Name a plan instead of a clip to check its result",
+                "Read where bones start and end on 1 to 120 frames, after constraints. Name a plan instead of a clip to check its result. "
+                "Also lists constraints that have no effect on a frame, such as an IK whose bones have an uneven scale or shear",
                 {{"clip", text}, {"frames", {{"type", "array"}, {"items", {{"type", "number"}}}}}, {"parts", list_of_text}, {"plan", whole}},
                 Json::array({"frames"})));
             const auto point = [](const char* description) { return Json{{"type", "string"}, {"description", description}}; };

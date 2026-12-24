@@ -30,7 +30,7 @@ DynaMo ships three skill drafts in `mcp/skills`: `animation-analysis`, `animatio
 |---|---|
 | `read_rig` | Bones, slots, images, constraints and controls of a rig, the channels that can be keyed, and its clips. Without an argument it returns the only rig or a list of rigs |
 | `read_clip` | Length, frame rate, loop, events and keys by frame |
-| `read_poses` | Start, end and heading of bones on up to 120 frames, evaluated with constraints on the master rig with its setup skin |
+| `read_poses` | Start, end and heading of bones on up to 120 frames, evaluated with constraints on the master rig with its setup skin. `constraints_without_effect` names the constraints that could not be solved on a frame, such as an IK whose bones have an uneven scale or shear |
 | `submit_analysis` | Records the action, view, character, style, rig findings, missing parts, deformation and plan of a clip |
 | `view_frames` | One picture with up to 12 frames of a clip or plan, or the setup of a rig |
 | `preview_warp` | Stages a warp on one image with controls that drive it. A plain image becomes a mesh |

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The agent tools name constraints that have no effect on a frame, such as an IK whose bones have an uneven scale, and name the part in a refusal. The walk skill now has a section about runs, from a trial with an agent.
 - Points can be added to a mesh on which a linked character has its own weights. The character keeps its weights, and its new point takes a share of them (#313).
 - Ghost images are cut by the clipping masks of their own pose, like the character (#313).
 - While painting weights, hold `Cmd` (`Ctrl` on Windows) and click a bone on the character to choose the bone to paint (#313).
