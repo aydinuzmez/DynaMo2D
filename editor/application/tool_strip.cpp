@@ -550,10 +550,17 @@ QString ToolStrip::guidance() const {
         const auto* tool = button(QString::fromLatin1(id));
         return tool && !tool->isEnabled();
     };
+    const auto in_use = [this](const char* id) {
+        const auto* tool = button(QString::fromLatin1(id));
+        return tool && tool->isChecked();
+    };
     switch (tab_) {
     case input::EditorTab::rig:
+        // Test pose creates nothing, so it needs no parent bone.
+        if (in_use("character.pose_mode")) return {};
         return unavailable("tool.create") ? QStringLiteral("Select a skeleton or parent bone to create a bone.") : QString{};
     case input::EditorTab::mesh:
+        if (in_use("mesh.viewport_warp")) return {};
         if (unavailable("mesh.viewport_vertices")) return QStringLiteral("Select a visible mesh attachment.");
         return unavailable("mesh.viewport_uv") && unavailable("mesh.viewport_split")
             ? QStringLiteral("UV: select one vertex. Split: select one edge.") : QString{};

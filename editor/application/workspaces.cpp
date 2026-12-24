@@ -378,8 +378,11 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     set_authoring_context(QStringLiteral("No rig selected"));
     // Guidance follows the availability of the tools it explains.
     for (auto* button : strip_->findChildren<QToolButton*>())
-        if (auto* action = button->defaultAction())
+        if (auto* action = button->defaultAction()) {
             QObject::connect(action, &QAction::enabledChanged, strip_, [this] { update_tool_guidance(); });
+            // A tool in use needs no hint about the others.
+            QObject::connect(action, &QAction::toggled, strip_, [this] { update_tool_guidance(); });
+        }
 }
 
 void Workspaces::sync_panels() {
@@ -1200,6 +1203,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     const bool was_posed = viewport_.authoring_pose();
     pose->click();
     if (viewport_.authoring_pose() == was_posed || pose->isChecked() == was_posed) return fail(__LINE__);
+    if (pose->isChecked() && tab_ == input::EditorTab::rig && !strip_->guidance().isEmpty()) return fail(__LINE__);
     pose->click();
     if (viewport_.authoring_pose() != was_posed || pose->isChecked() != was_posed) return fail(__LINE__);
     const auto key_action = [&](int key, Qt::KeyboardModifiers modifiers) {
