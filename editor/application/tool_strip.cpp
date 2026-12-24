@@ -377,7 +377,12 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
             paint_bone_ = new QComboBox(holder);
             paint_bone_->setObjectName("dynamo.tool.paint-bone");
             paint_bone_->setAccessibleName("Bone to paint");
-            paint_bone_->setToolTip("Painting changes the weights of this bone");
+            // A key sequence needs a letter to have a name, such as Cmd+A or Ctrl+A in the style of the platform.
+            const auto command_key = QKeySequence(QKeyCombination(input::primary_modifier(), Qt::Key_A))
+                .toString(QKeySequence::NativeText).chopped(1).remove(QLatin1Char('+'));
+            paint_bone_->setToolTip(QStringLiteral("Painting changes the weights of this bone. While painting, hold %1 and "
+                                                   "click a bone on the character to choose it.")
+                .arg(command_key));
             paint_bone_->setFixedWidth(paint_bone_->fontMetrics().horizontalAdvance("Right shoulder") + 44);
             paint_bone_->setEnabled(false);
             label->setBuddy(paint_bone_);

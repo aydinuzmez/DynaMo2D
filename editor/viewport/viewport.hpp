@@ -929,6 +929,13 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool drag_images(QEvent& event);
     bool bone_names_ = false, show_bones_ = true;
     std::function<void(ObjectId)> bone_picked_;
+    /// The command key is down. While weights are painted, a click then chooses the bone to paint.
+    bool command_key_ = false;
+    void hold_command_key(bool held);
+    [[nodiscard]] bool picks_paint_bone() const;
+    /// The bone under the pointer, with those of the painted mesh before the others.
+    [[nodiscard]] ObjectId pick_paint_bone(Vector2 world) const;
+    void choose_paint_bone(Vector2 world);
     std::vector<ObjectId> highlighted_bones_;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };
     std::vector<BoneLabelHit> bone_label_hits_;

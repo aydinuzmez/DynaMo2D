@@ -243,6 +243,9 @@ or the centralized `InputRouter` input model.
 - Small dots mark the points. When they stand closer than about 12 pixels, only the ones under the brush are drawn.
 - The bone of these weights is orange and has its name, also when bone names are off. Click another bone of the mesh, or
   choose it in **Bone**, to see its weights.
+- While **Paint** is on, hold the command key (`Cmd` on macOS, `Ctrl` on Windows) and click a bone to paint its weights. The
+  bones become clear and the brush ring goes away while the key is down. The mesh stays selected and nothing is painted. A
+  click beside a bone, or on one that the mesh is not bound to, only says so.
 - **Test pose** shows the clean artwork, until **Paint** is on.
 
 ### Create a mesh from an image

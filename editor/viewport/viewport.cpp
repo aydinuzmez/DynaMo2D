@@ -243,6 +243,9 @@ ObjectId Viewport::hovered_bone() const {
     if (bone_picked_)
         return outline_pointer_ && pressed_button_ == Qt::NoButton && !pan_key_ && !zoom_key_
             ? pick_bone(camera_.world(*outline_pointer_)) : ObjectId{};
+    if (picks_paint_bone())
+        return outline_pointer_ && pressed_button_ == Qt::NoButton ? pick_paint_bone(camera_.world(*outline_pointer_))
+                                                                   : ObjectId{};
     if (!overlays_ || !show_bones_ || !outline_pointer_ || pressed_button_ != Qt::NoButton ||
         mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
@@ -512,7 +515,7 @@ void Viewport::draw_bones(double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
     const auto hovered = hovered_bone();
     // Point and weight tools need a clear view of the artwork.
-    const float tool_strength = !images_first() && (mesh_tool_ == MeshTool::none || bone_picked_) ? 1.0f : 0.4f;
+    const float tool_strength = !images_first() && (mesh_tool_ == MeshTool::none || bone_picked_ || picks_paint_bone()) ? 1.0f : 0.4f;
     // The clip moves one rig. The others stay visible in the background.
     const bool has_clip = std::ranges::any_of(scene_.bones, [](const auto& bone) { return bone.in_active_clip; });
     const auto strength_of = [&](const auto& bone) {
@@ -801,7 +804,12 @@ bool Viewport::event(QEvent* event) {
             retry_window_.invalidate();
         }
         break;
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease:
+        if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Control) hold_command_key(event->type() == QEvent::KeyPress);
+        break;
     case QEvent::FocusOut:
+        hold_command_key(false);
         if (mesh_gesture_ && mesh_gesture_->transform != FfdTransform::translate)
             cancel_input();
         break;
@@ -1135,7 +1143,7 @@ void Viewport::draw() {
                     hovered_label_ = label.bone;
                     break;
                 }
-        if (show_bones_ || bone_picked_) draw_bones(unit);
+        if (show_bones_ || bone_picked_ || picks_paint_bone()) draw_bones(unit);
         if (motion_path_ && !pixel_test_ && !benchmark_count_) draw_motion_path(unit);
         for (const auto id : selected_) {
             const auto point = evaluated_point(id);
@@ -1228,7 +1236,7 @@ void Viewport::draw() {
     }
     if (overlays_ && scene_.posed() && !pixel_test_ && !benchmark_count_) draw_pose_frame(unit);
     bone_label_hits_.clear();
-    if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_) && (hovered_bone() || (colored_bone_ && !bone_picked_))))) append_bone_names(unit);
+    if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && (hovered_bone() || (colored_bone_ && !bone_picked_))))) append_bone_names(unit);
     const auto background =
         alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {
@@ -3692,6 +3700,13 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             }
         }
     }
+    hold_command_key(command_drag_);
+    if (picks_paint_bone()) {
+        mesh_pointer_ = true;
+        scene_.prepare();
+        choose_paint_bone(camera_.world(press_at_));
+        return;
+    }
     if (mesh_tool_ != MeshTool::none && begin_mesh_gesture(press_at_, command_drag_, subtract_drag_)) {
         mesh_pointer_ = true;
         return;
@@ -3876,6 +3891,8 @@ void Viewport::draw_attachment_outlines(double unit) {
 
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
     const auto now = point(event->position());
+    // The key may go down while another part of the window has the focus.
+    hold_command_key(event->modifiers().testFlag(input::primary_modifier()));
     if (pressed_button_ == Qt::NoButton) {
         const auto previous = hovered_attachment();
         const auto previous_bone = hovered_bone();

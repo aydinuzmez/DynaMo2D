@@ -249,7 +249,9 @@ class ViewportScene {
     [[nodiscard]] ObjectId bone_of(ObjectId id) const;
     /// Nearest bone within `tolerance`. While a clip is shown its rig comes first. Otherwise `preferred` wins
     /// between bones that are about equally close, for example on rigs that lie on top of each other.
-    [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance, ObjectId preferred = {}) const;
+    /// The nearest bone within the tolerance. `only` limits the search to these bones, unless it is empty.
+    [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance, ObjectId preferred = {},
+                                     std::span<const ObjectId> only = {}) const;
     /// Topmost image at `position`. The rig of the shown clip, or `preferred`, comes before other rigs.
     [[nodiscard]] const render::Item* pick_attachment(Vector2 position, ObjectId preferred = {}) const;
     [[nodiscard]] ObjectId pick_target(Vector2 position, double tolerance) const;

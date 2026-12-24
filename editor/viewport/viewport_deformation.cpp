@@ -1440,6 +1440,31 @@ void Viewport::follow_weight_selection() {
         configure_weight_brush(weight_brush_, id);
 }
 
+void Viewport::hold_command_key(bool held) {
+    if (std::exchange(command_key_, held) != held && mesh_tool_ == MeshTool::weights) schedule_draw();
+}
+bool Viewport::picks_paint_bone() const {
+    return command_key_ && !weight_vertex_selection_ && !bone_picked_ && !paint_gesture_ && !pan_key_ && !zoom_key_ &&
+        weight_tool_active();
+}
+ObjectId Viewport::pick_paint_bone(Vector2 world) const {
+    const auto reach = 8 / camera_.zoom;
+    const auto target = weight_target();
+    std::vector<ObjectId> bound;
+    if (target)
+        for (const auto& bone : target->geometry.bones) bound.push_back(bone.id);
+    if (const auto bone = scene_.pick_bone(world, reach, {}, bound)) return bone;
+    return scene_.pick_bone(world, reach, scene_.rig_of(mesh_attachment_));
+}
+void Viewport::choose_paint_bone(Vector2 world) {
+    const auto target = weight_target();
+    const auto bone = pick_paint_bone(world);
+    if (!target || !bone) return show_notice(QStringLiteral("Click a bone to paint its weights."));
+    if (!std::ranges::contains(target->geometry.bones, bone, &MeshBindBone::id))
+        return show_notice(QStringLiteral("%1 is not bound to this mesh. Bind bones adds it.").arg(weight_influence_name(bone)));
+    configure_weight_brush(weight_brush_, bone);
+}
+
 std::optional<Viewport::WeightTarget> Viewport::weight_target() const {
     const auto* item = mesh_tool_ == MeshTool::weights ? mesh_item() : mesh_tool_target(MeshTool::weights);
     return item ? weight_target(item->id) : std::nullopt;
@@ -3328,7 +3353,7 @@ void Viewport::draw_mesh_edit() {
                 previous = at;
             }
         }
-        if (outline_pointer_ && !weight_vertex_selection_ && !bone_picked_) {
+        if (outline_pointer_ && !weight_vertex_selection_ && !bone_picked_ && !picks_paint_bone()) {
             const auto radius = paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
             geometry_.circle(camera_.world(*outline_pointer_), radius * unit, unit, {1, 0.75f, 0.25f, 1});
         }
@@ -9166,6 +9191,32 @@ bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
     append_bone_names(1 / camera_.zoom);
     if (!bone_name_lines_.contains(QString::fromStdString(document().object(bone)->name))) return fail(__LINE__);
     if (!input_actions_->invoke("tool.weights") || !same(look(), rest)) return fail(__LINE__);
+    // With the command key, a click on a bone of the mesh chooses it and paints nothing.
+    const auto click_bone = [&](Vector2 where) {
+        const QPointF place(where.x, where.y);
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, place, place, Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                              input::primary_modifier());
+            QApplication::sendEvent(this, &event);
+            if (paint_gesture_) return false;
+        }
+        return document().revision() == kinds_revision && weight_tool_active() && selected_ == selection;
+    };
+    for (const auto& bound : weight_target()->geometry.bones) {
+        const auto shown = std::ranges::find(scene_.bones, bound.id, &ViewportScene::BoneOverlay::id);
+        if (shown == scene_.bones.end()) return fail(__LINE__);
+        const auto middle = camera_.screen((shown->origin + shown->tip) * 0.5);
+        command_key_ = true;
+        outline_pointer_ = middle;
+        const auto pointed = hovered_bone();
+        if (!pointed || !click_bone(middle) || paint_bone_ != pointed) return fail(__LINE__);
+    }
+    paint_bone_ = bone;
+    if (!click_bone({-5000, -5000}) || paint_bone_ != bone || !status().startsWith("Click a bone")) return fail(__LINE__);
+    clear_notice();
+    hold_command_key(false);
+    outline_pointer_.reset();
+    if (!same(look(), rest)) return fail(__LINE__);
     // A stroke changes the picture while it is painted, and letting go does not change it again.
     const auto* item = mesh_item();
     const auto low = static_cast<std::uint32_t>(std::ranges::min_element(rest.amounts) - rest.amounts.begin());

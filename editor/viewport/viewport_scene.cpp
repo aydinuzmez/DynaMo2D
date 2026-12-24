@@ -1590,13 +1590,15 @@ void ViewportScene::preview_target_turn(Vector2 from, Vector2 to) {
     const auto rotated = Transform2D::from_components({}, applied).linear * (turn.target - turn.pivot);
     preview_target(turn.frame.local_to_world(turn.pivot + rotated));
 }
-ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance, ObjectId preferred) const {
+ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance, ObjectId preferred,
+                                  std::span<const ObjectId> only) const {
     ObjectId selected{};
     bool animated = false;
     // Bones of the preferred rig win when both are about equally close.
     const auto slack = tolerance / 4;
     auto best = tolerance;
     for (const auto& bone : bones) {
+        if (!only.empty() && !std::ranges::contains(only, bone.id)) continue;
         const auto direction = bone.tip - bone.origin, p = position - bone.origin;
         const auto square = direction.x * direction.x + direction.y * direction.y;
         const auto t =
