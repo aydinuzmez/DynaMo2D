@@ -160,6 +160,21 @@ or the centralized `InputRouter` input model.
   also while animating. **Inspect Evaluated Bounds** and **Inspect Evaluated Point** focus them, and the text can be copied.
 - The lists appear for one object in Setup while no linked character is previewed.
 
+### Add points to a mesh
+
+- **Add point** in the Mesh tab stays on until it is ended. It lights up in place of **Vertices**, and the points stay
+  visible.
+- Inside the mesh a dot follows the pointer, with thin lines to the corners that the new point will join. Outside the
+  mesh there is no dot and a click does nothing.
+- A click makes the point and selects it. Each point is one undo step. A click within 6 pixels of an edge splits that edge
+  at the pointer.
+- A click on an existing point selects it and a drag moves it, so a point can be corrected without changing the tool.
+- A new point takes its texture place, bone weights and setup offsets from its corners, so the picture stays in place.
+  Animation keys of the corners are not copied to it.
+- Escape or **Vertices** ends the tool and keeps the mesh selected.
+- A mesh on which a linked character has its own weights refuses new points. The status bar says so.
+- Exact rest and UV values are in the Inspector.
+
 ### Edit a warp or the deformer order
 
 - **Add Warp** creates a 3 × 3 warp that covers the selected mesh. Inside another warp it starts with the same grid.

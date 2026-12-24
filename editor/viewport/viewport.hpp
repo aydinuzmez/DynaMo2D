@@ -560,11 +560,23 @@ class Viewport final : public QWindow {
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
     void finish_mesh_gesture(Vector2 screen);
-    enum class MeshEdit { insert, face, remove, split, flip, triangulate, triangulate_outline, uv };
+    enum class MeshEdit { face, remove, split, flip, triangulate, triangulate_outline, uv };
     [[nodiscard]] std::optional<ObjectRecord> viewport_mesh_record() const;
     [[nodiscard]] bool can_edit_mesh(MeshEdit operation) const;
     void select_mesh_boundary_loop();
     void edit_viewport_mesh(MeshEdit operation);
+    /// Add point: a click in the mesh makes a point. The rest works like the Vertices tool.
+    [[nodiscard]] bool adding_points() const;
+    void toggle_add_point();
+    /// Where a click makes a point: on an edge or inside a face, with the share of each corner.
+    struct NewMeshPoint {
+        Vector2 at;
+        std::vector<std::pair<std::uint32_t, double>> corners;
+        std::array<std::uint32_t, 3> face{};
+    };
+    [[nodiscard]] std::optional<NewMeshPoint> new_mesh_point(Vector2 screen) const;
+    void insert_mesh_point(const NewMeshPoint& point);
+    bool add_point_ = false;
     [[nodiscard]] bool can_generate_alpha_mesh() const;
     /// A mesh generated from the selected image, drawn above the artwork until it is applied or dropped.
     struct ImageTrace {

@@ -561,6 +561,8 @@ QString ToolStrip::guidance() const {
         return unavailable("tool.create") ? QStringLiteral("Select a skeleton or parent bone to create a bone.") : QString{};
     case input::EditorTab::mesh:
         if (in_use("mesh.viewport_warp")) return {};
+        if (in_use("mesh.viewport_insert"))
+            return QStringLiteral("Click in the mesh to add a point. Escape ends.");
         if (unavailable("mesh.viewport_vertices")) return QStringLiteral("Select a visible mesh attachment.");
         return unavailable("mesh.viewport_uv") && unavailable("mesh.viewport_split")
             ? QStringLiteral("UV: select one vertex. Split: select one edge.") : QString{};

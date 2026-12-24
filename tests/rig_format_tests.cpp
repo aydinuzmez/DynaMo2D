@@ -1568,6 +1568,52 @@ TEST(RigFormat, MeshRoundTripRollbackAndActivePose) {
     ASSERT_TRUE(project.redo());
     EXPECT_EQ(std::get<MeshDefinition>(project.object(ids[3])->rig), split_geometry);
 
+    // A fraction places the new vertex along the edge.
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.execute(SplitMeshEdge{ids[3], 0, {2, 1}, {2, 2}, 0.25}));
+    EXPECT_EQ(std::get<MeshDefinition>(project.object(ids[3])->rig).vertices.back().position, (Vector2{0.5, 0}));
+    ASSERT_TRUE(project.undo());
+    for (const double fraction : {0.0, 1.0, -0.5, std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_FALSE(project.execute(SplitMeshEdge{ids[3], 0, {2, 1}, {2, 2}, fraction}));
+
+    // A point inside a face splits it in three and takes its UV and weights from the corners.
+    const auto whole_face = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    ASSERT_EQ(whole_face.triangles.size(), 1U);
+    const auto middle = (whole_face.vertices[0].position + whole_face.vertices[1].position + whole_face.vertices[2].position) *
+                        (1.0 / 3.0);
+    ASSERT_TRUE(project.execute(SplitMeshFace{ids[3], 0, whole_face.triangles[0].id, middle}));
+    const auto split_face = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    ASSERT_EQ(split_face.vertices.size(), whole_face.vertices.size() + 1);
+    ASSERT_EQ(split_face.triangles.size(), 3U);
+    EXPECT_EQ(split_face.triangles[0].id, whole_face.triangles[0].id);
+    const auto& inside = split_face.vertices.back();
+    const auto uv = (whole_face.vertices[0].uv + whole_face.vertices[1].uv + whole_face.vertices[2].uv) * (1.0 / 3.0);
+    EXPECT_EQ(inside.position, middle);
+    EXPECT_NEAR(inside.uv.x, uv.x, 1e-12);
+    EXPECT_NEAR(inside.uv.y, uv.y, 1e-12);
+    double inside_weight = 0;
+    for (const auto& influence : inside.influences) inside_weight += influence.weight;
+    EXPECT_NEAR(inside_weight, 1, 1e-12);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(std::get<MeshDefinition>(project.object(ids[3])->rig), whole_face);
+    EXPECT_FALSE(project.execute(SplitMeshFace{ids[3], 0, whole_face.triangles[0].id, {100, 100}}));
+    EXPECT_FALSE(project.execute(SplitMeshFace{ids[3], 0, whole_face.triangles[0].id, whole_face.vertices[0].position}));
+    EXPECT_FALSE(project.execute(SplitMeshFace{ids[3], 0, {2, 99}, middle}));
+    EXPECT_FALSE(project.execute(SplitMeshFace{ids[3], 7, whole_face.triangles[0].id, middle}));
+    // Setup offsets of the corners give the new vertex its share in the same step.
+    ASSERT_TRUE(project.execute(UpdateRig{ids[6], FfdVertexDefinition{{2, 1}, {3, 6}}}));
+    const auto offset_children = project.children(ids[3]).size();
+    ASSERT_TRUE(project.execute(SplitMeshFace{ids[3], 0, whole_face.triangles[0].id, middle}));
+    ASSERT_EQ(project.children(ids[3]).size(), offset_children + 1);
+    const auto shared = std::get<FfdVertexDefinition>(project.object(project.children(ids[3]).back())->rig);
+    EXPECT_EQ(shared.vertex, std::get<MeshDefinition>(project.object(ids[3])->rig).vertices.back().id);
+    EXPECT_NEAR(shared.offset.x, 1, 1e-12);
+    EXPECT_NEAR(shared.offset.y, 2, 1e-12);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.children(ids[3]).size(), offset_children);
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.execute(SplitMeshEdge{ids[3], 0, {2, 1}, {2, 2}}));
+
     const WarpGrid grid{{0, 0}, {2, 2}, 2, 2};
     const std::vector<ProjectCommand> warps{
         CreateObject{"Outer Warp", ids[3], {}, {}, WarpDefinition{grid}},

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Add point** in the Mesh tab makes a point where you click on the character. It stays on until Escape, a click on a line splits that line, and a new point takes its weights from its corners. The window with four numbers is gone.
+- `mesh_split_face` puts a vertex inside a mesh face, and `mesh_split_edge` takes a `fraction` along the edge. New vertices keep the setup offsets of their corners.
 - The arrows of Move can be dragged along the whole shaft and travel with the part.
 - A mesh with bone weights shows its true place while it is dragged. The preview jumped and turned before, the result was right.
 - **Warp grid** opens from the mesh that owns the warp, and the button stays on after a grid point moved.

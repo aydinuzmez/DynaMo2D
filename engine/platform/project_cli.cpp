@@ -69,6 +69,12 @@ ProjectCommand command_from(const Json& data) {
         return AddMeshVertex{object(), unsigned_number(data.at("topology_revision")),
                              point(data.at("position")), point(data.at("uv"))};
     }
+    if (type == "mesh_split_face") {
+        fields(data, {"type", "id", "topology_revision", "face", "position"});
+        const auto face = vertex_id(data.at("face"));
+        return SplitMeshFace{object(), unsigned_number(data.at("topology_revision")), {face.scope, face.sequence},
+                             point(data.at("position"))};
+    }
     if (type == "mesh_add_face") {
         fields(data, {"type", "id", "topology_revision", "vertices"});
         const auto& vertices = data.at("vertices");
@@ -113,11 +119,20 @@ ProjectCommand command_from(const Json& data) {
     }
     if (type == "mesh_edit_vertices" || type == "mesh_split_edge" || type == "mesh_flip_edge") {
         if (type != "mesh_edit_vertices") {
-            fields(data, {"type", "id", "topology_revision", "first", "second"});
+            const bool split = type == "mesh_split_edge";
+            if (split) fields(data, {"type", "id", "topology_revision", "first", "second"}, {"fraction"});
+            else fields(data, {"type", "id", "topology_revision", "first", "second"});
             const auto revision = unsigned_number(data.at("topology_revision"));
             const auto first = vertex_id(data.at("first"));
             const auto second = vertex_id(data.at("second"));
-            if (type == "mesh_split_edge") return SplitMeshEdge{object(), revision, first, second};
+            if (split) {
+                SplitMeshEdge command{object(), revision, first, second};
+                if (data.contains("fraction")) {
+                    if (!data.at("fraction").is_number()) throw BadInput{"Expected a number between 0 and 1"};
+                    command.fraction = data.at("fraction").get<double>();
+                }
+                return command;
+            }
             return FlipMeshEdge{object(), revision, first, second};
         }
         fields(data, {"type", "id", "topology_revision", "edits"});

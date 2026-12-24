@@ -472,6 +472,11 @@
             },
             "second": {
               "$ref": "#/$defs/id"
+            },
+            "fraction": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
             }
           },
           "required": [
@@ -509,6 +514,35 @@
             "topology_revision",
             "first",
             "second"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_split_face"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "face": {
+              "$ref": "#/$defs/id"
+            },
+            "position": {
+              "$ref": "#/$defs/point2"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "face",
+            "position"
           ],
           "additionalProperties": false
         },

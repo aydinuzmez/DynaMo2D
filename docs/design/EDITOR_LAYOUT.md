@@ -210,6 +210,7 @@ the viewport and never covers the artwork.
 | Weights | Bones (Bind bones, Auto weights), Brush (Add, Subtract, Replace, Smooth), Bone, Size and Strength, Check (Test pose, Fix weights) |
 | Animate | Edit (Bones, Mesh points, Warp grid), Transform values with key buttons, Axes for bones or Shape (Soft select, Reset, More) for points |
 
+- **Add point** is a click tool on the artwork, not a dialog. See [Add points to a mesh](EDITOR_UX.md#add-points-to-a-mesh).
 - **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
   "Test pose, setup unchanged" while it is active.
   In Weights a selected bone keeps the mesh that was painted or selected last, and becomes the bone to paint when

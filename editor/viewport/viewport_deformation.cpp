@@ -176,7 +176,7 @@ void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId w
     if (tool == MeshTool::weights) weight_attachment_ = attachment;
     mesh_warp_ = warp;
     // Every visit to the tool starts with plain movement.
-    ffd_setup_ = false;
+    ffd_setup_ = add_point_ = false;
     if (tool != MeshTool::warp || mesh_tool_ != MeshTool::warp) warp_transform_ = FfdTransform::translate;
     mesh_tool_ = tool;
     transform_chosen_ = false;
@@ -416,11 +416,97 @@ std::optional<ObjectRecord> Viewport::viewport_mesh_record() const {
     return mesh;
 }
 
+bool Viewport::adding_points() const {
+    return add_point_ && mesh_tool_ == MeshTool::vertex && input_actions_ &&
+        input_actions_->mode() == input::EditorMode::setup;
+}
+
+void Viewport::toggle_add_point() {
+    if (adding_points()) {
+        cancel_input();
+        add_point_ = false;
+        input_actions_->refresh_availability();
+        return;
+    }
+    const auto* target = mesh_tool_target(MeshTool::vertex);
+    if (!target) return;
+    if (mesh_tool_ != MeshTool::vertex || mesh_attachment_ != target->id)
+        activate_mesh_tool(MeshTool::vertex, target->id, {});
+    else
+        cancel_input();
+    add_point_ = true;
+    input_actions_->refresh_availability();
+}
+
+std::optional<Viewport::NewMeshPoint> Viewport::new_mesh_point(Vector2 screen) const {
+    const auto* item = mesh_item();
+    if (!item || !adding_points()) return std::nullopt;
+    const auto corner = [&](std::uint32_t index) { return camera_.screen(mesh_world(*item, index)); };
+    if (const auto edge = mesh_element_at(*item, camera_, screen, mesh_elements(*item->mesh, true, false), false)) {
+        const auto a = corner((*edge)[0]), along = corner((*edge)[1]) - a, offset = screen - a;
+        const auto share = (offset.x * along.x + offset.y * along.y) / (along.x * along.x + along.y * along.y);
+        const auto away = offset - along * share;
+        if (share > 0 && share < 1 && std::hypot(away.x, away.y) <= 6)
+            return NewMeshPoint{camera_.world(a + along * share), {{(*edge)[0], 1 - share}, {(*edge)[1], share}}};
+    }
+    const auto cross = [](Vector2 a, Vector2 b) { return a.x * b.y - a.y * b.x; };
+    const auto& indices = item->mesh->indices;
+    // The last face is drawn on top.
+    for (auto end = indices.size(); end >= 3; end -= 3) {
+        const std::array face{indices[end - 3], indices[end - 2], indices[end - 1]};
+        const auto a = corner(face[0]), one = corner(face[1]) - a, two = corner(face[2]) - a, offset = screen - a;
+        const auto whole = cross(one, two);
+        const auto second = cross(offset, two) / whole, third = cross(one, offset) / whole;
+        if (std::isfinite(second) && std::isfinite(third) && second > 0 && third > 0 && second + third < 1)
+            return NewMeshPoint{camera_.world(screen),
+                {{face[0], 1 - second - third}, {face[1], second}, {face[2], third}}, face};
+    }
+    return std::nullopt;
+}
+
+void Viewport::insert_mesh_point(const NewMeshPoint& point) {
+    const auto record = viewport_mesh_record();
+    if (!record) return;
+    const auto& mesh = std::get<MeshDefinition>(record->rig);
+    if (std::ranges::any_of(point.corners, [&](const auto& corner) { return corner.first >= mesh.vertices.size(); })) return;
+    const auto id = [&](std::size_t corner) { return mesh.vertices[point.corners[corner].first].id; };
+    std::optional<ProjectCommand> command;
+    if (point.corners.size() == 2) {
+        command = SplitMeshEdge{record->id, mesh.topology_revision, id(0), id(1), point.corners[1].second};
+    } else {
+        const auto face = std::ranges::find_if(mesh.triangles, [&](const MeshTriangle& triangle) {
+            return std::ranges::is_permutation(triangle.vertices, std::array{id(0), id(1), id(2)});
+        });
+        if (face == mesh.triangles.end()) return;
+        Vector2 rest;
+        for (const auto& [index, share] : point.corners) rest = rest + mesh.vertices[index].position * share;
+        command = SplitMeshFace{record->id, mesh.topology_revision, face->id, rest};
+    }
+    const auto result = document().execute(*command, {document().id(), document().revision(), "Add Mesh Point"});
+    if (!result) {
+        mesh_edit_message_ = QString::fromStdString(result.error().detail);
+        const bool own_weights = std::ranges::any_of(document().children({}), [&](ObjectId id) {
+            const auto row = document().object(id);
+            const auto* character = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
+            return character && character->mesh_weights.contains(record->id);
+        });
+        show_notice(own_weights ? QStringLiteral("A linked character has its own weights here, so points cannot be added")
+                                : QStringLiteral("No point added: %1").arg(mesh_edit_message_));
+        return;
+    }
+    mesh_edit_message_.clear();
+    const auto updated = std::get<MeshDefinition>(document().object(record->id)->rig);
+    const auto added = static_cast<std::uint32_t>(updated.vertices.size() - 1);
+    mesh_selection_ = {{added, added, added}};
+    mesh_selection_topology_ = updated.topology_revision;
+    availability_dirty_ = true;
+}
+
 bool Viewport::can_edit_mesh(MeshEdit operation) const {
     const auto record = viewport_mesh_record();
     if (!record || mesh_gesture_) return false;
     const auto& mesh = std::get<MeshDefinition>(record->rig);
-    if (operation == MeshEdit::insert || operation == MeshEdit::triangulate) return true;
+    if (operation == MeshEdit::triangulate) return true;
     if (operation == MeshEdit::triangulate_outline) return !mesh.triangles.empty();
     if (mesh_selection_topology_ != mesh.topology_revision || mesh_selection_.empty()) return false;
     switch (operation) {
@@ -548,9 +634,8 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
         const auto uv_index = selection.empty() ? 0U : selection.begin()->front();
         if (operation == MeshEdit::uv && uv_index >= mesh.vertices.size()) return;
         const auto title = operation == MeshEdit::uv ? QStringLiteral("Edit Mesh UV") :
-            operation == MeshEdit::insert ? QStringLiteral("Insert Mesh Vertex") : QStringLiteral("Triangulate Boundary");
+            QStringLiteral("Triangulate Boundary");
         const auto prompt = operation == MeshEdit::uv ? QStringLiteral("U, V") :
-            operation == MeshEdit::insert ? QStringLiteral("Rest X, Rest Y, U, V") :
                 QStringLiteral("Enter ordered vertex numbers starting at 1. Separate contour rings with ';'. "
                                "After '|', enter constraint endpoint pairs separated by ';'. Replaces existing faces.");
         QString initial;
@@ -593,17 +678,14 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
             }
             command = std::move(triangulate);
         } else {
-            const auto count = operation == MeshEdit::uv ? 2 : 4;
-            if (fields.size() != count) return invalid();
-            std::array<double, 4> values{};
-            for (int i = 0; i < count; ++i) {
+            if (fields.size() != 2) return invalid();
+            std::array<double, 2> values{};
+            for (int i = 0; i < 2; ++i) {
                 const auto value = fields[i].toDouble(&ok);
                 if (!ok || !std::isfinite(value)) return invalid();
                 values[static_cast<std::size_t>(i)] = value;
             }
-            if (operation == MeshEdit::uv)
-                command = EditMeshVertices{target, topology, {{mesh.vertices[uv_index].id, {}, Vector2{values[0], values[1]}}}};
-            else command = AddMeshVertex{target, topology, {values[0], values[1]}, {values[2], values[3]}};
+            command = EditMeshVertices{target, topology, {{mesh.vertices[uv_index].id, {}, Vector2{values[0], values[1]}}}};
         }
     }
     if (project_session() != session || mesh_edit_context_epoch_ != epoch ||
@@ -2366,6 +2448,11 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         } else if (!additive) warp_selection_.clear();
     }
     availability_dirty_ = true;
+    if (!hit && !additive && adding_points()) {
+        if (const auto point = new_mesh_point(screen)) insert_mesh_point(*point);
+        schedule_draw();
+        return true;
+    }
     if (hit) {
         if (additive && (mesh_selection_.erase(*hit) || subtractive)) {
             schedule_draw();
@@ -3205,6 +3292,24 @@ void Viewport::draw_mesh_edit() {
             else
                 geometry_.line(a, b, (highlighted ? 2 : 1) * unit, color);
         }
+        // The next point, with the lines that it brings.
+        if (outline_pointer_ && !mesh_gesture_ && !hovered && pressed_button_ == Qt::NoButton)
+            if (const auto point = new_mesh_point(*outline_pointer_)) {
+                const auto line = [&](std::uint32_t corner) {
+                    geometry_.line(point->at, mesh_world(edited, corner), unit, {1, 0.75f, 0.25f, 0.7f});
+                };
+                const bool on_edge = point->corners.size() == 2;
+                if (!on_edge) for (const auto corner : point->face) line(corner);
+                else for (std::size_t i = 0; i + 2 < edited.mesh->indices.size(); i += 3) {
+                    const auto face = std::span(edited.mesh->indices).subspan(i, 3);
+                    if (std::ranges::contains(face, point->corners[0].first) &&
+                        std::ranges::contains(face, point->corners[1].first))
+                        for (const auto corner : face)
+                            if (corner != point->corners[0].first && corner != point->corners[1].first) line(corner);
+                }
+                geometry_.disc(point->at, 5.25 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
+                geometry_.disc(point->at, 4 * unit, unit * 0.7, selected_color);
+            }
     }
     if (mesh_gesture_ && mesh_gesture_->marquee) {
         BoundingBox2D box;
@@ -8972,6 +9077,69 @@ bool Viewport::exercise_setup_vertex_tools(ObjectId mesh_id) {
             !document().undo() || mesh() != before) return fail(__LINE__);
     }
     if (!document().undo() || offsets() != unbound || document().object(mesh_id) != original) return fail(__LINE__);
+    // Add point: each click makes one point at the pointer, and Undo takes the points back one by one.
+    const auto plain = mesh();
+    const auto area = [&] {
+        const auto shape = mesh();
+        double sum = 0;
+        for (const auto& face : shape.triangles) {
+            const auto at = [&](std::size_t i) {
+                return std::ranges::find(shape.vertices, face.vertices[i], &MeshVertex::id)->position;
+            };
+            const auto one = at(1) - at(0), two = at(2) - at(0);
+            sum += std::abs(one.x * two.y - one.y * two.x);
+        }
+        return sum;
+    };
+    const auto whole = area();
+    if (!input_actions_->invoke("mesh.viewport_insert") || !adding_points() || !vertex_tool_active() ||
+        !input_actions_->available("mesh.viewport_insert")) return fail(__LINE__);
+    scene_.prepare();
+    if (!mesh_item()) return fail(__LINE__);
+    std::array<Vector2, 3> corners{};
+    for (std::uint32_t i = 0; i < 3; ++i) corners[i] = camera_.screen(mesh_world(*mesh_item(), i));
+    const auto within = [&](double first, double second) {
+        return corners[0] * first + corners[1] * second + corners[2] * (1 - first - second);
+    };
+    const auto click = [&](Vector2 at) {
+        send(*this, QEvent::MouseButtonPress, {at.x, at.y}, true);
+        send(*this, QEvent::MouseButtonRelease, {at.x, at.y}, false);
+        scene_.prepare();
+    };
+    const auto undo_depth = document().history_usage().undo_entries;
+    // The last click lies on an outer edge.
+    const std::array places{within(0.34, 0.33), within(0.7, 0.15), within(0.15, 0.7), within(0.15, 0.15), within(0.5, 0.5)};
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        const auto count = static_cast<std::uint32_t>(plain.vertices.size() + i);
+        click(places[i]);
+        if (mesh().vertices.size() != count + 1 || document().history_usage().undo_entries != undo_depth + i + 1 ||
+            mesh_selection_ != std::set<MeshElement>{{count, count, count}} || !adding_points() ||
+            std::abs(area() - whole) > 1e-6 * whole) return fail(__LINE__);
+        const auto away = camera_.screen(mesh_world(*mesh_item(), count)) - places[i];
+        if (std::hypot(away.x, away.y) > 6.1) {
+            qWarning() << "Added point away from the pointer" << i << away.x << away.y;
+            return fail(__LINE__);
+        }
+    }
+    const auto five = mesh();
+    // A click on a point selects it, a drag moves it, and a click outside does nothing.
+    click(places[0]);
+    if (mesh() != five || mesh_selection_.size() != 1) return fail(__LINE__);
+    click({std::min({corners[0].x, corners[1].x, corners[2].x}) - 30, corners[0].y});
+    if (mesh() != five || !adding_points()) return fail(__LINE__);
+    if (!drag(static_cast<std::uint32_t>(plain.vertices.size()), {12, 8}) || mesh().vertices.size() != five.vertices.size() ||
+        mesh() == five || !adding_points() || !document().undo() || mesh() != five) return fail(__LINE__);
+    // Escape and Vertices end it. The mesh and its tool stay.
+    if (!input_actions_->invoke("selection.clear") || adding_points() || !vertex_tool_active() ||
+        !viewport_mesh_record() || !input_actions_->invoke("mesh.viewport_insert") || !adding_points() ||
+        !input_actions_->invoke("mesh.viewport_vertices") || adding_points() || !vertex_tool_active()) return fail(__LINE__);
+    click(within(0.45, 0.1));
+    if (mesh() != five) return fail(__LINE__);
+    for (std::size_t i = 0; i < places.size(); ++i)
+        if (!document().undo()) return fail(__LINE__);
+    if (document().object(mesh_id) != original) return fail(__LINE__);
+    mesh_selection_.clear();
+    qInfo("Five clicks added five mesh points and five Undo removed them");
     qInfo("Setup FFD groups, soft selection, pose copy and vertex UV dragging verified");
     return true;
 }
@@ -9185,13 +9353,27 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             return false;
         qInfo("Native viewport UV dialog verified cancellation, stable vertex identity and atomic undo/redo");
         const auto insert_revision = document().revision();
-        QTimer::singleShot(0, this, [] {
-            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                dialog->setTextValue("1, 1, 0.25, 0.75");
-                dialog->accept();
+        if (!input_actions_->invoke("mesh.viewport_insert") || !adding_points()) return false;
+        scene_.prepare();
+        active = mesh_item();
+        if (!active) return false;
+        // The widest face leaves room around its center.
+        Vector2 middle;
+        double widest = 0;
+        for (std::size_t i = 0; i + 2 < active->mesh->indices.size(); i += 3) {
+            const auto one = camera_.screen(mesh_world(*active, active->mesh->indices[i]));
+            const auto two = camera_.screen(mesh_world(*active, active->mesh->indices[i + 1]));
+            const auto three = camera_.screen(mesh_world(*active, active->mesh->indices[i + 2]));
+            const auto ab = two - one, ac = three - one;
+            const auto size = std::abs(ab.x * ac.y - ab.y * ac.x);
+            if (size > widest) {
+                widest = size;
+                middle = (one + two + three) * (1.0 / 3.0);
             }
-        });
-        if (!input_actions_->invoke("mesh.viewport_insert")) return false;
+        }
+        if (!send(QEvent::MouseButtonPress, middle, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseButtonRelease, middle, Qt::LeftButton, {}))
+            return false;
         if (document().revision() == insert_revision) {
             if (document().object(mesh) != original ||
                 !mesh_edit_message_.contains("weight override topology revision"))
@@ -9202,14 +9384,13 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             const auto& geometry = std::get<MeshDefinition>(inserted->rig);
             if (document().revision() != insert_revision + 1 ||
                 geometry.vertices.size() != before.vertices.size() + 1 ||
-                geometry.vertices.back().position != Vector2{1, 1} ||
-                geometry.vertices.back().uv != Vector2{0.25, 0.75} ||
+                geometry.triangles.size() <= before.triangles.size() ||
                 !std::ranges::equal(before.vertices, std::span(geometry.vertices).first(before.vertices.size())) ||
-                !mesh_selection_.empty() ||
+                mesh_selection_.size() != 1 || !adding_points() ||
                 !document().undo() || document().object(mesh) != original ||
                 !document().redo() || document().object(mesh) != inserted || !document().undo())
                 return false;
-            qInfo("Native viewport vertex insertion verified persistent IDs, UV and atomic undo/redo");
+            qInfo("Native viewport click added a mesh point and verified persistent IDs and atomic undo/redo");
         }
     }
     scene_.prepare();

@@ -279,7 +279,7 @@ std::string step_name(std::span<const ProjectCommand> commands, const Journal& j
         "Assign Asset", "Edit", "Duplicate Bone", "Duplicate Rig", "Duplicate Hierarchy",
         "Make Character Unique", "Edit Animation Keys", "Duplicate Animation", "Edit Mesh Vertices",
         "Split Mesh Edge", "Flip Mesh Edge", "Add Mesh Vertex", "Add Mesh Face", "Remove Mesh Elements",
-        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset"};
+        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset", "Add Mesh Point"};
     const auto joined = [](std::string_view verb, std::string_view noun) {
         return std::string(verb) + ' ' + std::string(noun);
     };
@@ -996,6 +996,81 @@ struct Project::State::Draft {
         mesh->triangles = std::move(refreshed);
         return apply(UpdateRig{command.mesh, std::move(*mesh)}, true);
     }
+    /// Position, UV and normalized weights between the corners. The shares add up to one.
+    [[nodiscard]] static ProjectResult<MeshVertex> blended_vertex(
+        std::span<const std::pair<const MeshVertex*, double>> corners) {
+        MeshVertex result;
+        std::map<ObjectId, double> weights;
+        for (const auto& [vertex, share] : corners) {
+            if (vertex->influences.empty() != corners.front().first->influences.empty())
+                return fail(invalid_reference, "Cannot preserve weights between rigid and weighted vertices");
+            result.position = result.position + vertex->position * share;
+            result.uv = result.uv + vertex->uv * share;
+            double sum = 0;
+            for (const auto& influence : vertex->influences)
+                sum += influence.weight;
+            if (!vertex->influences.empty() && (!std::isfinite(sum) || sum <= 0))
+                return fail(malformed, "Cannot interpolate invalid corner weights");
+            for (const auto& influence : vertex->influences)
+                weights[influence.bone] += share * (influence.weight / sum);
+        }
+        for (const auto& [bone, weight] : weights)
+            result.influences.push_back({bone, weight});
+        return result;
+    }
+    /// Gives a new vertex its share of the FFD offsets of the corners, so the drawn shape stays in place.
+    [[nodiscard]] ProjectResult<void> blend_ffd_offset(
+        ObjectId mesh, MeshVertexId vertex, std::span<const std::pair<MeshVertexId, double>> corners) {
+        Vector2 offset;
+        for (const auto id : children(mesh)) {
+            const auto record = object(id);
+            const auto* binding = std::get_if<FfdVertexDefinition>(&record->rig);
+            if (!binding) continue;
+            for (const auto& [corner, share] : corners)
+                if (binding->vertex == corner) offset = offset + binding->offset * share;
+        }
+        if (offset == Vector2{}) return {};
+        return apply(CreateObject{"FFD Vertex", mesh, {}, {}, FfdVertexDefinition{vertex, offset}});
+    }
+    [[nodiscard]] ProjectResult<void> apply(const SplitMeshFace& command) {
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        const auto face = std::ranges::find(mesh->triangles, command.face, &MeshTriangle::id);
+        if (face == mesh->triangles.end()) return fail(invalid_reference, "Mesh face to split does not exist");
+        const auto ids = face->vertices;
+        std::array<const MeshVertex*, 3> vertices{};
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const auto found = std::ranges::find(mesh->vertices, ids[i], &MeshVertex::id);
+            if (found == mesh->vertices.end()) return fail(invalid_reference, "Mesh face has an unknown vertex");
+            vertices[i] = &*found;
+        }
+        const auto area = [](Vector2 a, Vector2 b, Vector2 c) {
+            const auto one = b - a, two = c - a;
+            return one.x * two.y - one.y * two.x;
+        };
+        const auto a = vertices[0]->position, b = vertices[1]->position, c = vertices[2]->position;
+        const auto whole = area(a, b, c);
+        const std::array shares{area(command.position, b, c) / whole, area(a, command.position, c) / whole,
+                                area(a, b, command.position) / whole};
+        if (!std::ranges::all_of(shares, [](double share) { return std::isfinite(share) && share > 0; }))
+            return fail(malformed, "The new point lies outside the mesh face");
+        const std::array corners{std::pair{vertices[0], shares[0]}, std::pair{vertices[1], shares[1]},
+                                 std::pair{vertices[2], shares[2]}};
+        auto point = blended_vertex(corners);
+        if (!point) return std::unexpected(point.error());
+        const auto vertex = next_mesh_identity(*mesh), second = next_mesh_identity(*mesh), third = next_mesh_identity(*mesh);
+        if (!vertex || !second || !third) return fail(exhausted, "Mesh identity space exhausted");
+        point->id = {base.identity_scope, *vertex};
+        point->position = command.position;
+        face->vertices = {ids[0], ids[1], point->id};
+        mesh->triangles.push_back({{base.identity_scope, *second}, {ids[1], ids[2], point->id}});
+        mesh->triangles.push_back({{base.identity_scope, *third}, {ids[2], ids[0], point->id}});
+        const auto new_vertex = point->id;
+        mesh->vertices.push_back(std::move(*point));
+        if (auto updated = apply(UpdateRig{command.mesh, std::move(*mesh)}, true); !updated) return updated;
+        const std::array offsets{std::pair{ids[0], shares[0]}, std::pair{ids[1], shares[1]}, std::pair{ids[2], shares[2]}};
+        return blend_ffd_offset(command.mesh, new_vertex, offsets);
+    }
     [[nodiscard]] ProjectResult<void> apply(const SplitMeshEdge& command) {
         const auto record = object(command.mesh);
         const auto source = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
@@ -1007,29 +1082,19 @@ struct Project::State::Draft {
         const auto second = std::ranges::find(source->vertices, command.second, &MeshVertex::id);
         if (first == source->vertices.end() || second == source->vertices.end() || first == second)
             return fail(invalid_reference, "Mesh edge endpoints are invalid");
-        if (first->influences.empty() != second->influences.empty())
-            return fail(invalid_reference, "Cannot preserve weights on an edge between rigid and weighted vertices");
+        if (!std::isfinite(command.fraction) || command.fraction <= 0 || command.fraction >= 1)
+            return fail(malformed, "A mesh edge is split between its endpoints");
+        const std::array corners{std::pair{&*first, 1 - command.fraction}, std::pair{&*second, command.fraction}};
+        auto point = blended_vertex(corners);
+        if (!point) return std::unexpected(point.error());
 
         auto updated = *source;
         const auto vertex_sequence = next_mesh_identity(updated);
         if (!vertex_sequence)
             return fail(exhausted, "Mesh identity space exhausted");
         const MeshVertexId midpoint{base.identity_scope, *vertex_sequence};
-        std::map<ObjectId, double> blended;
-        for (const auto* vertex : {&*first, &*second}) {
-            double sum = 0;
-            for (const auto& influence : vertex->influences)
-                sum += influence.weight;
-            if (!vertex->influences.empty() && (!std::isfinite(sum) || sum <= 0))
-                return fail(malformed, "Cannot interpolate invalid endpoint weights");
-            for (const auto& influence : vertex->influences)
-                blended[influence.bone] += 0.5 * (influence.weight / sum);
-        }
-        std::vector<MeshInfluence> weights;
-        for (const auto& [bone, weight] : blended)
-            weights.push_back({bone, weight});
-        updated.vertices.push_back({midpoint, lerp(first->position, second->position, 0.5),
-                                    lerp(first->uv, second->uv, 0.5), std::move(weights)});
+        point->id = midpoint;
+        updated.vertices.push_back(std::move(*point));
 
         std::vector<MeshTriangle> new_faces;
         for (auto& face : updated.triangles) {
@@ -1053,7 +1118,9 @@ struct Project::State::Draft {
         if (new_faces.empty())
             return fail(invalid_reference, "No face contains the requested mesh edge");
         updated.triangles.insert(updated.triangles.end(), new_faces.begin(), new_faces.end());
-        return apply(UpdateRig{command.mesh, std::move(updated)}, true);
+        if (auto applied = apply(UpdateRig{command.mesh, std::move(updated)}, true); !applied) return applied;
+        const std::array offsets{std::pair{command.first, 1 - command.fraction}, std::pair{command.second, command.fraction}};
+        return blend_ffd_offset(command.mesh, midpoint, offsets);
     }
     [[nodiscard]] ProjectResult<void> apply(const FlipMeshEdge& command) {
         const auto record = object(command.mesh);

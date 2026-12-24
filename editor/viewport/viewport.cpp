@@ -3660,6 +3660,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     const auto toggle_mesh_tool = [this](MeshTool tool) {
         const auto* target = mesh_tool_target(tool);
         if (!target) return;
+        // Vertices ends Add point and stays on.
+        if (tool == MeshTool::vertex && adding_points()) return toggle_add_point();
         const auto warp = tool == MeshTool::warp ? warp_tool_target() : ObjectId{};
         const auto active = mesh_tool_ == tool && mesh_attachment_ == target->id && mesh_warp_ == warp;
         activate_mesh_tool(active ? MeshTool::none : tool, target->id, warp);
@@ -3671,7 +3673,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_warp", "Edit Selected Warp in Viewport", MeshTool::warp}}) {
         add(id, label, {}, {}, [toggle_mesh_tool, tool] { toggle_mesh_tool(tool); },
             InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; },
-            [this, tool] { return mesh_tool_ == tool; });
+            [this, tool] { return mesh_tool_ == tool && !(tool == MeshTool::vertex && adding_points()); });
     }
     for (const auto& [id, label, transform] : std::array{
              std::tuple{"ffd.translate", "FFD Translate", FfdTransform::translate},
@@ -3758,7 +3760,6 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         [warp, warp_context, soft_context] { return warp ? warp_context() : soft_context(); });
     }
     for (const auto& [id, label, operation] : std::array{
-             std::tuple{"mesh.viewport_insert", "Insert Mesh Vertex…", MeshEdit::insert},
              std::tuple{"mesh.viewport_add_face", "Create Mesh Face", MeshEdit::face},
              std::tuple{"mesh.viewport_delete", "Delete Mesh Elements", MeshEdit::remove},
              std::tuple{"mesh.viewport_split", "Split Mesh Edge", MeshEdit::split},
@@ -3770,6 +3771,9 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             InputContext::viewport, EditorMode::setup,
             [this, operation] { return can_edit_mesh(operation); });
     }
+    add("mesh.viewport_insert", "Add Mesh Points", {}, {}, [this] { toggle_add_point(); },
+        InputContext::viewport, EditorMode::setup,
+        [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; }, [this] { return adding_points(); });
     add("mesh.viewport_select_boundary_loop", "Select Mesh Boundary Loop", {}, {},
         [this] { select_mesh_boundary_loop(); }, InputContext::viewport, EditorMode::setup,
         [this] { return can_edit_mesh(MeshEdit::split); });
@@ -3858,6 +3862,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         const bool active_drag = bone_creation_.has_value() || (pressed_button_ != Qt::NoButton && moved_);
         cancel_input();
         if (active_drag) return;
+        // The first Escape ends Add point and keeps the mesh.
+        if (adding_points()) return toggle_add_point();
         mesh_selection_.clear();
         warp_selection_.clear();
         stack_selection_.reset();
