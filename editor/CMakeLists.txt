@@ -166,6 +166,7 @@ elseif(WIN32)
     if(MSVC)
         # These editor translation units exceed the standard COFF section limit.
         set_property(SOURCE application/main.cpp application/animation_panel.cpp
+            viewport/viewport_deformation.cpp
             APPEND PROPERTY COMPILE_OPTIONS /bigobj)
     endif()
 else()
