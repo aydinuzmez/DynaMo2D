@@ -5436,6 +5436,12 @@ class RigControls {
         if (viewport_.weight_bone() != first[2]) return fail(__LINE__);
         viewport_.configure_weight_brush(viewport_.weight_brush(), first[1]);
         if (!settle([&] { return bones->currentText() == "Upper"; })) return fail(__LINE__);
+        // One vertex follows the other bone, so the colors of the mesh differ.
+        const auto shape = std::get<MeshDefinition>(project.object(first[5])->rig);
+        if (!project.execute(EditMeshVertices{first[5], shape.topology_revision,
+                {{shape.vertices[0].id, {}, {}, std::vector<MeshInfluence>{{first[2], 0.75}, {first[1], 0.25}}}}}) ||
+            !viewport_.exercise_weight_colors(first[6], first[1]) || !project.undo()) return fail(__LINE__);
+        select(first[6]);
         // A tool ends with the tab that offers it. Mesh points are offered in Mesh and Animate.
         if (!actions_.invoke("tool.weights") || !viewport_.weight_tool_active() || !actions_.invoke("workspace.mesh_editing") ||
             viewport_.weight_tool_active()) return fail(__LINE__);

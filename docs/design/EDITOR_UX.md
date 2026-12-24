@@ -211,6 +211,16 @@ or the centralized `InputRouter` input model.
   **Auto weights** spreads the weights over the bound bones, with **Blend** for the width of the bend.
 - Faces, edges and outlines are edited with the Mesh tools, and weights with the brush, Fix weights or the Weights panel.
 
+### See the weights of a mesh
+
+- In Weights the selected mesh wears the weights of one bone as colors, from blue for none to red for all. It looks the same
+  before, during and after a stroke, and while Fix weights or Auto weights shows a result.
+- Light parts of the drawing take most of the color and dark parts little, so its lines stay readable.
+- Small dots mark the points. When they stand closer than about 12 pixels, only the ones under the brush are drawn.
+- The bone of these weights is orange and has its name, also when bone names are off. Click another bone of the mesh, or
+  choose it in **Bone**, to see its weights.
+- **Test pose** shows the clean artwork, until **Paint** is on.
+
 ### Create a mesh from an image
 
 - Select an image, or the slot that shows it, in Mesh and choose **Trace image** or **Simple hull**. A bar opens below the viewport, the new mesh is

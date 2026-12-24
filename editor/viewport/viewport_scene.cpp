@@ -106,6 +106,7 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     mesh_placements_.clear();
     rest_preview_mesh_ = {};
     rest_preview_positions_.clear();
+    weight_colors_.reset();
     weight_preview_.reset();
     warp_preview_.clear();
     warp_cell_preview_.clear();
@@ -779,6 +780,7 @@ void ViewportScene::evaluate_rigs() {
     animation_error_.clear();
     ++pose_generation_;
     previewed_weight_vertices_ = 0;
+    shown_weights_.clear();
     bones.clear();
     targets.clear();
     evaluated_points.clear();
@@ -1083,39 +1085,40 @@ void ViewportScene::evaluate_rigs() {
                 ? &*weight_preview_ : nullptr;
             const auto active_bone = brush ? std::ranges::find(rig.definition->bones(), brush->bone, &CompiledRig::Bone::id)
                                            : rig.definition->bones().end();
+            const bool colored = weight_colors_ && weight_colors_->attachment == attachment.id &&
+                (!weight_colors_->owner || weight_colors_->owner == id) && weight_colors_->amounts.size() == positions.size();
+            if (colored) shown_weights_ = weight_colors_->amounts;
             for (std::size_t i = 0; i < positions.size(); ++i) {
                 const auto uv = attachment.uv_transform.local_to_world(attachment.definition->vertices()[i].uv);
                 auto point = positions[i];
                 auto color = render::white;
+                std::array<float, 3> dark{};
                 if (brush && active_bone != rig.definition->bones().end()) {
                     const auto& rest = attachment.definition->vertices()[i];
                     const auto at = brush->weights.find(rest.id);
-                    const auto index = static_cast<std::size_t>(active_bone - rig.definition->bones().begin());
-                    double weight = 0;
                     if (at != brush->weights.end()) {
                         if (const auto preview = rig.pose->sample_mesh_weight_preview(attachment, i, at->second)) {
                             point = *preview;
                             ++previewed_weight_vertices_;
                         }
-                        double total = 0;
+                        double total = 0, weight = 0;
                         for (const auto& value : at->second) {
                             total += value.weight;
                             if (value.bone == brush->bone) weight = value.weight;
                         }
-                        if (total > 0) weight /= total;
-                    } else {
-                        const auto entries = attachment.definition->influences(i);
-                        const auto found = std::ranges::find(entries, index, &CompiledMesh::Influence::bone);
-                        if (found != entries.end()) weight = found->weight;
+                        if (colored) shown_weights_[i] = static_cast<float>(total > 0 ? weight / total : weight);
                     }
-                    const auto d = rest.rest - brush->center;
-                    const auto footprint = std::clamp(1 - std::hypot(d.x, d.y) / brush->radius, 0.0, 1.0);
-                    color = {static_cast<float>(0.18 + 0.82 * weight),
-                             static_cast<float>(0.25 + 0.7 * footprint),
-                             static_cast<float>(0.18 + 0.75 * (1 - weight)), 1};
+                }
+                if (colored) {
+                    // Light places take most of the color and dark places little, so the lines of the drawing stay readable.
+                    const auto full = weight_color(shown_weights_[i]);
+                    for (std::size_t channel = 0; channel < 3; ++channel) {
+                        dark[channel] = 0.16f * full[channel];
+                        color[channel] = 0.35f + 0.65f * full[channel];
+                    }
                 }
                 geometry.vertices[i] = {static_cast<float>(point.x), static_cast<float>(point.y),
-                                        static_cast<float>(uv.x), static_cast<float>(uv.y), color};
+                                        static_cast<float>(uv.x), static_cast<float>(uv.y), color, dark};
             }
             render::Color tint{};
             for (std::size_t i = 0; i < tint.size(); ++i)
@@ -1181,9 +1184,17 @@ void ViewportScene::evaluate_rigs() {
         animation_extraction_ms = static_cast<double>(frame.nsecsElapsed() - evaluation_ns) / 1e6;
     }
 }
-void ViewportScene::preview_weights(ObjectId requested, Revision topology, ObjectId bone, Vector2 center,
-                                    double radius, BrushWeights weights, std::optional<WeightPreviewScope> scope) {
-    weight_preview_ = WeightPreview{requested, topology, bone, center, radius, std::move(weights), scope};
+void ViewportScene::show_weight_colors(std::optional<WeightColors> colors) {
+    if (colors == weight_colors_) return;
+    weight_colors_ = std::move(colors);
+    if (dirty_)
+        prepare();
+    else
+        evaluate_rigs();
+}
+void ViewportScene::preview_weights(ObjectId requested, Revision topology, ObjectId bone, BrushWeights weights,
+                                    std::optional<WeightPreviewScope> scope) {
+    weight_preview_ = WeightPreview{requested, topology, bone, std::move(weights), scope};
     if (dirty_)
         prepare();
     else

@@ -178,6 +178,15 @@ TEST(SoftwareDrawing, UsesTintsBlendModesAndMasks) {
     Item item{{1, 1}, {}, &square, 5};
     item.secondary_tint = {0, 1, 0};
     EXPECT_EQ(pixel(draw_software(std::array{item}, {{5, dark}}, camera, white), 20, 20), (std::array{0, 255, 0}));
+    // The dark color of a vertex adds to the one of its item, in the drawing and in the geometry for the GPU.
+    auto blue = square;
+    for (auto& vertex : blue.vertices) vertex.secondary_tint = {0, 0, 1};
+    item.mesh = &blue;
+    EXPECT_EQ(pixel(draw_software(std::array{item}, {{5, dark}}, camera, white), 20, 20), (std::array{0, 255, 255}));
+    Geometry geometry;
+    geometry.rebuild(std::array{item});
+    ASSERT_FALSE(geometry.vertices.empty());
+    EXPECT_EQ(geometry.vertices.front().secondary_tint, (std::array<float, 3>{0, 1, 1}));
 
     Item multiply{{1, 2}, {}, &square};
     multiply.tint = {1, 0, 0, 1};

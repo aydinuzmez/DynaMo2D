@@ -50,9 +50,25 @@ class ViewportScene {
     struct WeightPreviewScope {
         ObjectId attachment, owner;
     };
-    void preview_weights(ObjectId mesh, Revision topology, ObjectId bone, Vector2 center, double radius,
-                         BrushWeights weights, std::optional<WeightPreviewScope> scope = {});
+    void preview_weights(ObjectId mesh, Revision topology, ObjectId bone, BrushWeights weights,
+                         std::optional<WeightPreviewScope> scope = {});
     void clear_weight_preview();
+    /// The weights of one bone on a mesh, one number for each vertex from 0 to 1.
+    struct WeightColors {
+        ObjectId attachment;
+        /// The character that shows the mesh. Empty stands for every one.
+        ObjectId owner;
+        std::vector<float> amounts;
+        bool operator==(const WeightColors&) const = default;
+    };
+    /// Colors a mesh by its weights. The artwork stays readable below the color.
+    void show_weight_colors(std::optional<WeightColors> colors);
+    /// The weights as they are drawn now, with the changes of a stroke or a preview.
+    [[nodiscard]] std::span<const float> shown_weights() const noexcept { return shown_weights_; }
+    /// The full color of a weight, from blue for none to red for all.
+    [[nodiscard]] static render::Color weight_color(float amount) noexcept {
+        return {0.18f + 0.82f * amount, 0.25f, 0.93f - 0.75f * amount, 1};
+    }
     struct InspectorPreview {
         RigPose::StackPreview stack;
         RigPose::DrivePreview drives;
@@ -276,12 +292,12 @@ class ViewportScene {
         ObjectId mesh;
         Revision topology;
         ObjectId bone;
-        Vector2 center;
-        double radius;
         BrushWeights weights;
         std::optional<WeightPreviewScope> scope;
     };
     std::optional<WeightPreview> weight_preview_;
+    std::optional<WeightColors> weight_colors_;
+    std::vector<float> shown_weights_;
     std::map<ObjectId, Vector2> warp_preview_, ffd_preview_;
     ObjectId ffd_preview_mesh_;
     RigPose::RestPositions ffd_vertex_preview_;

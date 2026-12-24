@@ -215,6 +215,8 @@ the viewport and never covers the artwork.
   "Test pose, setup unchanged" while it is active.
   In Weights a selected bone keeps the mesh that was painted or selected last, and becomes the bone to paint when
   the mesh uses it.
+- In Weights the selected mesh wears its weight colors, except in Test pose while Paint is off. See
+  [See the weights of a mesh](EDITOR_UX.md#see-the-weights-of-a-mesh).
 - **Don't move** (`tool.keep_children`) is a switch. While it is on, direct child bones, their descendants and the
   images of the edited bone stay in place. It applies to the viewport tools and the number fields. A weighted mesh
   still follows its bones. `rig.bone_compensate` keeps the dialog for exact offsets in the bone's menu.

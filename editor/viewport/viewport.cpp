@@ -286,8 +286,10 @@ void Viewport::draw_bones(double unit) {
     const auto strength_of = [&](const auto& bone) {
         return tool_strength * (has_clip && !bone.in_active_clip ? 0.22f : 1.0f);
     };
+    // The bone whose weights are shown looks like a selected one. While bones are bound, only those are marked.
+    const auto weighted = bone_picked_ ? ObjectId{} : colored_bone_;
     const auto& marked = bone_picked_ ? highlighted_bones_ : selected_;
-    const auto is_selected = [&](ObjectId id) { return std::ranges::find(marked, id) != marked.end(); };
+    const auto is_selected = [&](ObjectId id) { return (id && id == weighted) || std::ranges::find(marked, id) != marked.end(); };
     for (const auto& bone : scene_.bones) {
         if (!bone.parent || !bone.parent_tip) continue;
         const auto apart = [&](Vector2 joint) {
@@ -340,14 +342,16 @@ static int covered_bones(const QRectF& bounds, std::span<const QLineF> bones) {
 
 void Viewport::append_bone_names(double unit) {
     const auto hovered = hovered_bone();
+    const auto weighted = bone_picked_ ? ObjectId{} : colored_bone_;
     QStringList names;
     std::vector<std::pair<ObjectId, Vector2>> origins;
     const auto collect = [&](bool selected) {
         for (const auto& bone : scene_.bones) {
             if (names.size() == label_limit) return;
             if ((std::ranges::find(selected_, bone.id) != selected_.end()) != selected) continue;
-            if (!bone_names_ && bone.id != hovered) continue;
-            if (!selected && !bone.in_active_clip && bone.id != hovered) continue;
+            const bool named = bone.id == hovered || bone.id == weighted;
+            if (!bone_names_ && !named) continue;
+            if (!selected && !bone.in_active_clip && !named) continue;
             const auto screen = camera_.screen(bone.origin);
             if (screen.x < -label_width || screen.x > width() ||
                 screen.y < -label_height || screen.y > height()) continue;
@@ -642,6 +646,7 @@ void Viewport::draw() {
     const bool revision_changed = selection_revision_ != document().revision();
     prune_object_selection();
     if (stack_preview_ && !stack_preview_current()) stack_preview_.reset();
+    show_weights();
     if (input_actions_) {
         const bool animate = input_actions_->mode() == input::EditorMode::animate;
         if (availability_dirty_ || revision_changed || availability_animate_ != animate) {
@@ -936,7 +941,7 @@ void Viewport::draw() {
                           {1, 1, 1, 0.9f});
     }
     bone_label_hits_.clear();
-    if (overlays_ && (bone_names_ || ((show_bones_ || bone_picked_) && hovered_bone()))) append_bone_names(unit);
+    if (overlays_ && (bone_names_ || ((show_bones_ || bone_picked_) && (hovered_bone() || (colored_bone_ && !bone_picked_))))) append_bone_names(unit);
     const auto background =
         alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {

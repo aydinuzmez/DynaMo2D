@@ -380,6 +380,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_viewport_topology(QWidget& window, const QString& capture_directory);
     /// Drags FFD points and texture coordinates of the selected mesh in Setup.
     [[nodiscard]] bool exercise_setup_vertex_tools(ObjectId mesh);
+    [[nodiscard]] bool exercise_weight_colors(ObjectId attachment, ObjectId bone);
     [[nodiscard]] bool exercise_animated_points(ObjectId mesh, ObjectId attachment);
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
@@ -395,9 +396,9 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
     [[nodiscard]] QString sample() const;
-    void preview_weights(ObjectId mesh, Revision topology, ObjectId bone, Vector2 center, double radius,
+    void preview_weights(ObjectId mesh, Revision topology, ObjectId bone,
                          const ViewportScene::BrushWeights& weights) {
-        scene_.preview_weights(mesh, topology, bone, center, radius, weights);
+        scene_.preview_weights(mesh, topology, bone, weights);
         schedule_draw();
     }
     [[nodiscard]] std::size_t previewed_weight_vertices() const noexcept {
@@ -604,6 +605,9 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool can_drag_vertex_uv() const;
     /// Drags the texture coordinates of one or more vertices over the texture.
     void drag_vertex_uv();
+    /// Chooses the mesh that wears its weight colors and the bone they belong to.
+    void show_weights();
+    void draw_weight_points(double unit);
     void draw_mesh_edit();
     /// The mesh whose edges are drawn because it is selected in the Mesh tab while no mesh tool is on.
     [[nodiscard]] const render::Item* shown_mesh() const;
@@ -663,6 +667,8 @@ class Viewport final : public QWindow {
     ObjectId mesh_attachment_{};
     std::set<std::array<std::uint32_t, 3>> mesh_selection_;
     bool hide_weight_indicators_for_weld_capture_ = false;
+    /// The mesh that wears its weight colors in this frame, and the bone of these weights.
+    ObjectId colored_attachment_, colored_bone_;
     Revision mesh_selection_topology_{};
     void synchronize_mesh_selection(std::span<const ObjectId> selection);
     std::optional<MeshGesture> mesh_gesture_;

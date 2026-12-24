@@ -1630,7 +1630,7 @@ QString Viewport::stage_weight_plan(const WeightPlan& plan, bool all_when_empty,
     weight_cleanup_ = WeightCleanupPreview{std::move(*target), {document().id(), document().revision()},
         project_session(), mesh_edit_context_epoch_, weight_brush_.locked, std::move(rows)};
     const auto& staged = *weight_cleanup_;
-    preview_weights(staged.target.mesh, staged.target.geometry.topology_revision, paint_bone_, {}, 1, staged.rows);
+    preview_weights(staged.target.mesh, staged.target.geometry.topology_revision, paint_bone_, staged.rows);
     const auto owner = staged.target.character ? staged.target.character : staged.target.mesh;
     return QStringLiteral("%1 affected vertices · %2").arg(staged.rows.size()).arg(write_scope(owner));
 }
@@ -1975,7 +1975,7 @@ QString Viewport::stage_weight_transfer(ObjectId source_id, std::optional<std::s
     const auto bone = geometry.bones.empty() ? ObjectId{} :
         std::ranges::find(geometry.bones, paint_bone_, &MeshBindBone::id) != geometry.bones.end()
             ? paint_bone_ : geometry.bones.front().id;
-    scene_.preview_weights(pending.target.mesh, geometry.topology_revision, bone, {}, 1, pending.rows,
+    scene_.preview_weights(pending.target.mesh, geometry.topology_revision, bone, pending.rows,
         ViewportScene::WeightPreviewScope{pending.target.attachment,
             pending.target.character ? pending.target.character : pending.target_mesh.parent});
     schedule_draw();
@@ -2261,7 +2261,7 @@ void Viewport::dab_mesh_weights(Vector2 screen) {
         vertex->influences = *edit.influences;
         stroke.changes.insert_or_assign(edit.vertex, *edit.influences);
     }
-    preview_weights(stroke.mesh, stroke.geometry.topology_revision, stroke.bone, center, radius, stroke.changes);
+    preview_weights(stroke.mesh, stroke.geometry.topology_revision, stroke.bone, stroke.changes);
 }
 
 void Viewport::finish_mesh_weights() {
@@ -3084,10 +3084,65 @@ void Viewport::draw_shown_mesh(double unit) {
         }
 }
 
+void Viewport::show_weights() {
+    colored_attachment_ = colored_bone_ = {};
+    std::optional<ViewportScene::WeightColors> colors;
+    const bool painting = mesh_tool_ == MeshTool::weights;
+    // Test pose shows the clean artwork, unless the brush is in the hand.
+    if ((painting || (tab_ == input::EditorTab::weights && editing_setup() && !scene_.posed())) &&
+        !hide_weight_indicators_for_weld_capture_)
+        if (const auto target = weight_target(); target && !target->geometry.bones.empty()) {
+            const auto& bones = target->geometry.bones;
+            const bool chosen = std::ranges::contains(bones, paint_bone_, &MeshBindBone::id);
+            colored_attachment_ = target->attachment;
+            colored_bone_ = chosen ? paint_bone_ : bones.front().id;
+            colors = ViewportScene::WeightColors{target->attachment, target->character, {}};
+            colors->amounts.reserve(target->geometry.vertices.size());
+            for (const auto& vertex : target->geometry.vertices) {
+                double total = 0, weight = 0;
+                for (const auto& influence : vertex.influences) {
+                    total += influence.weight;
+                    if (influence.bone == colored_bone_) weight += influence.weight;
+                }
+                colors->amounts.push_back(static_cast<float>(total > 0 ? weight / total : 0));
+            }
+        }
+    scene_.show_weight_colors(std::move(colors));
+}
+
+void Viewport::draw_weight_points(double unit) {
+    const auto item = std::ranges::find(scene_.items, colored_attachment_, &render::Item::id);
+    const auto amounts = scene_.shown_weights();
+    if (!colored_attachment_ || item == scene_.items.end() || !item->visible || !item->mesh ||
+        item->mesh->vertices.size() != amounts.size()) return;
+    // Points that stand close together would cover the drawing, so only those under the brush stay.
+    const auto& indices = item->mesh->indices;
+    double length = 0;
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        const auto edge = mesh_world(*item, indices[i]) - mesh_world(*item, indices[i % 3 == 2 ? i - 2 : i + 1]);
+        length += std::hypot(edge.x, edge.y);
+    }
+    const bool painting = mesh_tool_ == MeshTool::weights;
+    const bool dense = !indices.empty() && length / static_cast<double>(indices.size()) < 12 * unit &&
+        !(painting && weight_vertex_selection_);
+    const auto radius = paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
+    for (std::uint32_t i = 0; i < amounts.size(); ++i) {
+        const auto at = mesh_world(*item, i);
+        if (dense) {
+            if (!painting || !outline_pointer_) return;
+            const auto away = camera_.screen(at) - *outline_pointer_;
+            if (std::hypot(away.x, away.y) > radius) continue;
+        }
+        geometry_.disc(at, 3.5 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
+        geometry_.disc(at, 2.5 * unit, unit * 0.7, ViewportScene::weight_color(amounts[i]));
+    }
+}
+
 void Viewport::draw_mesh_edit() {
     const auto* active = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
     if (!active) {
         geometry_.append(scene_.items);
+        draw_weight_points(1 / camera_.zoom);
         return;
     }
     const auto delta = mesh_gesture_ && !mesh_gesture_->marquee &&
@@ -3241,21 +3296,7 @@ void Viewport::draw_mesh_edit() {
             }
         }
     } else if (mesh_tool_ == MeshTool::weights) {
-        if (!hide_weight_indicators_for_weld_capture_ && !paint_gesture_) {
-            const auto target = weight_target();
-            if (target) {
-                draw_triangles();
-                for (std::uint32_t i = 0; i < target->geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i) {
-                    const auto& influences = target->geometry.vertices[i].influences;
-                    const auto found = std::ranges::find(influences, paint_bone_, &MeshInfluence::bone);
-                    const auto amount = found == influences.end() ? 0.0f : static_cast<float>(found->weight);
-                    const auto at = mesh_world(edited, i);
-                    geometry_.disc(at, 4.75 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
-                    geometry_.disc(at, 3.5 * unit, unit * 0.7,
-                                   {0.18f + 0.82f * amount, 0.25f, 0.93f - 0.75f * amount, 1});
-                }
-            }
-        }
+        draw_weight_points(unit);
         if (!hide_weight_indicators_for_weld_capture_)
             for (const auto& element : mesh_selection_)
                 if (element[0] < edited.mesh->vertices.size())
@@ -8986,6 +9027,114 @@ bool Viewport::exercise_nested_warp_viewport() {
         return true;
     }
     return fail(__LINE__);
+}
+
+bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
+    const auto fail = [](int line) { qWarning() << "Weight colors failed" << line; return false; };
+    const QScopedValueRollback camera(camera_, camera_);
+    const QScopedValueRollback pointer(outline_pointer_, std::optional<Vector2>{});
+    struct Look {
+        std::vector<render::Vertex> vertices;
+        std::vector<float> amounts;
+    };
+    const auto look = [&] {
+        scene_.prepare();
+        show_weights();
+        Look result;
+        const auto item = std::ranges::find(scene_.items, attachment, &render::Item::id);
+        if (item != scene_.items.end() && item->mesh) result.vertices = item->mesh->vertices;
+        const auto amounts = scene_.shown_weights();
+        result.amounts.assign(amounts.begin(), amounts.end());
+        return result;
+    };
+    const auto clean = [](const Look& seen) {
+        return seen.amounts.empty() && !seen.vertices.empty() && std::ranges::all_of(seen.vertices, [](const auto& vertex) {
+            return vertex.color == render::white && vertex.secondary_tint == std::array<float, 3>{};
+        });
+    };
+    // The color follows the weight of each vertex, and a vertex keeps a part of its drawing.
+    const auto colored = [](const Look& seen) {
+        return !seen.vertices.empty() && seen.amounts.size() == seen.vertices.size() &&
+            std::ranges::equal(seen.vertices, seen.amounts, [](const auto& vertex, float amount) {
+                const auto full = ViewportScene::weight_color(amount);
+                return vertex.color != render::white && vertex.color[3] == 1 &&
+                    (vertex.color[0] > vertex.color[2]) == (full[0] > full[2]) &&
+                    vertex.secondary_tint[0] < vertex.color[0] && vertex.secondary_tint[2] < vertex.color[2];
+            });
+    };
+    const auto same = [](const Look& a, const Look& b) {
+        return a.amounts == b.amounts && std::ranges::equal(a.vertices, b.vertices, [](const auto& x, const auto& y) {
+            return x.color == y.color && x.secondary_tint == y.secondary_tint;
+        });
+    };
+    const auto weights = [&] {
+        std::vector<float> result;
+        for (const auto& vertex : weight_target()->geometry.vertices) {
+            const auto found = std::ranges::find(vertex.influences, bone, &MeshInfluence::bone);
+            result.push_back(found == vertex.influences.end() ? 0 : static_cast<float>(found->weight));
+        }
+        return result;
+    };
+    // The tab shows the weights of the selected mesh before Paint is pressed.
+    const auto rest = look();
+    if (tab_ != input::EditorTab::weights || mesh_tool_ != MeshTool::none || !colored(rest) || colored_bone_ != bone ||
+        rest.amounts != weights() || std::ranges::minmax(rest.amounts).min == std::ranges::minmax(rest.amounts).max)
+        return fail(__LINE__);
+    // The bone of these weights has its name on the character.
+    bone_name_lines_.clear();
+    append_bone_names(1 / camera_.zoom);
+    if (!bone_name_lines_.contains(QString::fromStdString(document().object(bone)->name))) return fail(__LINE__);
+    if (!input_actions_->invoke("tool.weights") || !same(look(), rest)) return fail(__LINE__);
+    // A stroke changes the picture while it is painted, and letting go does not change it again.
+    const auto* item = mesh_item();
+    const auto low = static_cast<std::uint32_t>(std::ranges::min_element(rest.amounts) - rest.amounts.begin());
+    const auto at = camera_.screen(mesh_world(*item, low));
+    const auto send = [&](QEvent::Type type, QPointF where, bool down) {
+        QMouseEvent event(type, where, where, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          down ? Qt::LeftButton : Qt::NoButton, {});
+        QApplication::sendEvent(this, &event);
+    };
+    const auto revision = document().revision();
+    send(QEvent::MouseButtonPress, {at.x, at.y}, true);
+    const auto painted = look();
+    if (!paint_gesture_ || !colored(painted) || painted.amounts[low] <= rest.amounts[low] || document().revision() != revision)
+        return fail(__LINE__);
+    send(QEvent::MouseButtonRelease, {at.x, at.y}, false);
+    const auto kept = look();
+    if (paint_gesture_ || document().revision() != revision + 1 || !colored(kept) || kept.amounts != weights()) return fail(__LINE__);
+    for (std::size_t i = 0; i < kept.amounts.size(); ++i)
+        if (std::abs(kept.amounts[i] - painted.amounts[i]) > 1e-5f) return fail(__LINE__);
+    if (!input_actions_->invoke("history.undo") || !same(look(), rest)) return fail(__LINE__);
+    // Points that stand close together stay under the brush only.
+    const auto points = [&] {
+        static_cast<void>(look());
+        geometry_.rebuild({});
+        draw_weight_points(1 / camera_.zoom);
+        return geometry_.vertices.size();
+    };
+    outline_pointer_.reset();
+    const auto all = points();
+    const auto zoom = camera_.zoom;
+    camera_.zoom = 0.01;
+    if (all == 0 || points() != 0) return fail(__LINE__);
+    outline_pointer_ = camera_.screen(mesh_world(*mesh_item(), low));
+    if (points() == 0) return fail(__LINE__);
+    outline_pointer_ = Vector2{outline_pointer_->x + 10000, outline_pointer_->y};
+    if (points() != 0) return fail(__LINE__);
+    outline_pointer_.reset();
+    camera_.zoom = zoom;
+    // Test pose judges the artwork, so only Paint colors it there.
+    set_pose_mode(true);
+    if (!weight_tool_active() && !input_actions_->invoke("tool.weights")) return fail(__LINE__);
+    if (!colored(look()) || !input_actions_->invoke("tool.weights") || weight_tool_active() || !clean(look()) || colored_bone_)
+        return fail(__LINE__);
+    set_pose_mode(false);
+    if (!same(look(), rest)) return fail(__LINE__);
+    // Other tabs never color a mesh.
+    if (!input_actions_->invoke("workspace.mesh_editing") || !clean(look()) ||
+        !input_actions_->invoke("workspace.weight_painting") || !same(look(), rest)) return fail(__LINE__);
+    qInfo("Weight colors verified the tab, a stroke, Undo, dense points, Test pose and other tabs");
+    return true;
 }
 
 bool Viewport::exercise_animated_points(ObjectId mesh, ObjectId attachment) {
