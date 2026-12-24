@@ -196,7 +196,8 @@ or the centralized `InputRouter` input model.
 - A new point takes its texture place, bone weights and setup offsets from its corners, so the picture stays in place.
   Animation keys of the corners are not copied to it.
 - Escape or **Vertices** ends the tool and keeps the mesh selected.
-- A mesh on which a linked character has its own weights refuses new points. The status bar says so.
+- A linked character with its own weights on the mesh keeps them. Its new point takes a share of the weights that this
+  character has at the corners.
 - Exact rest and UV values are in the Inspector.
 
 ### Edit a warp or the deformer order

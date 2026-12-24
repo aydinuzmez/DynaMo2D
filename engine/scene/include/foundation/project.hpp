@@ -488,7 +488,8 @@ struct EditMeshVertices {
 };
 /// Insert a vertex on a manifold edge, retaining one face ID per adjacent face. The fraction runs from the first
 /// endpoint to the second and lies strictly between 0 and 1. UV and weights are interpolated with it. Setup FFD offsets
-/// of the endpoints give the new vertex its own FFD binding.
+/// of the endpoints give the new vertex its own FFD binding. The own weights of linked characters are kept, and the new
+/// vertex takes its share of them.
 struct SplitMeshEdge {
     ObjectId mesh;
     Revision topology_revision;
@@ -497,7 +498,7 @@ struct SplitMeshEdge {
     double fraction = 0.5;
 };
 /// Insert a vertex strictly inside a face and split the face in three. One part keeps the face ID. UV and weights are
-/// interpolated from the corners, and setup FFD offsets as for an edge.
+/// interpolated from the corners, and setup FFD offsets and the own weights of linked characters as for an edge.
 struct SplitMeshFace { ObjectId mesh; Revision topology_revision; MeshFaceId face; Vector2 position; };
 /// Flip a shared diagonal of two consistently wound triangles forming a convex quadrilateral.
 struct FlipMeshEdge {

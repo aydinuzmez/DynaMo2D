@@ -482,13 +482,7 @@ void Viewport::insert_mesh_point(const NewMeshPoint& point) {
     const auto result = document().execute(*command, {document().id(), document().revision(), "Add Mesh Point"});
     if (!result) {
         mesh_edit_message_ = QString::fromStdString(result.error().detail);
-        const bool own_weights = std::ranges::any_of(document().children({}), [&](ObjectId id) {
-            const auto row = document().object(id);
-            const auto* character = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
-            return character && character->mesh_weights.contains(record->id);
-        });
-        show_notice(own_weights ? QStringLiteral("A linked character has its own weights here, so points cannot be added")
-                                : QStringLiteral("No point added: %1").arg(mesh_edit_message_));
+        show_notice(QStringLiteral("No point added: %1").arg(mesh_edit_message_));
         return;
     }
     mesh_edit_message_.clear();

@@ -1264,6 +1264,88 @@ TEST(RigFormat, WeightProjectionCharacterAlignmentPreviewIsolationAndSparsePersi
     }
 }
 
+TEST(RigFormat, NewMeshPointsKeepTheOwnWeightsOfLinkedCharacters) {
+    Project project;
+    const auto image = project.execute(RegisterAsset{"parts/weights.png", {}})->created_assets.front();
+    const auto rig = rig_transaction_ref(0);
+    const auto bone = rig_transaction_ref(1);
+    const auto other = rig_transaction_ref(2);
+    MeshDefinition mesh;
+    mesh.vertices = {{{2, 1}, {0, 0}, {0, 0}, {{bone, 1}}},
+                     {{2, 2}, {2, 0}, {1, 0}, {{bone, 1}}},
+                     {{2, 3}, {0, 2}, {0, 1}, {{bone, 1}}}};
+    mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+    mesh.bones = {{bone, {}}, {other, {}}};
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig, {}, {}, BoneDefinition{}},
+        CreateObject{"Other", rig, {{}, {4, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Slot", bone, {}, {}, SlotDefinition{0, "mesh"}},
+        CreateObject{"Mesh", rig, {}, {}, mesh},
+        CreateObject{"Attachment", rig_transaction_ref(3), {}, image, MeshAttachmentDefinition{rig_transaction_ref(4)}},
+        CreateObject{"Skin", rig, {}, {}, SkinDefinition{true, {{rig_transaction_ref(3), "mesh", rig_transaction_ref(5)}}}},
+        CreateObject{"First", {}, {}, {}, CharacterDefinition{rig, {}, {}}},
+        CreateObject{"Second", {}, {}, {}, CharacterDefinition{rig, {}, {}}}});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto& ids = created->created_objects;
+    auto linked = std::get<CharacterDefinition>(project.object(ids[7])->rig);
+    linked.mesh_weights[ids[4]] = {0, {{{2, 1}, {{ids[2], 1}}}}};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[7], linked}));
+    const auto peer = project.object(ids[8]);
+    const auto undo_entries = project.history_usage().undo_entries;
+    const auto rows = [&] { return std::get<CharacterDefinition>(project.object(ids[7])->rig).mesh_weights.at(ids[4]); };
+    const auto geometry = [&] { return std::get<MeshDefinition>(project.object(ids[4])->rig); };
+    const auto last_point = [&](ObjectId character) {
+        CharacterRigCache cache;
+        const auto resolved = cache.resolve(project, character);
+        if (!resolved) return Vector2{-1, -1};
+        RigPose pose(resolved->definition, resolved->skin, resolved->regions, resolved->controls, resolved->mesh_weights);
+        return pose.mesh_positions(ids[5]).back();
+    };
+
+    // The new point takes its share of the weights that each character has at the corners.
+    const auto inside = project.execute(SplitMeshFace{ids[4], 0, {3, 1}, {0.5, 0.5}});
+    ASSERT_TRUE(inside) << inside.error().detail;
+    const auto point = geometry().vertices.back().id;
+    EXPECT_EQ(rows().topology_revision, geometry().topology_revision);
+    EXPECT_EQ(rows().vertices.size(), 2U);
+    EXPECT_EQ(rows().vertices.at({2, 1}), (std::vector<MeshInfluence>{{ids[2], 1}}));
+    std::map<ObjectId, double> shares;
+    for (const auto& influence : rows().vertices.at(point)) shares[influence.bone] = influence.weight;
+    EXPECT_EQ(shares, (std::map<ObjectId, double>{{ids[1], 0.5}, {ids[2], 0.5}}));
+    EXPECT_EQ(geometry().vertices.back().influences, (std::vector<MeshInfluence>{{ids[1], 1}}));
+    // The corners of the first character are drawn at (4, 0), (2, 0) and (0, 2), and the point stays between them.
+    EXPECT_EQ(last_point(ids[7]), (Vector2{2.5, 0.5}));
+    EXPECT_EQ(last_point(ids[8]), (Vector2{0.5, 0.5}));
+    EXPECT_EQ(project.object(ids[8]), peer);
+    const auto after = ProjectFormat::encode(project).value();
+    const auto reopened = ProjectFormat::decode(after);
+    ASSERT_TRUE(reopened) << reopened.error().detail;
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), after);
+    EXPECT_EQ(project.history_usage().undo_entries, undo_entries + 1);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(rows(), linked.mesh_weights.at(ids[4]));
+    EXPECT_EQ(geometry().vertices.size(), 3U);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(rows().vertices.size(), 2U);
+    ASSERT_TRUE(project.undo());
+
+    // Between corners without own weights the point follows the mesh, and an edge works like a face.
+    ASSERT_TRUE(project.execute(SplitMeshEdge{ids[4], 0, {2, 2}, {2, 3}}));
+    EXPECT_EQ(rows().vertices, linked.mesh_weights.at(ids[4]).vertices);
+    EXPECT_EQ(rows().topology_revision, geometry().topology_revision);
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.execute(SplitMeshEdge{ids[4], 0, {2, 1}, {2, 2}, 0.25}));
+    shares.clear();
+    for (const auto& influence : rows().vertices.at(geometry().vertices.back().id)) shares[influence.bone] = influence.weight;
+    EXPECT_EQ(shares, (std::map<ObjectId, double>{{ids[1], 0.25}, {ids[2], 0.75}}));
+    EXPECT_EQ(last_point(ids[7]), (Vector2{3.5, 0}));
+    ASSERT_TRUE(project.undo());
+    // A refused point leaves the project as it was.
+    EXPECT_FALSE(project.execute(SplitMeshFace{ids[4], 0, {3, 1}, {9, 9}}));
+    EXPECT_EQ(rows(), linked.mesh_weights.at(ids[4]));
+}
+
 TEST(RigFormat, CharacterWeightsKeepSharedGeometryAndBakeWhenMadeUnique) {
     Project project;
     const auto image = project.execute(RegisterAsset{"parts/weights.png", {}})->created_assets.front();

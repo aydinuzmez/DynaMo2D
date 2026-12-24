@@ -1032,6 +1032,36 @@ struct Project::State::Draft {
         if (offset == Vector2{}) return {};
         return apply(CreateObject{"FFD Vertex", mesh, {}, {}, FfdVertexDefinition{vertex, offset}});
     }
+    /// Moves the own weights of the linked characters to a mesh that got one new vertex. The new vertex takes its share of the
+    /// weights that each character shows at the corners. Without own weights there, the character keeps following the mesh.
+    [[nodiscard]] ProjectResult<void> blend_character_weights(
+        ObjectId mesh, MeshVertexId vertex, std::span<const std::pair<MeshVertexId, double>> corners) {
+        const auto record = object(mesh);
+        const auto& definition = std::get<MeshDefinition>(record->rig);
+        for (const auto id : children({})) {
+            const auto owner = object(id);
+            const auto* link = std::get_if<CharacterDefinition>(&owner->rig);
+            if (!link || link->external || link->skeleton != record->parent || !link->mesh_weights.contains(mesh)) continue;
+            auto character = *link;
+            auto& weights = character.mesh_weights.at(mesh);
+            weights.topology_revision = definition.topology_revision;
+            if (std::ranges::any_of(corners, [&](const auto& corner) { return weights.vertices.contains(corner.first); })) {
+                std::vector<MeshVertex> shown;
+                for (const auto& [corner, share] : corners) {
+                    shown.push_back(*std::ranges::find(definition.vertices, corner, &MeshVertex::id));
+                    if (const auto own = weights.vertices.find(corner); own != weights.vertices.end())
+                        shown.back().influences = own->second;
+                }
+                std::vector<std::pair<const MeshVertex*, double>> blend;
+                for (std::size_t i = 0; i < shown.size(); ++i) blend.emplace_back(&shown[i], corners[i].second);
+                auto point = blended_vertex(blend);
+                if (!point) return std::unexpected(point.error());
+                weights.vertices.insert_or_assign(vertex, std::move(point->influences));
+            }
+            if (auto updated = apply(UpdateRig{id, std::move(character)}); !updated) return updated;
+        }
+        return {};
+    }
     [[nodiscard]] ProjectResult<void> apply(const SplitMeshFace& command) {
         auto mesh = editable_mesh(command);
         if (!mesh) return std::unexpected(mesh.error());
@@ -1069,6 +1099,7 @@ struct Project::State::Draft {
         mesh->vertices.push_back(std::move(*point));
         if (auto updated = apply(UpdateRig{command.mesh, std::move(*mesh)}, true); !updated) return updated;
         const std::array offsets{std::pair{ids[0], shares[0]}, std::pair{ids[1], shares[1]}, std::pair{ids[2], shares[2]}};
+        if (auto kept = blend_character_weights(command.mesh, new_vertex, offsets); !kept) return kept;
         return blend_ffd_offset(command.mesh, new_vertex, offsets);
     }
     [[nodiscard]] ProjectResult<void> apply(const SplitMeshEdge& command) {
@@ -1120,6 +1151,7 @@ struct Project::State::Draft {
         updated.triangles.insert(updated.triangles.end(), new_faces.begin(), new_faces.end());
         if (auto applied = apply(UpdateRig{command.mesh, std::move(updated)}, true); !applied) return applied;
         const std::array offsets{std::pair{command.first, 1 - command.fraction}, std::pair{command.second, command.fraction}};
+        if (auto kept = blend_character_weights(command.mesh, midpoint, offsets); !kept) return kept;
         return blend_ffd_offset(command.mesh, midpoint, offsets);
     }
     [[nodiscard]] ProjectResult<void> apply(const FlipMeshEdge& command) {
