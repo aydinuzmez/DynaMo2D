@@ -109,6 +109,8 @@ inline QString export_runtime(Viewport& viewport, ObjectId rig, const QString& d
     QFile manifest(staged.filePath("atlas.json"));
     if (!manifest.open(QIODevice::ReadOnly)) return "Cannot read the export back.";
     const auto text = manifest.readAll();
+    // Windows does not move a folder while one of its files is open.
+    manifest.close();
     if (const auto bound = package->resolve_atlas({text.constData(), static_cast<std::size_t>(text.size())}); !bound)
         return QString::fromStdString(bound.error().detail);
     if (!write(staged.filePath(payload), bytes->data(), static_cast<qint64>(bytes->size()))) return "Cannot write the export.";
