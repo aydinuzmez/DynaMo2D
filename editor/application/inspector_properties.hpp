@@ -411,4 +411,12 @@ inline const std::vector<Property>& properties() {
     return rows;
 }
 
+/// The field with this ID, which must exist.
+inline const Property& find_property(const QString& id) {
+    const auto& rows = properties();
+    const auto found = std::ranges::find(rows, id, &Property::id);
+    Q_ASSERT(found != rows.end());
+    return *found;
+}
+
 } // namespace foundation::inspector

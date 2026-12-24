@@ -147,11 +147,10 @@ This is a view state. It is never saved, exported or undoable, and another proje
 Accepted after an animator and a designer review that used the editor. Each step is its own change, in this order.
 Planned work, not implemented:
 
-1. **Slot fields first in Properties.** A click on artwork opens its slot at the top, and a bone shows all its slots there
-   with their images and draw order.
-2. **The Animation panel follows the selection.** It scrolls to the selected part and highlights it.
-3. **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
-   the Animation panel shows the same. This must not come before steps 1 and 2, which replace what it removes.
+1. **The Animation panel follows the selection.** It scrolls to the selected part and highlights it.
+2. **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
+   the Animation panel shows the same. This must not come before step 1, which with the slots in Properties replaces what
+   it removes.
 
 Implemented under [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313): colored type icons
 (`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand commands, and folders for
@@ -171,10 +170,17 @@ Sections depend on the selected object. Fields edit in place and replace the mat
 
 | Selection | Sections |
 |---|---|
-| Bone | Transform, Bone, Constraints with Add constraint |
+| Bone | Slots, Transform, Bone, Constraints with Add constraint |
 | Slot | Slot, Image |
-| Image | Image, Mesh, Deform in stack order with Add deformer |
+| Image | Its slot, Transform, Image, Mesh, slot order, Deform in stack order with Add deformer |
 | Constraint, FFD, warp grid, slot attachment, skin, animation | Fields of that type, see [feature map](#feature-map) |
+
+**Slots** comes first for a bone and for artwork. A bone shows all its slots and artwork shows its own. Each slot has its
+name, its draw order and its images as small pictures. One click shows an image, and **None** shows no image where a slot
+has several. The bone or artwork stays selected, so a mouth and eyes change side by side. In Animate the same clicks make
+keys, and ◆ marks an image or order with a key on this frame. The pictures follow the skin on the character. The name
+opens the slot with all its fields. A line below appears only for a slot that shows no image, is hidden in setup, is
+transparent, or uses a key that no skin has.
 
 ## Viewport
 

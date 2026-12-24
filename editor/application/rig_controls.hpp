@@ -16,6 +16,7 @@
 #include "hierarchy_menus.hpp"
 #include "tree_key_state.hpp"
 #include "row_notes.hpp"
+#include "slot_section.hpp"
 #include <QActionGroup>
 #include <QStyledItemDelegate>
 #include <QColorDialog>
@@ -403,6 +404,12 @@ class RigControls {
         inspector_edit_scope_->hide();
         property_layout->addWidget(inspector_edit_scope_);
         property_layout->addWidget(name_);
+        slot_section_ = new inspector::SlotSection({
+            [this](ObjectId slot) { viewport_.select_object(slot); },
+            [this](ObjectId slot, const QString& key) { edit_slot(slot, "slot.key", key); },
+            [this](ObjectId slot, int order) { edit_slot(slot, "slot.order", order); },
+            [this](AssetId image, QSize extent) { return viewport_.artwork_thumbnail(image, extent); }}, properties);
+        property_layout->addWidget(slot_section_);
         auto* transform = new QGroupBox("Transform", properties);
         auto* category = new QGroupBox("Properties", properties);
         category->setObjectName("dynamo.inspector.context-properties");
@@ -1563,6 +1570,105 @@ class RigControls {
 
     /// Folders, the visibility eye and expand or collapse all.
     /// Puts a bone with a child and a slot away and brings it back in every way the editor offers.
+    /// Changes the mouth of a head as in lip sync, from the bone and from the artwork.
+    bool exercise_slot_section(ObjectId rig, AssetId picture) {
+        const auto fail = [](int line) { qWarning() << "Slot section workflow failed" << line; return false; };
+        auto& project = viewport_.document();
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        const auto made = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Face", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Mouth", ref(0), {}, {}, SlotDefinition{.order = 3, .key = "A"}},
+            CreateObject{"Eyes", ref(0), {}, {}, SlotDefinition{.order = 4, .key = "open"}},
+            CreateObject{"Mouth A", ref(1), {}, picture, RegionDefinition{.dimensions = {4, 4}}},
+            CreateObject{"Mouth O", ref(1), {}, picture, RegionDefinition{.dimensions = {4, 4}}},
+            CreateObject{"Eyes open", ref(2), {}, picture, RegionDefinition{.dimensions = {4, 4}}},
+            CreateObject{"Face skin", rig, {}, {}, SkinDefinition{false, {{ref(1), "A", ref(3)}, {ref(1), "O", ref(4)}, {ref(2), "open", ref(5)}}}},
+            CreateObject{"No slots", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Other skin", rig, {}, {}, SkinDefinition{false, {{ref(1), "A", ref(4)}}}}});
+        if (!made) {
+            qWarning() << QString::fromStdString(made.error().detail);
+            return fail(__LINE__);
+        }
+        const auto& ids = made->created_objects;
+        const auto face = ids[0], mouth = ids[1], eyes = ids[2], artwork = ids[3];
+        const auto slot = [&](ObjectId id) { return std::get<SlotDefinition>(project.object(id)->rig); };
+        const auto select = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        const auto& section = *slot_section_;
+        select(ids[7]);
+        if (!section.isHidden()) return fail(__LINE__);
+        // The bone shows its slots above its transform. Several images offer "None", and one image does not.
+        select(face);
+        const auto* layout = section.parentWidget()->layout();
+        if (section.isHidden() || section.count() != 2 || section.images(0).size() != 3 || section.images(1).size() != 1 ||
+            layout->indexOf(slot_section_) > layout->indexOf(transform_group_) || !section.images(0)[0]->isChecked() ||
+            section.images(0)[1]->isChecked() || section.order(0).value() != 3) return fail(__LINE__);
+        // One click changes the image in one undo step, and the bone stays selected.
+        const auto revision = project.revision();
+        const auto* button = section.images(0)[1];
+        section.images(0)[1]->click();
+        if (slot(mouth).key != "O" || slot(eyes).key != "open" || project.revision() != revision + 1 ||
+            viewport_.selected_object() != face || section.images(0)[1] != button || !button->isChecked() ||
+            section.images(0)[0]->isChecked()) return fail(__LINE__);
+        section.images(0)[2]->click();
+        if (!slot(mouth).key.empty() || !section.images(0)[2]->isChecked() || !section.state(0).isEmpty() || !project.undo())
+            return fail(__LINE__);
+        refresh();
+        if (slot(mouth).key != "O" || !section.state(0).isEmpty() || !button->isChecked() || !project.undo()) return fail(__LINE__);
+        refresh();
+        // The shown image changes nothing and stays marked.
+        const auto idle = project.revision();
+        section.images(0)[0]->click();
+        if (project.revision() != idle || !section.images(0)[0]->isChecked()) return fail(__LINE__);
+        section.order(1).setValue(9);
+        QMetaObject::invokeMethod(&section.order(1), "editingFinished");
+        if (slot(eyes).order != 9 || slot(mouth).order != 3 || project.revision() != idle + 1 || !project.undo()) return fail(__LINE__);
+        refresh();
+        // A slot with one image says when it shows none, and a key outside every skin is named.
+        auto blank = slot(eyes);
+        blank.key.clear();
+        blank.visible = false;
+        if (!project.execute(UpdateRig{eyes, blank})) return fail(__LINE__);
+        refresh();
+        if (section.state(1) != "No image · Hidden in Setup" || section.images(1)[0]->isChecked() || !project.undo()) return fail(__LINE__);
+        refresh();
+        // The images follow the skin on the character.
+        const auto skin_of = [&] { return section.slots()[0].pictures[0].skin; };
+        const auto worn = viewport_.active_skin(rig);
+        viewport_.choose_skin(ids[8], rig);
+        refresh();
+        if (skin_of() != "Other skin") return fail(__LINE__);
+        viewport_.choose_skin(ids[6], rig);
+        refresh();
+        if (skin_of() != "Face skin") return fail(__LINE__);
+        viewport_.choose_skin(worn, rig);
+        refresh();
+        // Artwork shows only its own slot. The name opens the slot, which has all fields and needs no section.
+        select(artwork);
+        if (section.count() != 1 || section.isHidden() || section.images(0).size() != 3) return fail(__LINE__);
+        section.images(0)[1]->click();
+        if (slot(mouth).key != "O" || viewport_.selected_object() != artwork || !project.undo()) return fail(__LINE__);
+        refresh();
+        section.name(0).click();
+        refresh();
+        if (viewport_.selected_object() != mouth || !section.isHidden() || slot_rows_->isHidden()) return fail(__LINE__);
+        // Tab visits every control in its visual order, and each one is named.
+        select(face);
+        QWidget* next = &section.name(0);
+        const std::vector<QWidget*> expected{&section.name(0), &section.order(0), section.images(0)[0], section.images(0)[1],
+            section.images(0)[2], &section.name(1), &section.order(1), section.images(1)[0]};
+        for (auto* wanted : expected) {
+            while (next != wanted && !std::ranges::contains(expected, next)) next = next->nextInFocusChain();
+            if (next != wanted || wanted->accessibleName().isEmpty()) return fail(__LINE__);
+            next = next->nextInFocusChain();
+        }
+        if (!project.undo()) return fail(__LINE__);
+        refresh();
+        qInfo("Slot section verified images, draw order, artwork, focus order and undo");
+        return true;
+    }
     bool exercise_put_away(ObjectId rig, ObjectId bone, ObjectId child, ObjectId slot) {
         const auto fail = [](int line) { qWarning() << "Put Away workflow failed" << line; return false; };
         auto& project = viewport_.document();
@@ -1773,7 +1879,7 @@ class RigControls {
         if (!note(3).isEmpty() || !project.undo()) return fail(__LINE__);
         refresh();
         if (note(3) != "Far") return fail(__LINE__);
-        if (!exercise_put_away(ids[0], ids[2], ids[4], single)) return fail(__LINE__);
+        if (!exercise_put_away(ids[0], ids[2], ids[4], single) || !exercise_slot_section(ids[0], picture)) return fail(__LINE__);
         // Less room for the list keeps the selected row in view.
         tree_->expandAll();
         select(twins->created_objects[3]);
@@ -7097,6 +7203,21 @@ class RigControls {
         if (!keyed_here_(a, AnimationChannel::attachment) || !keyed_here_(a, AnimationChannel::tint_r) ||
             !slot_rows_->label("slot.red")->text().contains("◆") || slot_rows_->label("slot.green")->text().contains("◆"))
             return fail(__LINE__);
+        // The bone shows the same key, and one click on an image stages another one.
+        viewport_.select_object(ids[1]);
+        refresh();
+        if (slot_section_->count() != 2 || !slot_section_->image_marked(0) || slot_section_->image_marked(1) ||
+            slot_section_->images(0)[0]->isChecked()) return fail(__LINE__);
+        const auto unkeyed = project.revision();
+        slot_section_->images(1)[0]->click();
+        if (project.revision() != unkeyed || !slot_section_->images(1)[0]->isChecked() || slot_section_->image_marked(1) ||
+            !actions_.invoke("animation.key_edited") || project.revision() != unkeyed + 1) return fail(__LINE__);
+        refresh();
+        if (!slot_section_->image_marked(1) || !actions_.invoke("history.undo")) return fail(__LINE__);
+        refresh();
+        if (slot_section_->image_marked(1)) return fail(__LINE__);
+        viewport_.select_object(a);
+        refresh();
         // Moving the playhead updates the shown value and key marker without an edit.
         const auto shown_red = [&] { return dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.red"))->value(); };
         if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 24000)) return fail(__LINE__);
@@ -9257,6 +9378,8 @@ class RigControls {
             // The frame that shows an edit is drawn after the edit refreshed this panel.
             if (!world_values_->isHidden()) refresh_world_values();
             follow_mesh_vertex();
+            // Another skin on the character shows other images under the same keys.
+            if (!slot_section_->slots().empty() && viewport_.active_skin(slot_rig_) != slot_skin_) refresh_slot_section();
             return;
         }
         if (property_scrub_) {
@@ -9314,6 +9437,7 @@ class RigControls {
             refresh_constraint_details();
             refresh_world_values();
             follow_mesh_vertex();
+            refresh_slot_values();
             if (property_rows_shown_)
                 for (auto* rows : row_groups()) rows->refresh();
             display_property();
@@ -9556,6 +9680,7 @@ class RigControls {
         // Every group refreshes, so a previous type's rows hide.
         property_rows_shown_ = false;
         for (auto* rows : row_groups()) property_rows_shown_ |= rows->refresh();
+        refresh_slot_section();
         refresh_slot_order();
         refresh_bone_constraints();
         refresh_constraint();
@@ -9607,9 +9732,9 @@ class RigControls {
         static constexpr inspector::SectionSpec sections[] = {{"Slot", slot}, {"Color", color}};
         slot_rows_ = make_property_rows("slot", sections, parent);
         layout.addWidget(slot_rows_);
-        build_slot_order(parent, layout);
         build_constraint_rows(parent, layout);
         build_image_rows(parent, layout);
+        build_slot_order(parent, layout);
         build_deform_rows(parent, layout);
         build_skin_rows(parent, layout);
         build_shape_rows(parent, layout);
@@ -12897,6 +13022,127 @@ class RigControls {
         property_animation_->pause_deformation_playback();
         property_animation_->stage_inspector_values(values, true);
     }
+    /// The slots of the selected bone, or the slot of the selected artwork. A selected slot already shows all its fields.
+    std::vector<inspector::SlotView> slot_views() {
+        if (inspected_objects_.size() != 1 || !inspector_local_selection_) return {};
+        const auto& project = viewport_.document();
+        const auto record = project.object(inspected_objects_.front());
+        if (!record) return {};
+        std::vector<ObjectRecord> slots;
+        const auto add = [&](ObjectId id) {
+            if (auto slot = project.object(id); slot && std::holds_alternative<SlotDefinition>(slot->rig))
+                slots.push_back(std::move(*slot));
+        };
+        if (std::holds_alternative<BoneDefinition>(record->rig))
+            for (const auto id : project.ordered_children(record->id)) add(id);
+        else add(record->parent);
+        if (slots.empty()) return {};
+        const bool animate = animating_();
+        const auto& image = inspector::find_property("slot.key");
+        const auto& order = inspector::find_property("slot.order");
+        // The skin on the character decides which image a key shows, then the fallback skin.
+        const auto owner = skeleton_owner(record->id);
+        auto skins = rig_records<SkinDefinition>(owner);
+        // A previewed character wears its own skin.
+        const auto character = viewport_.document().object(viewport_.previewed_character());
+        const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+        slot_rig_ = link && link->skeleton == owner ? character->id : owner;
+        const auto active = slot_skin_ = viewport_.active_skin(slot_rig_);
+        std::ranges::stable_sort(skins, {}, [&](const ObjectRecord& skin) {
+            return skin.id == active ? 0 : std::get<SkinDefinition>(skin.rig).fallback ? 1 : 2;
+        });
+        std::vector<inspector::SlotView> views;
+        for (const auto& record_of_slot : slots) {
+            const std::span one{&record_of_slot, 1};
+            if (!property_applies(image, one, animate, viewport_.authoring_pose()) ||
+                !property_applies(order, one, animate, viewport_.authoring_pose())) continue;
+            const auto id = record_of_slot.id;
+            auto& view = views.emplace_back();
+            view.id = id;
+            view.name = QString::fromStdString(record_of_slot.name);
+            if (const auto row = items_.find(id); row != items_.end()) view.note = row->second->data(0, note_role).toString();
+            std::map<std::string, inspector::SlotView::Picture> pictures;
+            for (const auto& skin : skins)
+                for (const auto& entry : std::get<SkinDefinition>(skin.rig).entries) {
+                    if (entry.slot != id || entry.key.empty() || pictures.contains(entry.key)) continue;
+                    auto& picture = pictures[entry.key];
+                    picture.key = QString::fromStdString(entry.key);
+                    if (skins.size() > 1) picture.skin = QString::fromStdString(skin.name);
+                    const auto artwork = project.object(entry.region);
+                    if (!artwork) continue;
+                    picture.asset = artwork->asset;
+                    if (const auto* attachment = std::get_if<MeshAttachmentDefinition>(&artwork->rig); attachment && !picture.asset)
+                        if (const auto mesh = project.object(attachment->mesh)) picture.asset = mesh->asset;
+                }
+            for (auto& [key, picture] : pictures) view.pictures.push_back(std::move(picture));
+            read_slot_values(view, std::get<SlotDefinition>(record_of_slot.rig));
+        }
+        return views;
+    }
+    /// The values of the current frame. The images and names of the view stay.
+    void read_slot_values(inspector::SlotView& view, const SlotDefinition& slot) const {
+        const auto id = view.id;
+        auto key = slot.key;
+        view.order = slot.order;
+        auto alpha = slot.tint[3];
+        QStringList state;
+        if (animating_() && property_animation_) {
+            key = property_animation_->inspector_attachment(id, key);
+            view.order = static_cast<int>(property_animation_->deformation_value(id, AnimationChannel::draw_order, slot.order));
+            alpha = property_animation_->deformation_value(id, AnimationChannel::tint_a, alpha);
+            view.image_keyed = keyed_here_(id, AnimationChannel::attachment);
+            view.order_keyed = keyed_here_(id, AnimationChannel::draw_order);
+        }
+        view.shown = QString::fromStdString(key);
+        // Several images have a "None" button that says the same.
+        if (key.empty() && view.pictures.size() < 2) state.append("No image");
+        else if (!key.empty() && !std::ranges::contains(view.pictures, view.shown, &inspector::SlotView::Picture::key))
+            state.append(QStringLiteral("%1 is not in any skin").arg(view.shown));
+        if (!slot.visible) state.append("Hidden in Setup");
+        if (alpha <= 0) state.append("Transparent");
+        view.state = state.join(QStringLiteral(" · "));
+    }
+    void show_slots(std::vector<inspector::SlotView> views) {
+        const auto title = views.size() == 1 ? QStringLiteral("Slot") : QStringLiteral("Slots");
+        slot_section_->set(title, std::move(views));
+    }
+    void refresh_slot_section() { show_slots(slot_views()); }
+    /// Follows the playhead. The slots and their images cannot change with it, so the rig is not read again.
+    void refresh_slot_values() {
+        if (slot_section_->slots().empty()) return;
+        auto views = slot_section_->slots();
+        for (auto& view : views) {
+            const auto record = viewport_.document().object(view.id);
+            const auto* slot = record ? std::get_if<SlotDefinition>(&record->rig) : nullptr;
+            if (!slot) return refresh_slot_section();
+            read_slot_values(view, *slot);
+        }
+        show_slots(std::move(views));
+    }
+    /// Writes one field of a slot that the selection shows, as one undo step, or stages it for keying in Animate.
+    void edit_slot(ObjectId id, const QString& name, const inspector::Value& value) {
+        if (!inspector_current()) return;
+        const auto& field = inspector::find_property(name);
+        auto record = viewport_.document().object(id);
+        const auto old = record ? field.read(*record) : std::nullopt;
+        if (!old) return;
+        property_problem_.clear();
+        if (animating_()) {
+            if (!property_animation_) return;
+            const auto* text = std::get_if<QString>(&value);
+            const std::array keys{text ? AnimationPreviewValue{id, *field.channel, 0, text->toStdString()}
+                                       : AnimationPreviewValue{id, *field.channel, static_cast<double>(std::get<int>(value))}};
+            property_animation_->stage_inspector_values(keys);
+        } else if (*old != value) {
+            field.write(*record, value);
+            const ProjectCommand command = UpdateRig{id, std::move(record->rig)};
+            static_cast<void>(edit_batch(std::span{&command, 1}, {viewport_.document().id(), property_revision_}));
+        }
+        for (auto* rows : row_groups()) rows->set_problem(property_problem_);
+        inspected_revision_ = 0;
+        refresh();
+    }
+
     /// All slots of the rig of the selected slot or image. The front slot is the first row, as in layer lists, while the
     /// project counts from the back.
     void build_slot_order(QWidget& parent, QVBoxLayout& layout) {
@@ -12914,6 +13160,13 @@ class RigControls {
             }, &parent);
         layout.addWidget(slot_order_);
     }
+    /// The name with the note that tells it apart in the Hierarchy, such as "Hand  Back".
+    QString noted_name(const ObjectRecord& record) const {
+        const auto name = QString::fromStdString(record.name);
+        const auto row = items_.find(record.id);
+        const auto note = row == items_.end() ? QString{} : row->second->data(0, note_role).toString();
+        return note.isEmpty() ? name : name + QStringLiteral("  ") + note;
+    }
     void refresh_slot_order() {
         const auto draft = draw_order();
         slot_order_->setVisible(draft.has_value());
@@ -12923,7 +13176,7 @@ class RigControls {
         }
         std::vector<inspector::OrderedList::Entry> slots;
         for (const auto& slot : std::views::reverse(draft->slots))
-            slots.emplace_back(QString::fromStdString(slot.name), slot.id);
+            slots.emplace_back(noted_name(slot), slot.id);
         slot_order_->set({}, std::move(slots));
         // A new selection shows its place. Later the current row stays with the user.
         if (ordered_selection_ == draft->selected) return;
@@ -15341,6 +15594,9 @@ class RigControls {
     inspector::CharacterSections* character_sections_{};
     inspector::OrderedList *path_chain_{}, *sequence_frames_{};
     inspector::OrderedList* slot_order_{};
+    inspector::SlotSection* slot_section_{};
+    /// The rig or character, and its skin, whose images the slot section shows.
+    ObjectId slot_rig_{}, slot_skin_{};
     std::set<ObjectId> ordered_selection_;
     inspector::OrderedList *skin_images_{}, *skin_bones_{}, *skin_constraints_{};
     /// Key and image of the current skin entry.

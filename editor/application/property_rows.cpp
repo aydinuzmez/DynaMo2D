@@ -69,12 +69,6 @@ QIcon swatch(const QColor& color) {
     return QIcon(image);
 }
 
-const Property& find_property(const QString& id) {
-    const auto& rows = properties();
-    const auto found = std::ranges::find(rows, id, &Property::id);
-    Q_ASSERT(found != rows.end());
-    return *found;
-}
 
 } // namespace
 
