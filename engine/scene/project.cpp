@@ -1055,7 +1055,9 @@ struct Project::State::Draft {
                 std::vector<std::pair<const MeshVertex*, double>> blend;
                 for (std::size_t i = 0; i < shown.size(); ++i) blend.emplace_back(&shown[i], corners[i].second);
                 auto point = blended_vertex(blend);
-                if (!point) return std::unexpected(point.error());
+                if (!point)
+                    return fail(point.error().code, "The own weights of the linked character \"" + owner->name +
+                                                        "\" do not allow a point here: " + point.error().detail);
                 weights.vertices.insert_or_assign(vertex, std::move(point->influences));
             }
             if (auto updated = apply(UpdateRig{id, std::move(character)}); !updated) return updated;

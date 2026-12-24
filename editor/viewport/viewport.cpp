@@ -4544,8 +4544,11 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                         held.insert({constraint->bone, constraint->child, constraint->target});
                         held.insert(constraint->path_bones.begin(), constraint->path_bones.end());
                     }
+        // The shown character stands for everything in view.
+        const auto shown = scene_.previewed_character();
+        const bool everything = !selection_only || (shown && std::ranges::contains(selected_, shown));
         const auto included = [&](ObjectId id) {
-            if (!selection_only || (id && held.contains(id))) return true;
+            if (everything || (id && held.contains(id))) return true;
             while (id) {
                 if (std::ranges::find(selected_, id) != selected_.end()) return true;
                 const auto record = document().object(id);
@@ -4580,6 +4583,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                 all.expand(knot.outgoing.position);
             }
         }
+        // Single points, such as the path of a hidden bone, have hardly any size. They come into view without zooming in.
+        const bool only_points = all.empty();
         if (selection_only) {
             for (const auto& target : scene_.targets)
                 if (included(target.id)) all.expand(target.position);
@@ -4587,7 +4592,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         }
         // A layout change may precede the next draw, which normally refreshes these dimensions.
         if (!size().isEmpty()) update_camera_size();
+        const auto zoom = camera_.zoom;
         camera_.frame(all);
+        if (only_points) camera_.zoom = std::min(camera_.zoom, zoom);
+        if (selection_only && all.empty()) show_notice(QStringLiteral("Nothing of the selection is in view"));
     };
     add("viewport.frame_all", "Zoom To Fit", "General", "Zoom To Fit", [frame] { frame(false); });
     add("viewport.frame_selection", "Frame Selection", "General", "Frame Selection", [frame] { frame(true); },

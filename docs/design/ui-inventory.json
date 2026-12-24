@@ -1936,7 +1936,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4615",
+   "source": "editor/viewport/viewport.cpp:4623",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -1949,7 +1949,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4613",
+   "source": "editor/viewport/viewport.cpp:4621",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -2077,7 +2077,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4634",
+   "source": "editor/viewport/viewport.cpp:4642",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2203,7 +2203,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4636",
+   "source": "editor/viewport/viewport.cpp:4644",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -4604,7 +4604,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4653",
+   "source": "editor/viewport/viewport.cpp:4661",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4677,7 +4677,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4647",
+   "source": "editor/viewport/viewport.cpp:4655",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4765,7 +4765,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4653",
+   "source": "editor/viewport/viewport.cpp:4661",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4778,7 +4778,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4653",
+   "source": "editor/viewport/viewport.cpp:4661",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4851,7 +4851,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4638",
+   "source": "editor/viewport/viewport.cpp:4646",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -5086,7 +5086,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4623",
+   "source": "editor/viewport/viewport.cpp:4631",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5099,7 +5099,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4641",
+   "source": "editor/viewport/viewport.cpp:4649",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -5113,7 +5113,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4621",
+   "source": "editor/viewport/viewport.cpp:4629",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5126,7 +5126,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4595",
+   "source": "editor/viewport/viewport.cpp:4603",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5139,7 +5139,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4592",
+   "source": "editor/viewport/viewport.cpp:4600",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5152,7 +5152,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4593",
+   "source": "editor/viewport/viewport.cpp:4601",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5165,7 +5165,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4611",
+   "source": "editor/viewport/viewport.cpp:4619",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5182,7 +5182,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4625",
+   "source": "editor/viewport/viewport.cpp:4633",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5195,7 +5195,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4617",
+   "source": "editor/viewport/viewport.cpp:4625",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5208,7 +5208,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4642",
+   "source": "editor/viewport/viewport.cpp:4650",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -5221,7 +5221,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4640",
+   "source": "editor/viewport/viewport.cpp:4648",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5234,7 +5234,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4619",
+   "source": "editor/viewport/viewport.cpp:4627",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5247,7 +5247,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4632",
+   "source": "editor/viewport/viewport.cpp:4640",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -5261,7 +5261,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4599",
+   "source": "editor/viewport/viewport.cpp:4607",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -5274,7 +5274,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:4644",
+   "source": "editor/viewport/viewport.cpp:4652",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true

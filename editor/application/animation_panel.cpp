@@ -9216,10 +9216,42 @@ bool AnimationPanel::exercise_motion_path() {
     if (shown != bone || s.viewport.motion_path().bone != bone) return fail("active part");
     s.viewport.select_objects({});
     if (!s.viewport.motion_path().points.empty()) return fail("nothing selected");
+    // The path of a hidden bone comes into view without zooming in.
+    const auto zoom = [&] {
+        const auto a = s.viewport.screen_position({}), b = s.viewport.screen_position({1, 0});
+        return std::hypot(b.x - a.x, b.y - a.y);
+    };
+    const auto frame = [&] { return s.actions.invoke("viewport.zoom_100") && s.actions.invoke("viewport.frame_selection"); };
+    const auto guide = project.execute(CreateObject{"Hidden guide", bone, {}, {}, BoneDefinition{.length = 1, .visible = false}});
+    if (!guide) return fail("hidden bone");
+    s.panel.refresh();
+    s.draw();
+    s.viewport.select_object(guide->created_objects.front());
+    if (s.viewport.motion_path().points.empty() || !s.actions.invoke("viewport.zoom_100")) return fail("path of a hidden bone");
+    const auto plain = zoom();
+    if (!s.actions.invoke("viewport.frame_selection") || zoom() > plain * 1.000001) return fail("frame a hidden bone");
+    s.viewport.select_objects({});
+    if (!project.undo()) return fail("remove the hidden bone");
+    s.panel.refresh();
+    s.draw();
+    // The shown character is framed as a whole.
+    const auto actor = project.execute(CreateObject{"Framed", {}, {}, {}, CharacterDefinition{s.data->rig, {}, {}}});
+    if (!actor) return fail("character");
+    s.viewport.preview_character(actor->created_objects.front());
+    s.viewport.select_object(actor->created_objects.front());
+    s.draw();
+    if (!s.actions.invoke("viewport.frame_all")) return fail("zoom to fit");
+    const auto whole = zoom();
+    if (!frame() || std::abs(zoom() - whole) > whole * 1e-6) return fail("frame the shown character");
+    s.viewport.preview_character({});
+    if (!project.undo()) return fail("remove the character");
+    s.panel.refresh();
     s.viewport.set_display_preferences(preferences);
     s.viewport.select_objects(previous);
     s.seek(time);
     s.draw();
+    // The scene takes over the changes of the project before the next check.
+    static_cast<void>(s.viewport.motion_path());
     qInfo("Native motion path verified points, keys, an unkeyed pose, Undo and the switch");
     return true;
 }

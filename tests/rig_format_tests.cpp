@@ -1341,6 +1341,15 @@ TEST(RigFormat, NewMeshPointsKeepTheOwnWeightsOfLinkedCharacters) {
     EXPECT_EQ(shares, (std::map<ObjectId, double>{{ids[1], 0.25}, {ids[2], 0.75}}));
     EXPECT_EQ(last_point(ids[7]), (Vector2{3.5, 0}));
     ASSERT_TRUE(project.undo());
+    // A corner without weights of the character cannot be mixed with weighted ones. The reason names the character.
+    auto rigid = linked;
+    rigid.mesh_weights[ids[4]].vertices[{2, 1}] = {};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[7], rigid}));
+    const auto refused = project.execute(SplitMeshFace{ids[4], 0, {3, 1}, {0.5, 0.5}});
+    ASSERT_FALSE(refused);
+    EXPECT_NE(refused.error().detail.find("\"First\""), std::string::npos) << refused.error().detail;
+    EXPECT_EQ(geometry().vertices.size(), 3U);
+    ASSERT_TRUE(project.undo());
     // A refused point leaves the project as it was.
     EXPECT_FALSE(project.execute(SplitMeshFace{ids[4], 0, {3, 1}, {9, 9}}));
     EXPECT_EQ(rows(), linked.mesh_weights.at(ids[4]));
