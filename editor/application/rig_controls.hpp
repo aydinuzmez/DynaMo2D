@@ -8884,7 +8884,16 @@ class RigControls {
         if (project.revision() != before_keys || !actions_.invoke("animation.key_edited") ||
             project.revision() != before_keys + 1) return fail(__LINE__);
         const auto clip_after = project.object(clip_id);
-        if (!clip_after || std::get<AnimationDefinition>(clip_after->rig).tracks.size() != 3 + channel_edits.size() ||
+        // The key of one mesh point holds its whole mesh, with X and Y of every point.
+        const auto shape_id = project.object(ids[9])->parent;
+        const auto shape_vertices = std::get<MeshDefinition>(project.object(shape_id)->rig).vertices.size();
+        const auto shape_tracks = !clip_after ? 0 : std::ranges::count_if(
+            std::get<AnimationDefinition>(clip_after->rig).tracks, [&](const auto& track) {
+                return (track.channel == AnimationChannel::ffd_x || track.channel == AnimationChannel::ffd_y) &&
+                    project.object(track.target)->parent == shape_id && track.keys.size() == 1;
+            });
+        if (!clip_after || shape_tracks != static_cast<std::ptrdiff_t>(2 * shape_vertices) ||
+            std::get<AnimationDefinition>(clip_after->rig).tracks.size() != 2 + channel_edits.size() + 2 * shape_vertices ||
             !std::ranges::all_of(channel_edits, [&](const auto& edit) {
                 return keyed_here_(edit.target, edit.channel);
             }) ||

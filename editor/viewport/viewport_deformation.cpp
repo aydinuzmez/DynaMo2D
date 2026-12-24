@@ -7398,22 +7398,6 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
     const auto expected_offset = Vector2{1, 0} + *inverse * (expected - base);
     if (std::hypot(solved.x - expected_offset.x, solved.y - expected_offset.y) > 0.025)
         return fail(__LINE__);
-    auto expected_clip = std::get<AnimationDefinition>(prior_clip->rig);
-    auto last_identity = document().animation_key_watermark(clip);
-    for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y}) {
-        const auto value = channel == AnimationChannel::ffd_x ? solved.x : solved.y;
-        auto track = std::ranges::find_if(expected_clip.tracks, [&](const AnimationTrack& row) {
-            return row.target == *binding && row.channel == channel;
-        });
-        if (track == expected_clip.tracks.end()) {
-            expected_clip.tracks.push_back({*binding, channel, {}});
-            track = std::prev(expected_clip.tracks.end());
-        }
-        const auto key = std::ranges::lower_bound(track->keys, 2000, {}, &AnimationKey::time);
-        if (key != track->keys.end() && key->time == 2000) key->value = value;
-        else track->keys.insert(key, AnimationKey{++last_identity, 2000, value});
-    }
-    expected_clip.last_identity = last_identity;
     if (!route_pointer(ffd_release)) {
         qWarning() << "Beacon FFD release pointer routing failed";
         return fail(__LINE__);
@@ -7443,9 +7427,10 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
                    << "actual" << document().history_usage().undo_entries;
         return fail(__LINE__);
     }
-    if (deformation_animation_->exercise_pending_snapshot() != pending) {
-        const auto actual = deformation_animation_->exercise_pending_snapshot();
-        qWarning() << "Beacon FFD release pending expected" << pending.first << pending.second.size()
+    // The key holds the whole mesh, so it takes the unkeyed value of the other point with it.
+    if (const auto actual = deformation_animation_->exercise_pending_snapshot();
+        pending.second.size() != 1 || actual.first != pending.first || !actual.second.empty()) {
+        qWarning() << "Beacon FFD release pending expected" << pending.first << 0
                    << "actual" << actual.first << actual.second.size();
         return fail(__LINE__);
     }
@@ -7459,7 +7444,50 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
     }
     const auto committed_clip = document().object(clip);
     if (!committed_clip || !prior_clip || committed_clip == prior_clip) return fail(__LINE__);
-    if (std::get<AnimationDefinition>(committed_clip->rig) != expected_clip) return fail(__LINE__);
+    {
+        const auto& prior = std::get<AnimationDefinition>(prior_clip->rig);
+        const auto& committed = std::get<AnimationDefinition>(committed_clip->rig);
+        std::map<ObjectId, Vector2> points;
+        for (const auto child : document().children(mesh_id)) {
+            const auto record = document().object(child);
+            if (const auto* row = std::get_if<FfdVertexDefinition>(&record->rig)) points.emplace(child, row->offset);
+        }
+        const auto of_shape = [&](const AnimationTrack& track) { return points.contains(track.target); };
+        const auto track_of = [](const AnimationDefinition& animation, ObjectId target, AnimationChannel channel) -> const AnimationTrack* {
+            const auto track = std::ranges::find_if(animation.tracks, [&](const auto& row) {
+                return row.target == target && row.channel == channel;
+            });
+            return track == animation.tracks.end() ? nullptr : &*track;
+        };
+        // Other tracks and the settings of the clip stay as they were.
+        auto others = committed, expected_others = prior;
+        std::erase_if(others.tracks, of_shape);
+        std::erase_if(expected_others.tracks, of_shape);
+        others.last_identity = expected_others.last_identity;
+        if (others != expected_others || points.size() != weight_geometry.vertices.size()) return fail(__LINE__);
+        std::set<AnimationTick> times;
+        for (const auto& track : prior.tracks)
+            if (of_shape(track))
+                for (const auto& key : track.keys) times.insert(key.time);
+        // Every point has a key here. A channel without keys gets its setup value at the other keys of the shape.
+        for (const auto& [child, offset] : points)
+            for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y}) {
+                const bool x = channel == AnimationChannel::ffd_x;
+                const double setup = x ? offset.x : offset.y;
+                const auto* source = track_of(prior, child, channel);
+                const auto* keyed = track_of(committed, child, channel);
+                std::map<AnimationTick, double> values;
+                if (source)
+                    for (const auto& key : source->keys) values.emplace(key.time, std::get<double>(key.value));
+                else
+                    for (const auto time : times) values.emplace(time, setup);
+                values[2000] = child == *binding ? (x ? solved.x : solved.y)
+                    : source ? sample_animation_number(*source, 2000).value_or(setup) : setup;
+                if (!keyed || !std::ranges::equal(keyed->keys, values, [](const auto& key, const auto& entry) {
+                        return key.time == entry.first && std::abs(std::get<double>(key.value) - entry.second) < 1e-9;
+                    })) return fail(__LINE__);
+            }
+    }
     if (!input_actions_->invoke("history.undo") || document().object(clip) != prior_clip ||
         !input_actions_->invoke("history.redo") || document().object(clip) != committed_clip ||
         !deformation_animation_->exercise_wait_for_document_revision() || !matches())
@@ -7468,14 +7496,15 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
     // The source keys are linear from (0,0) at tick zero to (12,0)
     // at tick 24000. Replacing the 2000 endpoint changes the prior
     // midpoint by half the authored X delta, mapped by skinning at tick 1000.
-    // Y has no source track and its first key is at tick 2000, so it stays
-    // at the Setup offset at tick 1000.
+    // Y has no source track. The key of the shape gives it the Setup offset
+    // at tick zero, so it is halfway at tick 1000 as well.
     if (!deformation_animation_->exercise_ffd_reopened_clip(clip, 1000)) return fail(__LINE__);
     scene_.prepare();
     const auto* interpolated_item = mesh_item();
     if (!interpolated_item || interpolated_item->id != attachment->id) return fail(__LINE__);
+    const auto binding_setup = std::get<FfdVertexDefinition>(binding_record->rig).offset;
     const auto interpolated = midpoint_source->first +
-        midpoint_source->second * Vector2{(expected_offset.x - 1) * 0.5, 0};
+        midpoint_source->second * Vector2{(expected_offset.x - 1) * 0.5, (expected_offset.y - binding_setup.y) * 0.5};
     const auto actual_midpoint = mesh_world(*interpolated_item, ffd_index);
     qInfo() << "Beacon midpoint tick" << 1000 << "vertex" << ffd_vertex.scope << ffd_vertex.sequence
             << "expected" << interpolated.x << interpolated.y << "actual" << actual_midpoint.x << actual_midpoint.y
