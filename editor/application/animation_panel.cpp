@@ -9057,9 +9057,76 @@ bool AnimationPanel::exercise_ghosting() {
         project.history_usage().redo_entries != history.redo_entries)
         return fail("pending edit isolation");
     if (!s.viewport.exercise_ghost_images()) return fail("images behind the character");
+    if (!exercise_motion_path()) return false;
     s.mode();
     if (!s.viewport.ghost_bones().empty() || !s.ghost_bar->isHidden()) return fail("Setup clears ghosts");
     qInfo("Native configurable skeleton ghost sampling verified during playback and pending edits");
+    return true;
+}
+
+bool AnimationPanel::exercise_motion_path() {
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    const auto fail = [](const char* step) {
+        qWarning() << "Native motion path failed at" << step;
+        return false;
+    };
+    if (!s.active_track() || !s.animating()) return fail("fixture");
+    s.seek(0);
+    s.draw();
+    const auto bone = s.active_track()->target;
+    const auto selection = s.viewport.selected_objects();
+    const std::vector previous(selection.begin(), selection.end());
+    const auto preferences = s.viewport.display_preferences();
+    const auto revision = project.revision();
+    const auto time = s.playback.time();
+    const auto near = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; };
+    s.viewport.select_object(bone);
+    if (!s.viewport.motion_path().points.empty()) return fail("off at first");
+    if (!s.actions.invoke("viewport.motion_path") || !s.viewport.display_preferences().motion_path) return fail("switch");
+    const auto path = s.viewport.motion_path();
+    const auto frames = s.data->duration * s.data->frames_per_second / animation_ticks_per_second;
+    if (path.bone != bone || path.points.size() < static_cast<std::size_t>(frames) || path.points.front().time != 0 ||
+        path.points.back().time != s.data->duration) return fail("one point per frame");
+    std::set<AnimationTick> keys;
+    for (const auto& track : s.data->tracks)
+        if (track.target == bone)
+            for (const auto& key : track.keys) keys.insert(key.time);
+    if (keys.empty() || !std::ranges::equal(path.keys, keys)) return fail("keys");
+    // The character passes through every point.
+    bool moves = false;
+    for (const auto& point : path.points) {
+        s.seek(point.time);
+        s.draw();
+        const auto tip = s.viewport.inspector_bone_tip(bone);
+        if (!tip || !near(*tip, point.position)) return fail("the pose is on the path");
+        if (!near(path.at(point.time), point.position)) return fail("place at a time");
+        moves = moves || !near(point.position, path.points.front().position);
+    }
+    if (!moves) return fail("moving fixture");
+    s.seek(path.points[1].time);
+    s.draw();
+    if (s.viewport.motion_path().points != path.points) return fail("the playhead keeps the path");
+    // An unkeyed pose leaves the path of the keys as it is.
+    const std::array edit{ViewportScene::BoneTransformEdit{bone, {}, {}, {{}, {30, 50}}}};
+    if (!s.bone_edit(edit) || s.viewport.motion_path().points != path.points) return fail("unkeyed pose");
+    // Its key changes the path, and Undo brings the old one back.
+    if (!s.actions.invoke("animation.key_edited") || project.revision() == revision) return fail("key the pose");
+    s.draw();
+    const auto keyed = s.viewport.motion_path();
+    if (keyed.points.size() != path.points.size() || keyed.points == path.points) return fail("the path follows a key");
+    const auto tip = s.viewport.inspector_bone_tip(bone);
+    if (!tip || !near(*tip, s.viewport.motion_path().at(s.playback.time()))) return fail("the new key is on the path");
+    if (!s.actions.invoke("history.undo")) return fail("undo");
+    s.draw();
+    if (s.viewport.motion_path().points != path.points) return fail("undo the key");
+    s.viewport.select_objects({});
+    if (!s.viewport.motion_path().points.empty()) return fail("nothing selected");
+    s.viewport.set_display_preferences(preferences);
+    s.viewport.select_objects(previous);
+    s.seek(time);
+    s.draw();
+    qInfo("Native motion path verified points, keys, an unkeyed pose, Undo and the switch");
     return true;
 }
 

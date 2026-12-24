@@ -714,6 +714,72 @@ void ViewportScene::configure_ghosts(GhostOptions options) {
     ghost_options_ = options;
     if (ghosting_ && !dirty_) evaluate_rigs();
 }
+Vector2 ViewportScene::MotionPath::at(AnimationTick time) const {
+    if (points.empty()) return {};
+    const auto next = std::ranges::lower_bound(points, time, {}, &Point::time);
+    if (next == points.begin()) return next->position;
+    if (next == points.end()) return points.back().position;
+    const auto& before = *std::prev(next);
+    const auto part = static_cast<double>(time - before.time) / static_cast<double>(next->time - before.time);
+    return lerp(before.position, next->position, part);
+}
+const ViewportScene::MotionPath& ViewportScene::motion_path(ObjectId part) {
+    static const MotionPath none;
+    if (!part || !animation_ || !preview_layers_.empty() || animation_instances || dirty_) return none;
+    const auto record = project_->object(part);
+    const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+    const auto bone = !constraint ? bone_of(part) : !constraint->path_bones.empty() ? constraint->path_bones.back() :
+        constraint->child ? constraint->child : constraint->bone;
+    const auto owner = owners_.find(bone);
+    if (owner == owners_.end() || is_put_away(bone)) return none;
+    const auto rig = rigs_.find(owner->second);
+    if (rig == rigs_.end() || rig->second.definition->skeleton() != animation_->clip().rig) return none;
+    const auto& definition = rig->second.definition;
+    if (motion_part_ == part && motion_path_.bone == bone && motion_clip_ == animation_ && motion_rig_ == definition)
+        return motion_path_;
+    motion_part_ = part;
+    motion_clip_ = animation_;
+    motion_rig_ = definition;
+    motion_path_ = {};
+    motion_path_.bone = bone;
+    const auto bone_view = definition->bones();
+    const auto found = std::ranges::find(bone_view, bone, &CompiledRig::Bone::id);
+    if (found == bone_view.end()) return motion_path_;
+    const auto index = static_cast<std::size_t>(found - bone_view.begin());
+    const auto& clip = animation_->clip();
+    // A rig with physics replays the clip from its start for every sample, so a long clip gets fewer of them.
+    const bool physics = std::ranges::any_of(definition->constraints(), [](const auto& entry) {
+        const auto& settings = std::get<ConstraintDefinition>(entry.rig);
+        return settings.kind == ConstraintKind::physics && settings.enabled;
+    });
+    const auto replay = clip.duration / (animation_ticks_per_second / 60) + 1;
+    const auto limit = physics ? std::clamp<AnimationTick>(12000 / replay, 2, 1200) : AnimationTick{1200};
+    const auto frames = clip.duration * clip.frames_per_second / animation_ticks_per_second;
+    const auto step = frames / limit + 1;
+    RigPose pose(definition);
+    AnimationMixer mixer;
+    const auto sample = [&](AnimationTick time) {
+        const AnimationLayer layer{animation_.get(), time};
+        if (!mixer.sample(pose, std::span{&layer, std::size_t{1}})) return false;
+        motion_path_.points.push_back({time, pose.world()[index].local_to_world({pose.bone_length(index), 0})});
+        return true;
+    };
+    bool complete = true;
+    for (AnimationTick frame = 0; complete && frame <= frames; frame += step)
+        if (const auto time = animation_time(static_cast<double>(frame), clip.frames_per_second);
+            time && *time < clip.duration)
+            complete = sample(*time);
+    if (!complete || !sample(clip.duration)) {
+        motion_path_.points.clear();
+        return motion_path_;
+    }
+    std::set<AnimationTick> keys;
+    for (const auto& track : clip.tracks)
+        if (track.target == bone || (constraint && (track.target == part || track.target == constraint->target)))
+            for (const auto& key : track.keys) keys.insert(key.time);
+    motion_path_.keys.assign(keys.begin(), keys.end());
+    return motion_path_;
+}
 void ViewportScene::profile_animation_frame(std::size_t instances) {
     if (!animation_ || rigs_.empty())
         return;

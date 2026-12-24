@@ -55,7 +55,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString ffd_rig_scope(ObjectId rig) const;
     struct DisplayPreferences {
         bool grid = true, overlays = true, bones = true, bone_names = false, wireframe = false;
-        bool nearest = false, light_background = false;
+        bool nearest = false, light_background = false, motion_path = false;
         friend bool operator==(const DisplayPreferences&, const DisplayPreferences&) = default;
     };
     [[nodiscard]] DisplayPreferences display_preferences() const noexcept;
@@ -193,6 +193,8 @@ class Viewport final : public QWindow {
         schedule_draw();
     }
     [[nodiscard]] std::span<const ViewportScene::GhostBone> ghost_bones() const { return scene_.ghosts; }
+    /// The way of the primary selected part through the open clip, as the Motion Path switch draws it.
+    [[nodiscard]] const ViewportScene::MotionPath& motion_path();
     [[nodiscard]] int ghost_opacity() const { return scene_.ghost_opacity(); }
     [[nodiscard]] const ViewportScene::GhostOptions& ghost_settings() const { return scene_.ghost_settings(); }
     [[nodiscard]] std::span<const ViewportScene::GhostSample> ghost_samples() const { return scene_.ghost_samples; }
@@ -650,6 +652,7 @@ class Viewport final : public QWindow {
     /// Adds artwork that starts at `first` in the scene, with the ghost images behind the ghosted character.
     void append_artwork(std::size_t first, std::span<const render::Item> items);
     [[nodiscard]] render::Color ghost_color(bool future, float strength) const;
+    void draw_motion_path(double unit);
     /// The mesh whose edges are drawn because it is selected in the Mesh tab while no mesh tool is on.
     [[nodiscard]] const render::Item* shown_mesh() const;
     void draw_shown_mesh(double unit);
@@ -946,7 +949,7 @@ class Viewport final : public QWindow {
     std::optional<BoneCreation> bone_creation_;
     bool box_ = false, grid_ = true, overlays_ = true, wire_ = false, animated_ = false, world_axes_ = true;
     bool nearest_ = false;
-    bool alternate_background_ = false, framed_ = false;
+    bool alternate_background_ = false, motion_path_ = false, framed_ = false;
     QElapsedTimer bar_change_;
     std::function<void()> display_changed_;
     std::function<void()> edit_attachment_uv_;

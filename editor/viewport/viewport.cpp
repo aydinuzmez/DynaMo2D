@@ -401,6 +401,58 @@ bool Viewport::exercise_ghost_images() {
     qInfo() << "Ghost images solid, changed and outside pixels" << solid << changed << outside;
     return solid > 100 && changed == 0 && outside > 20;
 }
+const ViewportScene::MotionPath& Viewport::motion_path() {
+    scene_.prepare();
+    return scene_.motion_path(motion_path_ && !selected_.empty() ? selected_.back() : ObjectId{});
+}
+void Viewport::draw_motion_path(double unit) {
+    const auto& path = motion_path();
+    if (path.points.size() < 2) return;
+    const auto fringe = coverage_fringe(unit, devicePixelRatio());
+    const auto now = scene_.authoring_tick();
+    const auto present = path.at(now);
+    constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.7f};
+    const auto color = [&](AnimationTick time) {
+        auto result = ghost_color(time > now, 1);
+        result[3] = 1;
+        return result;
+    };
+    // The line changes its color at the playhead, also between two points.
+    const auto lines = [&](double width, std::optional<render::Color> flat) {
+        for (std::size_t i = 1; i < path.points.size(); ++i) {
+            const auto& from = path.points[i - 1];
+            const auto& to = path.points[i];
+            const auto part = [&](Vector2 a, Vector2 b, AnimationTick time) {
+                if (a != b) geometry_.antialiased_line(a, b, width * unit, fringe, flat ? *flat : color(time));
+            };
+            if (from.time < now && now < to.time) {
+                part(from.position, present, from.time);
+                part(present, to.position, to.time);
+            } else {
+                part(from.position, to.position, to.time);
+            }
+        }
+    };
+    lines(3.5, edge);
+    lines(1.5, {});
+    // Dots that would lie on top of each other say no more than one.
+    std::optional<Vector2> last;
+    for (const auto& point : path.points) {
+        if (last && std::hypot(point.position.x - last->x, point.position.y - last->y) < unit) continue;
+        last = point.position;
+        geometry_.disc(point.position, 1.8 * unit, fringe, color(point.time));
+    }
+    last.reset();
+    for (const auto time : path.keys) {
+        const auto place = path.at(time);
+        if (last && std::hypot(place.x - last->x, place.y - last->y) < unit) continue;
+        last = place;
+        geometry_.disc(place, 4 * unit, fringe, edge);
+        geometry_.disc(place, 3.2 * unit, fringe, color(time));
+    }
+    geometry_.ring(present, 6 * unit, 3.5 * unit, fringe, edge);
+    geometry_.ring(present, 6 * unit, 1.8 * unit, fringe, {1, 1, 1, 1});
+}
 render::Color Viewport::ghost_color(bool future, float strength) const {
     const auto& settings = scene_.ghost_settings();
     const auto rgb = future ? settings.future_rgb : settings.past_rgb;
@@ -1080,6 +1132,7 @@ void Viewport::draw() {
                     break;
                 }
         if (show_bones_ || bone_picked_) draw_bones(unit);
+        if (motion_path_ && !pixel_test_ && !benchmark_count_) draw_motion_path(unit);
         for (const auto id : selected_) {
             const auto point = evaluated_point(id);
             if (!point) continue;
@@ -3152,7 +3205,7 @@ QString Viewport::attachment_metrics() const {
 }
 
 Viewport::DisplayPreferences Viewport::display_preferences() const noexcept {
-    return {grid_, overlays_, show_bones_, bone_names_, wire_, nearest_, alternate_background_};
+    return {grid_, overlays_, show_bones_, bone_names_, wire_, nearest_, alternate_background_, motion_path_};
 }
 
 void Viewport::set_display_preferences(DisplayPreferences preferences) {
@@ -3163,6 +3216,7 @@ void Viewport::set_display_preferences(DisplayPreferences preferences) {
     wire_ = preferences.wireframe;
     nearest_ = preferences.nearest;
     alternate_background_ = preferences.light_background;
+    motion_path_ = preferences.motion_path;
     if (display_changed_) display_changed_();
     schedule_draw();
 }
@@ -4160,7 +4214,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             QStringLiteral("viewport.grid"), QStringLiteral("viewport.overlays"),
             QStringLiteral("editor.options.show_bones"), QStringLiteral("editor.options.bone_names"),
             QStringLiteral("viewport.wireframe"), QStringLiteral("viewport.filter"),
-            QStringLiteral("viewport.background"), QStringLiteral("viewport.frame_all"),
+            QStringLiteral("viewport.background"), QStringLiteral("viewport.motion_path"), QStringLiteral("viewport.frame_all"),
             QStringLiteral("viewport.zoom_100"), QStringLiteral("viewport.frame_selection"),
             QStringLiteral("viewport.flip_horizontal"), QStringLiteral("viewport.reload_images")};
         return std::ranges::find(ids, id) != ids.end();
@@ -4519,6 +4573,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, {}, {}, shown(&DisplayPreferences::nearest));
     add("viewport.background", "Toggle Background", {}, {}, toggle(&DisplayPreferences::light_background),
         InputContext::viewport, {}, {}, shown(&DisplayPreferences::light_background));
+    add("viewport.motion_path", "Motion Path", "Options", "Motion Path", [this] {
+            auto preferences = display_preferences();
+            preferences.motion_path = !preferences.motion_path;
+            set_display_preferences(preferences);
+            if (preferences.motion_path && selected_.empty())
+                show_notice(QStringLiteral("Select a bone or an image to see its way through the clip."));
+        }, InputContext::viewport, EditorMode::animate, {}, shown(&DisplayPreferences::motion_path));
     add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; },
         InputContext::viewport, {}, {}, [this] { return world_axes_; });
     add("editor.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; },

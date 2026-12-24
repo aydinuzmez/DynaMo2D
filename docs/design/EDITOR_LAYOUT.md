@@ -34,7 +34,7 @@ A command lives beside the thing it affects. Each command has one primary home. 
 | Properties | Values and settings of the selected object | 29 | 29 |
 | Controls panel | Rig control sliders | 4 | 3 |
 | Viewport tools | Tools for the active tab | 54 | 12 |
-| View button | Display switches and camera commands | 19 | 1 |
+| View button | Display switches and camera commands | 20 | 1 |
 | Animation panel | Playback, keys, curves, clips and audio | 64 | 12 |
 | Panels menu | Panel visibility, saved layouts and the Weights panel's own commands | 29 | 3 |
 | Shortcut only | Keyboard variants, listed in Shortcut Settings | 35 | 0 |
@@ -414,9 +414,9 @@ and interpolation groups are Shortcut only, and the draw order steps are in the 
 
 `character.commit_pose`, `character.pose_mode`, `character.reset_pose`, `editor.tools.local_axes`, `editor.tools.world_axes`, `ffd.clear_offsets`, `ffd.copy_pose`, `ffd.paste_pose`, `ffd.reset_to_setup`, `ffd.rotate`, `ffd.scale`, `ffd.scale_x`, `ffd.scale_y`, `ffd.soft.exponent`, `ffd.soft.radius`, `ffd.soft.toggle`, `ffd.translate`, `mesh.drag_attachment_uv`, `mesh.edit`, `mesh.edit_warp_lattice`, `mesh.from_region`, `mesh.generate_hull`, `mesh.stack_viewport_controls`, `mesh.trace_image`, `mesh.viewport_add_face`, `mesh.viewport_delete`, `mesh.viewport_edges`, `mesh.viewport_faces`, `mesh.viewport_flip`, `mesh.viewport_insert`, `mesh.viewport_select_boundary_loop`, `mesh.viewport_split`, `mesh.viewport_triangulate`, `mesh.viewport_triangulate_outline`, `mesh.viewport_uv`, `mesh.viewport_vertices`, `mesh.viewport_warp`, `mesh.viewport_weight_add`, `mesh.viewport_weight_bone`, `mesh.viewport_weight_replace`, `mesh.viewport_weight_smooth`, `mesh.viewport_weight_subtract`, `rig.bone_compensate`, `tool.create`, `tool.rotate`, `tool.scale`, `tool.shear`, `tool.translate`, `tool.weights`, `warp.clear_offsets`, `warp.reset_to_setup`, `warp.soft.exponent`, `warp.soft.radius`, `warp.soft.toggle`
 
-### View button (19)
+### View button (20)
 
-`animation.ghost_options`, `animation.ghosting`, `editor.options.bone_names`, `editor.options.show_bones`, `ffd.foldover_overlay`, `mesh.stack_preview`, `mesh.viewport_bind_overlay`, `rig.reference_visibility`, `viewport.background`, `viewport.filter`, `viewport.flip_horizontal`, `viewport.frame_all`, `viewport.frame_selection`, `viewport.grid`, `viewport.overlays`, `viewport.reload_images`, `viewport.wireframe`, `viewport.world_axes`, `viewport.zoom_100`
+`animation.ghost_options`, `animation.ghosting`, `editor.options.bone_names`, `editor.options.show_bones`, `ffd.foldover_overlay`, `mesh.stack_preview`, `mesh.viewport_bind_overlay`, `rig.reference_visibility`, `viewport.background`, `viewport.filter`, `viewport.flip_horizontal`, `viewport.frame_all`, `viewport.frame_selection`, `viewport.grid`, `viewport.motion_path`, `viewport.overlays`, `viewport.reload_images`, `viewport.wireframe`, `viewport.world_axes`, `viewport.zoom_100`
 
 ### Animation panel (64)
 

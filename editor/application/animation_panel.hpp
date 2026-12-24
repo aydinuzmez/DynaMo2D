@@ -90,6 +90,8 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] bool exercise_timeline_header();
     [[nodiscard]] bool exercise_audio();
     [[nodiscard]] bool exercise_ghosting();
+    /// Checks the points, keys and switch of the motion path with the clip that is open in Animate.
+    [[nodiscard]] bool exercise_motion_path();
     [[nodiscard]] bool exercise_bone_transfer();
     [[nodiscard]] bool exercise_dopesheet_scale();
     [[nodiscard]] bool exercise_mix_preview();

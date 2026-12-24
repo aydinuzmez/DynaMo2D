@@ -115,7 +115,8 @@ inline constexpr ToolItem view_items[] = {
     {"viewport.wireframe", "Show Wireframe"}, {"viewport.world_axes", "Use World Axes"},
     {"viewport.filter", "Use Nearest-Neighbor Filtering"}, {"viewport.background", "Use Lighter Background"},
     {nullptr},
-    {"animation.ghosting"}, {"animation.ghost_options"}, {"rig.reference_visibility"},
+    {"animation.ghosting"}, {"animation.ghost_options"}, {"viewport.motion_path", "Show Motion Path"},
+    {"rig.reference_visibility"},
     {"mesh.viewport_bind_overlay"}, {"mesh.stack_preview"}, {"ffd.foldover_overlay"}, {nullptr},
     {"viewport.reload_images", "Reload Images"}};
 

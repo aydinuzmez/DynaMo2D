@@ -184,6 +184,25 @@ class ViewportScene {
     void configure_ghosts(GhostOptions options);
     [[nodiscard]] const GhostOptions& ghost_settings() const noexcept { return ghost_options_; }
     [[nodiscard]] int ghost_opacity() const noexcept { return ghost_options_.opacity; }
+    /// The way of the end of a bone through the shown clip.
+    struct MotionPath {
+        struct Point {
+            AnimationTick time{};
+            Vector2 position;
+            friend bool operator==(const Point&, const Point&) = default;
+        };
+        ObjectId bone;
+        /// One point per frame in the order of time. A very long clip, and a long clip with physics, has fewer points.
+        std::vector<Point> points;
+        /// Times of the keys of the bone, and of the constraint and its target when a constraint was asked for.
+        std::vector<AnimationTick> keys;
+        /// The place on the path at a time inside the clip.
+        [[nodiscard]] Vector2 at(AnimationTick time) const;
+    };
+    /// The motion path of a bone, of the bone that holds an image, or of the end of the limb that a constraint moves.
+    /// Empty without a clip, during a mix preview and for parts of another rig or off the screen. The path shows the keys of
+    /// the clip, not an unkeyed pose. It is calculated again only when the clip, the rig or the part is another one.
+    [[nodiscard]] const MotionPath& motion_path(ObjectId part);
     std::vector<BoneOverlay> bones;
     std::vector<TargetOverlay> targets;
     std::map<ObjectId, Transform2D> evaluated_points;
@@ -344,6 +363,10 @@ class ViewportScene {
     std::map<ObjectId, Transform2D> kept_images_;
     [[nodiscard]] ProjectResult<std::vector<UpdateTransform>> kept_children();
     GhostOptions ghost_options_;
+    MotionPath motion_path_;
+    ObjectId motion_part_;
+    std::shared_ptr<const CompiledAnimation> motion_clip_;
+    std::shared_ptr<const CompiledRig> motion_rig_;
     std::shared_ptr<const CompiledAnimation> animation_;
     std::vector<PreviewLayer> preview_layers_;
     std::uint64_t pose_generation_{};

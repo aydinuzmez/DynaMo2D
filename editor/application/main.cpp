@@ -1278,7 +1278,7 @@ class EditorWindow final : public QMainWindow {
             return read_display_preferences(reopened);
         };
         const DisplayPreferences defaults;
-        const DisplayPreferences changed{false, false, false, true, true, true, true};
+        const DisplayPreferences changed{false, false, false, true, true, true, true, true};
         if (viewport->display_preferences() != defaults || !drive(false, false) ||
             viewport->display_preferences() != defaults || saved() != defaults ||
             !drive(true, false) || viewport->display_preferences() != changed || saved() != changed)

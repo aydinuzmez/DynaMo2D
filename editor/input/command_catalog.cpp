@@ -223,6 +223,7 @@ constexpr Row homes[] = {
     {"viewport.frame_all", CommandHome::view},
     {"viewport.frame_selection", CommandHome::view},
     {"viewport.grid", CommandHome::view},
+    {"viewport.motion_path", CommandHome::view},
     {"viewport.overlays", CommandHome::view},
     {"viewport.reload_images", CommandHome::view},
     {"viewport.wireframe", CommandHome::view},

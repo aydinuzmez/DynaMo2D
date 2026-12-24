@@ -16,7 +16,7 @@ struct DisplayOption {
     bool DisplayPreferences::*field;
 };
 
-inline constexpr std::array<DisplayOption, 7> display_options{{
+inline constexpr std::array<DisplayOption, 8> display_options{{
     {"grid", "Show grid", &DisplayPreferences::grid},
     {"overlays", "Show selection overlays", &DisplayPreferences::overlays},
     {"bones", "Show bones", &DisplayPreferences::bones},
@@ -24,12 +24,14 @@ inline constexpr std::array<DisplayOption, 7> display_options{{
     {"wireframe", "Show wireframe", &DisplayPreferences::wireframe},
     {"nearest", "Use nearest-neighbor texture filtering", &DisplayPreferences::nearest},
     {"light_background", "Use lighter viewport background", &DisplayPreferences::light_background},
+    {"motion_path", "Show the motion path of the selected part in Animate", &DisplayPreferences::motion_path},
 }};
 
-/// The seven viewport display switches double as registered actions in Viewport::register_input.
-inline constexpr std::array<const char*, 7> display_option_actions{{
+/// The eight viewport display switches double as registered actions in Viewport::register_input.
+inline constexpr std::array<const char*, 8> display_option_actions{{
     "viewport.grid", "viewport.overlays", "editor.options.show_bones", "editor.options.bone_names",
     "viewport.wireframe", "viewport.filter", "viewport.background",
+    "viewport.motion_path",
 }};
 
 inline QString display_setting_key(const DisplayOption& option) {
