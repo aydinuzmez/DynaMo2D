@@ -692,6 +692,8 @@ QString ToolStrip::guidance() const {
         return unavailable("tool.create") ? QStringLiteral("Select a skeleton or parent bone to create a bone.") : QString{};
     case input::EditorTab::mesh:
         if (collapsed_ || context() == input::ToolContext::warp) return {};
+        // An open preview says itself what it does.
+        if (const auto* bar = window()->findChild<QWidget*>("dynamo.image-trace"); bar && !bar->isHidden()) return {};
         if (in_use("mesh.viewport_vertices"))
             return QStringLiteral("Click adds a point. Double-click removes one.");
         if (in_use("mesh.viewport_edges")) return QStringLiteral("Drag from point to point to draw an edge.");

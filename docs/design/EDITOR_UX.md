@@ -285,6 +285,7 @@ or the centralized `InputRouter` input model.
   mesh. **Detail** sets how close the points are, and the bar shows how many are added.
 - The points that are there stay, with their weights and keys. The new ones share the weights and setup offsets around
   them, and keep a distance to the outline and to other points.
+- A long own edge gets points on itself at the same spacing. Each part stays an own edge.
 - **Apply** or Enter adds them in one undo step. **Cancel**, Escape, another tab or another selection drops the preview.
 
 ### Trace a mesh again, or start over
@@ -292,7 +293,10 @@ or the centralized `InputRouter` input model.
 - With a mesh selected, **Trace** opens the same bar and gives the mesh a new outline at the same place of its picture.
   **Reset** gives it the four corners of the picture. Both show the result on the character first.
 - Weights and setup offsets carry over to the new points. A point that is already at the right place stays with its keys.
-- What cannot carry over is named in the bar before **Apply**: mesh point keys, and own edges. **Apply** is one undo step.
+- An own edge stays when both of its points stay and the new outline leaves room for it.
+- The bar shows the points before and after. It names what cannot carry over before **Apply**: mesh point keys, setup
+  offsets of removed points, and own edges. A picture that was bent at a removed point becomes straight there, and the bar
+  says that too. **Apply** is one undo step.
 
 ### Move mesh points in Animate
 

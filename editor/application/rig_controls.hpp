@@ -5814,6 +5814,20 @@ class RigControls {
         deform_stages_->list().setCurrentRow(1);
         if (deform_stages_->down().isEnabled() || !deform_stages_->up().isEnabled() || deform_stages_->remove().isEnabled() ||
             stage_affine_[0]->isVisible() || project.revision() != unedited) return fail(__LINE__);
+        // A warp that is added here opens its grid on the character.
+        if (!project.execute(DeleteObject{bend})) return fail(__LINE__);
+        show(art);
+        deform_stages_->list().setCurrentRow(0);
+        const auto bare = project.revision();
+        if (stage_edit_->text() != "Add a warp grid") deform_stages_->list().setCurrentRow(1);
+        if (stage_edit_->text() != "Add a warp grid") return fail(__LINE__);
+        stage_edit_->click();
+        const auto& editing = actions_.actions().at("mesh.viewport_warp");
+        if (project.revision() != bare + 1 || !editing.checked() ||
+            !std::holds_alternative<WarpDefinition>(project.object(viewport_.selected_object())->rig)) return fail(__LINE__);
+        if (!actions_.invoke("mesh.viewport_warp") || !project.undo() || !project.undo() || !project.object(bend)) return fail(__LINE__);
+        show(art);
+        if (!opens("mesh.edit_stack", [&] { return static_cast<QWidget*>(&deform_stages_->list()); })) return fail(__LINE__);
         auto mesh = std::get<MeshDefinition>(project.object(shape)->rig);
         mesh.stack = {{2, DeformerKind::warp, true, 1, {}}, {1, DeformerKind::ffd, true, 1, {}},
                       {3, DeformerKind::skinning, true, 1, {}}};
@@ -10216,7 +10230,12 @@ class RigControls {
         QObject::connect(stage_edit_, &QPushButton::clicked, &connection_context_, [this] {
             if (!inspector_current()) return;
             select_deform_stage();
-            static_cast<void>(actions_.invoke(stage_edit_->property("actionId").toString()));
+            const auto action = stage_edit_->property("actionId").toString();
+            if (!actions_.invoke(action) || action != "mesh.create_warp") return;
+            // A new grid opens at once, as a new mesh does with its points.
+            viewport_.prepare_authoring_frame();
+            actions_.refresh_availability();
+            static_cast<void>(actions_.invoke("mesh.viewport_warp"));
         });
         stage_bind_ = new QPushButton("Animate strength");
         stage_bind_->setObjectName("dynamo.inspector.deform.bind");

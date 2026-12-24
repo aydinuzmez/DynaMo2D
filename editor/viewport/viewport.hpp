@@ -686,11 +686,13 @@ class Viewport final : public QWindow {
     struct ShapeTarget { const render::Item* item; ObjectRecord attachment, mesh; };
     /// The mesh that Fill, Trace and Reset change.
     [[nodiscard]] std::optional<ShapeTarget> shape_target() const;
-    /// What goes away with vertices of a mesh, for the text before Apply.
-    [[nodiscard]] QString mesh_losses(const ObjectRecord& mesh, const std::set<MeshVertexId>& dropped) const;
+    /// What a mesh loses with other points and faces, for the text before Apply.
+    [[nodiscard]] QString mesh_losses(const ObjectRecord& mesh, std::span<const MeshVertex> vertices,
+                                      std::span<const std::array<MeshVertexId, 3>> triangles) const;
     /// Previews other points and faces for a drawn mesh. The identity of a new vertex has the scope zero.
     void stage_reshape(const render::Item& item, const ObjectRecord& mesh, std::span<const MeshVertex> vertices,
-                       std::span<const std::array<MeshVertexId, 3>> triangles);
+                       std::span<const std::array<MeshVertexId, 3>> triangles,
+                       std::span<const std::array<MeshVertexId, 2>> edges);
     std::function<void(const QString&, QWidget*, std::function<void()>, std::function<void()>)> uv_opener_;
     std::function<void(const QStringList&, Vector2)> images_dropped_;
     void draw_image_trace(double unit);

@@ -1,4 +1,7 @@
 #include "project_json.hpp"
+
+#include <foundation/deformation.hpp>
+
 #include <limits>
 
 namespace foundation::project_json {
@@ -148,6 +151,16 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                 if (!edge.is_array() || edge.size() != 2) throw BadInput{"Expected two mesh edge endpoints"};
                 mesh.edges.push_back({vertex_id(edge[0]), vertex_id(edge[1])});
             }
+        if (!mesh.edges.empty()) {
+            // Every edit keeps own edges between two faces. One that lies elsewhere in a file would block the next edit.
+            std::vector<std::array<MeshVertexId, 3>> corners;
+            for (const auto& triangle : mesh.triangles) corners.push_back(triangle.vertices);
+            std::erase_if(mesh.edges, [&](const auto& edge) {
+                return edge[0] < edge[1] && std::ranges::contains(mesh.vertices, edge[0], &MeshVertex::id) &&
+                    std::ranges::contains(mesh.vertices, edge[1], &MeshVertex::id) &&
+                    inner_mesh_edges(corners, std::array<std::array<MeshVertexId, 2>, 1>{edge}).empty();
+            });
+        }
         if (j.contains("stack"))
             for (const auto& operation : array(j.at("stack"))) {
                 fields(operation, {"id", "operation", "enabled", "strength", "affine"});

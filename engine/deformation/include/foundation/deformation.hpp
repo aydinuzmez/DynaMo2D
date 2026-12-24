@@ -100,10 +100,25 @@ using MeshShares = std::array<std::pair<MeshVertexId, double>, 3>;
     std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position);
 
 /// Places for new points inside a mesh, in even rows with `detail` steps along its longer side. They keep a distance to the
-/// outline, to `edges` and to the points that are there, so a second call with the same detail adds hardly any.
+/// outline, to `edges` and to the points that are there, so a second call with the same detail adds hardly any. A longer
+/// edge of `edges` gets points on itself at the same spacing. `split_mesh_edges` then gives its parts.
 [[nodiscard]] std::vector<Vector2> mesh_fill_points(
     std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, std::uint32_t detail,
     std::span<const std::array<MeshVertexId, 2>> edges = {});
+
+/// The edges, each divided at the vertices that lie on it. The result is sorted and holds no edge twice.
+[[nodiscard]] std::vector<std::array<MeshVertexId, 2>> split_mesh_edges(
+    std::span<const MeshVertex> vertices, std::span<const std::array<MeshVertexId, 2>> edges);
+
+/// The edges that lie between two of the triangles, sorted and without repetition.
+[[nodiscard]] std::vector<std::array<MeshVertexId, 2>> inner_mesh_edges(
+    std::span<const std::array<MeshVertexId, 3>> triangles, std::span<const std::array<MeshVertexId, 2>> edges);
+
+/// The triangles, changed only where that lets another one of `edges` lie between two of them. The outline and the inner
+/// edges of `fixed` stay. An edge that does not fit is left out.
+[[nodiscard]] std::vector<std::array<MeshVertexId, 3>> fit_mesh_edges(std::span<const MeshVertex> vertices,
+    std::vector<std::array<MeshVertexId, 3>> triangles, std::span<const std::array<MeshVertexId, 2>> fixed,
+    std::span<const std::array<MeshVertexId, 2>> edges);
 
 /// Sample straight-alpha RGBA within a normalized crop. Generate a mesh that follows the outline of the visible
 /// pixels with a small margin and covers all of them, or the convex hull of a grid of `resolution` steps.

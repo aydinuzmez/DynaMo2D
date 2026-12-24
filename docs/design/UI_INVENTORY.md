@@ -347,30 +347,30 @@ Total: **372** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.tree.child` | Child | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.child_bone` | Child Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.collapse` | Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14704` | menu |
-| `editor.tree.expand` | Expand | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14701` | menu |
-| `editor.tree.expand_collapse` | Expand/Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14707` | menu |
-| `editor.tree.next_sibling` | Next Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.next_sibling_bone` | Next Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.parent` | Parent | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.parent_bone` | Parent Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.previous_sibling` | Previous Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.previous_sibling_bone` | Previous Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14686` | menu |
-| `editor.tree.replace` | Replace | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14713` | menu |
-| `editor.tree.scroll_to_selection` | Scroll To Selection | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14710` | menu |
-| `editor.tree.search` | Search | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14714` | menu |
-| `editor.tree.search_clear` | Search - Clear | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14727` | menu |
-| `editor.tree.search_next` | Search - Next | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14720` | menu |
-| `editor.tree.search_previous` | Search - Previous | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14721` | menu |
-| `editor.tree.search_select_all` | Search - Select All | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14722` | menu |
-| `editor.tree.tree_down` | Tree Down | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14698` | menu |
-| `editor.tree.tree_filter` | Tree Filter | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14728` | menu |
-| `editor.tree.tree_filter_attachments` | Tree Filter - Attachments | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14733` | menu |
-| `editor.tree.tree_filter_bones` | Tree Filter - Bones | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14731` | menu |
-| `editor.tree.tree_filter_slots` | Tree Filter - Slots | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14732` | menu |
-| `editor.tree.tree_up` | Tree Up | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14695` | menu |
+| `editor.tree.child` | Child | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.child_bone` | Child Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.collapse` | Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14723` | menu |
+| `editor.tree.expand` | Expand | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14720` | menu |
+| `editor.tree.expand_collapse` | Expand/Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14726` | menu |
+| `editor.tree.next_sibling` | Next Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.next_sibling_bone` | Next Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.parent` | Parent | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.parent_bone` | Parent Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.previous_sibling` | Previous Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.previous_sibling_bone` | Previous Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14705` | menu |
+| `editor.tree.replace` | Replace | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14732` | menu |
+| `editor.tree.scroll_to_selection` | Scroll To Selection | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14729` | menu |
+| `editor.tree.search` | Search | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14733` | menu |
+| `editor.tree.search_clear` | Search - Clear | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14746` | menu |
+| `editor.tree.search_next` | Search - Next | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14739` | menu |
+| `editor.tree.search_previous` | Search - Previous | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14740` | menu |
+| `editor.tree.search_select_all` | Search - Select All | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14741` | menu |
+| `editor.tree.tree_down` | Tree Down | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14717` | menu |
+| `editor.tree.tree_filter` | Tree Filter | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14747` | menu |
+| `editor.tree.tree_filter_attachments` | Tree Filter - Attachments | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14752` | menu |
+| `editor.tree.tree_filter_bones` | Tree Filter - Bones | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14750` | menu |
+| `editor.tree.tree_filter_slots` | Tree Filter - Slots | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14751` | menu |
+| `editor.tree.tree_up` | Tree Up | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:14714` | menu |
 
 #### Mesh
 
@@ -612,17 +612,17 @@ Total: **372** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:149` | menu |
-| `workspace.deformation` | Deformation Tools | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:155` | menu |
-| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no |  |  |  |  | `editor/application/workspaces.cpp:206` | view-button |
-| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:149` | menu |
-| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:158` | dialog |
-| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:180` | dialog |
-| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:205` | menu |
-| `workspace.rig_controls` | Rig Controls Panel | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:156` | menu |
-| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:149` | menu |
-| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:175` | dialog |
-| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:149` | menu |
+| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:152` | menu |
+| `workspace.deformation` | Deformation Tools | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:158` | menu |
+| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no |  |  |  |  | `editor/application/workspaces.cpp:209` | view-button |
+| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:152` | menu |
+| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:161` | dialog |
+| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:183` | dialog |
+| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:208` | menu |
+| `workspace.rig_controls` | Rig Controls Panel | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:159` | menu |
+| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:152` | menu |
+| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:178` | dialog |
+| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:152` | menu |
 
 ## Dynamic action groups
 

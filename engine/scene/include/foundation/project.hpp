@@ -507,7 +507,8 @@ struct SplitMeshEdge {
 /// Insert a vertex strictly inside a face and split the face in three. One part keeps the face ID. UV and weights are
 /// interpolated from the corners, and setup FFD offsets and the own weights of linked characters as for an edge.
 struct SplitMeshFace { ObjectId mesh; Revision topology_revision; MeshFaceId face; Vector2 position; bool refresh = false; };
-/// Flip a shared diagonal of two consistently wound triangles forming a convex quadrilateral.
+/// Flip a shared diagonal of two consistently wound triangles forming a convex quadrilateral. An own edge stays an own edge
+/// in its new direction.
 struct FlipMeshEdge {
     ObjectId mesh;
     Revision topology_revision;
@@ -546,7 +547,7 @@ struct MeshShapePoint {
 };
 /// Give a mesh other points and faces in one edit. The corners of `triangles` are places in `points`. A vertex that is not
 /// kept goes away with its FFD binding, its keys and the own weights of linked characters on it. Faces with the same
-/// corners keep their identity.
+/// corners keep their identity. An own edge stays when it lies between two of the faces, and new points on it divide it.
 struct ReshapeMesh {
     ObjectId mesh;
     Revision topology_revision;

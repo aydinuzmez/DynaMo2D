@@ -1780,6 +1780,99 @@ TEST(RigFormat, OwnMeshEdgesStayThroughEveryRebuild) {
     ASSERT_TRUE(ProjectFormat::decode(ProjectFormat::encode(project).value()));
 }
 
+TEST(RigFormat, OwnMeshEdgesFollowFlipTriangulateAndReshape) {
+    Project project;
+    const auto skeleton = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}}).value().created_objects.front();
+    MeshDefinition square;
+    for (const auto place : std::array<Vector2, 5>{{{0, 0}, {8, 0}, {8, 8}, {0, 8}, {6, 4}}})
+        square.vertices.push_back({{2, square.vertices.size() + 1}, place, place, {}});
+    const auto id = [](std::uint64_t i) { return MeshVertexId{2, i}; };
+    square.triangles = {{{3, 1}, {id(1), id(2), id(5)}}, {{3, 2}, {id(2), id(3), id(5)}},
+                        {{3, 3}, {id(3), id(4), id(5)}}, {{3, 4}, {id(4), id(1), id(5)}}};
+    const auto mesh = project.execute(CreateObject{"Square", skeleton, {}, {}, square}).value().created_objects.front();
+    const auto shape = [&] { return std::get<MeshDefinition>(project.object(mesh)->rig); };
+    const auto inner = [&] {
+        std::vector<std::array<MeshVertexId, 3>> corners;
+        for (const auto& face : shape().triangles) corners.push_back(face.vertices);
+        return inner_mesh_edges(corners, shape().edges) == shape().edges;
+    };
+    using Edges = std::vector<std::array<MeshVertexId, 2>>;
+    ASSERT_TRUE(project.execute(EditMeshEdges{mesh, shape().topology_revision, {{id(1), id(3)}}}));
+    const auto drawn = shape();
+
+    // A flipped own edge stays one in its new direction.
+    ASSERT_TRUE(project.execute(FlipMeshEdge{mesh, drawn.topology_revision, id(3), id(1)}));
+    ASSERT_EQ(shape().edges.size(), 1U);
+    EXPECT_NE(shape().edges, drawn.edges);
+    EXPECT_TRUE(inner());
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(shape(), drawn);
+
+    // Other triangles and another shape keep the edge while both ends stay.
+    ASSERT_TRUE(project.execute(TriangulateMesh{mesh, drawn.topology_revision, {id(2), id(3), id(4), id(1)}}));
+    EXPECT_EQ(shape().edges, drawn.edges);
+    EXPECT_TRUE(inner());
+    ASSERT_TRUE(project.undo());
+    const std::vector<std::array<MeshVertexId, 3>> other{{id(1), id(2), id(4)}, {id(2), id(3), id(4)}};
+    const auto fitted = fit_mesh_edges(drawn.vertices, other, {}, drawn.edges);
+    EXPECT_EQ(inner_mesh_edges(fitted, drawn.edges), drawn.edges);
+    EXPECT_EQ(fit_mesh_edges(drawn.vertices, other, Edges{{id(2), id(4)}}, drawn.edges), other);
+
+    // Fill puts points on a long own edge, and every part stays an own edge.
+    const auto points = mesh_fill_points(drawn.vertices, drawn.triangles, 4, drawn.edges);
+    auto vertices = drawn.vertices;
+    for (const auto point : points) vertices.push_back({{9, vertices.size() + 1}, point, {}, {}});
+    const auto parts = split_mesh_edges(vertices, drawn.edges);
+    ASSERT_GT(parts.size(), 2U);
+    const auto faces = refresh_mesh_triangles(drawn.vertices, drawn.triangles, vertices, parts);
+    ASSERT_TRUE(faces) << faces.error().detail;
+    ReshapeMesh fill{mesh, drawn.topology_revision, {}, {}};
+    for (const auto& vertex : vertices)
+        fill.points.push_back(vertex.id.scope == 9 ? MeshShapePoint{{}, vertex.position} : MeshShapePoint{vertex.id, {}});
+    for (const auto& face : *faces) {
+        auto& corners = fill.triangles.emplace_back();
+        for (std::size_t i = 0; i < 3; ++i)
+            corners[i] = static_cast<std::size_t>(std::ranges::find(vertices, face[i], &MeshVertex::id) - vertices.begin());
+    }
+    ASSERT_TRUE(project.execute(fill));
+    EXPECT_EQ(shape().edges.size(), parts.size());
+    EXPECT_TRUE(inner());
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(shape(), drawn);
+
+    // A file with an own edge on the outline loads without it, and the mesh stays editable.
+    auto saved = ProjectFormat::encode(project).value();
+    const auto entry = saved.find("\"edges\"");
+    const auto first = saved.find('"', saved.find('[', saved.find('[', entry) + 1));
+    const auto second = saved.find('"', saved.find(',', first));
+    const auto from = saved.substr(first, saved.find('"', first + 1) - first + 1);
+    auto to = from;
+    to.replace(to.rfind('1'), 1, "2");
+    saved.replace(second, saved.find('"', second + 1) - second + 1, to);
+    const auto loaded = ProjectFormat::decode(saved);
+    ASSERT_TRUE(loaded) << loaded.error().detail;
+    const auto repaired = std::get<MeshDefinition>((*loaded)->object(mesh)->rig);
+    EXPECT_TRUE(repaired.edges.empty());
+    EXPECT_TRUE((*loaded)->execute(EditMeshVertices{mesh, repaired.topology_revision, {{id(5), Vector2{5, 4}, {}, {}}}}));
+
+    // Own weights of a linked character that sit on removed points only go away with them.
+    const auto bone = project.execute(CreateObject{"Bone", skeleton, {}, {}, BoneDefinition{}}).value().created_objects.front();
+    auto bound = shape();
+    bound.bones = {{bone, {}}};
+    ASSERT_TRUE(project.execute(UpdateRig{mesh, bound}));
+    CharacterDefinition character;
+    character.skeleton = skeleton;
+    character.mesh_weights[mesh] = {shape().topology_revision, {{id(5), {{bone, 1}}}}};
+    const auto created = project.execute(CreateObject{"Linked", {}, {}, {}, character});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto linked = created->created_objects.front();
+    const auto removed = project.execute(RemoveMeshElements{mesh, shape().topology_revision, {id(5)}, {}, true});
+    ASSERT_TRUE(removed) << removed.error().detail;
+    EXPECT_TRUE(std::get<CharacterDefinition>(project.object(linked)->rig).mesh_weights.empty());
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(std::get<CharacterDefinition>(project.object(linked)->rig).mesh_weights, character.mesh_weights);
+}
+
 TEST(RigFormat, RandomMeshPointEditsKeepValidTriangles) {
     Project project;
     MeshDefinition mesh;

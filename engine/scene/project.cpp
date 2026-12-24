@@ -897,20 +897,14 @@ struct Project::State::Draft {
         if (!rebuilt) return std::unexpected(rebuilt.error());
         return replace_faces(mesh, *rebuilt);
     }
+    [[nodiscard]] static std::vector<std::array<MeshVertexId, 3>> corners_of(std::span<const MeshTriangle> faces) {
+        std::vector<std::array<MeshVertexId, 3>> result;
+        for (const auto& face : faces) result.push_back(face.vertices);
+        return result;
+    }
     /// Drops the own edges that no longer lie between two faces.
     static void keep_inner_edges(MeshDefinition& mesh) {
-        if (mesh.edges.empty()) return;
-        std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
-        for (const auto& face : mesh.triangles)
-            for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(face.vertices[i], face.vertices[(i + 1) % 3])];
-        for (auto& edge : mesh.edges) std::ranges::sort(edge);
-        std::ranges::sort(mesh.edges);
-        const auto [first, last] = std::ranges::unique(mesh.edges);
-        mesh.edges.erase(first, last);
-        std::erase_if(mesh.edges, [&](const auto& edge) {
-            const auto found = uses.find({edge[0], edge[1]});
-            return found == uses.end() || found->second != 2;
-        });
+        if (!mesh.edges.empty()) mesh.edges = inner_mesh_edges(corners_of(mesh.triangles), mesh.edges);
     }
     /// Gives a mesh other faces. A face with the same corners as before keeps its identity and place.
     [[nodiscard]] ProjectResult<void> replace_faces(MeshDefinition& mesh, std::span<const std::array<MeshVertexId, 3>> faces) {
@@ -951,6 +945,7 @@ struct Project::State::Draft {
             std::erase_if(weights.vertices, [&](const auto& row) {
                 return std::ranges::find(definition.vertices, row.first, &MeshVertex::id) == definition.vertices.end();
             });
+            if (weights.vertices.empty()) character.mesh_weights.erase(mesh);
             if (auto updated = apply(UpdateRig{id, std::move(character)}); !updated) return updated;
         }
         return {};
@@ -1085,10 +1080,11 @@ struct Project::State::Draft {
         if (!mesh) return std::unexpected(mesh.error());
         if (!command.boundary.empty() && (!command.contours.empty() || !command.constraints.empty()))
             return fail(malformed, "Choose an ordered boundary or constrained contours");
-        const auto result = command.contours.empty() && command.constraints.empty()
+        auto result = command.contours.empty() && command.constraints.empty()
             ? triangulate_mesh_boundary(mesh->vertices, command.boundary)
             : triangulate_mesh_contours(mesh->vertices, command.contours, command.constraints);
         if (!result) return std::unexpected(result.error());
+        *result = fit_mesh_edges(mesh->vertices, std::move(*result), command.constraints, mesh->edges);
         std::vector<MeshTriangle> refreshed;
         refreshed.reserve(result->size());
         const auto unordered = [](auto corners) {
@@ -1147,8 +1143,14 @@ struct Project::State::Draft {
     }
     /// Moves the own weights of the linked characters to a mesh that got one new vertex. The new vertex takes its share of the
     /// weights that each character shows at the corners. Without own weights there, the character keeps following the mesh.
+    using NewVertex = std::pair<MeshVertexId, std::vector<std::pair<MeshVertexId, double>>>;
     [[nodiscard]] ProjectResult<void> blend_character_weights(
         ObjectId mesh, MeshVertexId vertex, std::span<const std::pair<MeshVertexId, double>> corners) {
+        const NewVertex point{vertex, {corners.begin(), corners.end()}};
+        return blend_character_weights(mesh, std::span{&point, 1});
+    }
+    /// Gives new vertices their share of the own weights that linked characters have on the corners around them.
+    [[nodiscard]] ProjectResult<void> blend_character_weights(ObjectId mesh, std::span<const NewVertex> points) {
         const auto record = object(mesh);
         const auto& definition = std::get<MeshDefinition>(record->rig);
         for (const auto id : children({})) {
@@ -1158,7 +1160,9 @@ struct Project::State::Draft {
             auto character = *link;
             auto& weights = character.mesh_weights.at(mesh);
             weights.topology_revision = definition.topology_revision;
-            if (std::ranges::any_of(corners, [&](const auto& corner) { return weights.vertices.contains(corner.first); })) {
+            for (const auto& [vertex, corners] : points) {
+                if (std::ranges::none_of(corners, [&](const auto& corner) { return weights.vertices.contains(corner.first); }))
+                    continue;
                 std::vector<MeshVertex> shown;
                 for (const auto& [corner, share] : corners) {
                     shown.push_back(*std::ranges::find(definition.vertices, corner, &MeshVertex::id));
@@ -1225,7 +1229,7 @@ struct Project::State::Draft {
         const auto before = *mesh;
         std::set<MeshVertexId> kept;
         std::vector<MeshVertexId> ids;
-        std::vector<std::pair<MeshVertexId, std::vector<std::pair<MeshVertexId, double>>>> fresh;
+        std::vector<NewVertex> fresh;
         for (const auto& point : command.points) {
             if (point.keep) {
                 if (std::ranges::find(before.vertices, point.keep, &MeshVertex::id) == before.vertices.end())
@@ -1265,10 +1269,17 @@ struct Project::State::Draft {
         }
         if (faces.empty()) return fail(malformed, "A mesh shape needs a face");
         if (auto replaced = replace_faces(*mesh, faces); !replaced) return replaced;
+        // New points on an own edge divide it.
+        if (!mesh->edges.empty()) {
+            const auto whole = inner_mesh_edges(faces, mesh->edges);
+            std::erase_if(mesh->edges, [&](const auto& edge) { return std::ranges::contains(whole, edge); });
+            mesh->edges = split_mesh_edges(mesh->vertices, mesh->edges);
+            mesh->edges.insert(mesh->edges.end(), whole.begin(), whole.end());
+        }
         // The former vertices stay until the new ones have taken their share of everything that depends on them.
         if (auto updated = apply(UpdateRig{command.mesh, std::move(*mesh)}, true); !updated) return updated;
+        if (auto shared = blend_character_weights(command.mesh, fresh); !shared) return shared;
         for (const auto& [vertex, corners] : fresh) {
-            if (auto shared = blend_character_weights(command.mesh, vertex, corners); !shared) return shared;
             if (auto shared = blend_ffd_offset(command.mesh, vertex, corners); !shared) return shared;
         }
         std::set<MeshVertexId> dropped;
@@ -1427,6 +1438,9 @@ struct Project::State::Draft {
         }
         updated.triangles[forward->first].vertices = {c, d, command.second};
         updated.triangles[backward->first].vertices = {d, c, command.first};
+        // An own edge stays one in its new direction.
+        const auto [low, high] = std::minmax(command.first, command.second);
+        if (const auto own = std::ranges::find(updated.edges, std::array{low, high}); own != updated.edges.end()) *own = {c, d};
         return apply(UpdateRig{command.mesh, std::move(updated)}, true);
     }
     [[nodiscard]] ProjectResult<void> apply(const EditAnimationKeys& command) {

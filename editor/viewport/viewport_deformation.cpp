@@ -1221,9 +1221,10 @@ QString Viewport::stage_mesh_fill(int detail) {
     if (points.empty()) return QStringLiteral("No room for more points. More detail makes room.");
     auto vertices = mesh->vertices;
     for (const auto point : points) vertices.push_back({{0, vertices.size() + 1}, point, {}, {}});
-    const auto triangles = refresh_mesh_triangles(mesh->vertices, mesh->triangles, vertices, mesh->edges);
+    const auto edges = split_mesh_edges(vertices, mesh->edges);
+    const auto triangles = refresh_mesh_triangles(mesh->vertices, mesh->triangles, vertices, edges);
     if (!triangles) return QString::fromStdString(triangles.error().detail);
-    stage_reshape(*target->item, target->mesh, vertices, *triangles);
+    stage_reshape(*target->item, target->mesh, vertices, *triangles, edges);
     if (image_trace_) image_trace_->count = points.size();
     const auto text = QStringLiteral("%1 more points · %2 triangles").arg(points.size()).arg(triangles->size());
     const auto scope = write_scope(target->mesh.id);
@@ -1240,13 +1241,21 @@ std::optional<Viewport::ShapeTarget> Viewport::shape_target() const {
     return ShapeTarget{item, std::move(*attachment), std::move(*mesh)};
 }
 
-QString Viewport::mesh_losses(const ObjectRecord& mesh, const std::set<MeshVertexId>& dropped) const {
+QString Viewport::mesh_losses(const ObjectRecord& mesh, std::span<const MeshVertex> vertices,
+                              std::span<const std::array<MeshVertexId, 3>> triangles) const {
+    const auto& before = std::get<MeshDefinition>(mesh.rig);
+    std::set<MeshVertexId> dropped;
+    for (const auto& vertex : before.vertices)
+        if (std::ranges::find(vertices, vertex.id, &MeshVertex::id) == vertices.end()) dropped.insert(vertex.id);
     const auto& project = *scene_.document();
     std::set<ObjectId> bindings;
+    int offsets = 0;
     for (const auto id : project.children(mesh.id)) {
         const auto child = project.object(id);
         const auto* point = std::get_if<FfdVertexDefinition>(&child->rig);
-        if (point && dropped.contains(point->vertex)) bindings.insert(id);
+        if (!point || !dropped.contains(point->vertex)) continue;
+        bindings.insert(id);
+        offsets += point->offset != Vector2{};
     }
     int clips = 0;
     if (!bindings.empty())
@@ -1257,14 +1266,15 @@ QString Viewport::mesh_losses(const ObjectRecord& mesh, const std::set<MeshVerte
                 return bindings.contains(track.target) && !track.keys.empty();
             });
         }
-    const auto edges = std::ranges::count_if(std::get<MeshDefinition>(mesh.rig).edges, [&](const auto& edge) {
-        return dropped.contains(edge[0]) || dropped.contains(edge[1]);
-    });
+    const auto edges = before.edges.size() - inner_mesh_edges(triangles, before.edges).size();
     QStringList lost;
     if (clips) lost.push_back(clips == 1 ? QStringLiteral("mesh point keys in 1 animation")
                                          : QStringLiteral("mesh point keys in %1 animations").arg(clips));
+    if (offsets) lost.push_back(offsets == 1 ? QStringLiteral("1 point offset") : QStringLiteral("%1 point offsets").arg(offsets));
     if (edges) lost.push_back(edges == 1 ? QStringLiteral("1 own edge") : QStringLiteral("%1 own edges").arg(edges));
-    return lost.join(QStringLiteral(" and "));
+    if (lost.isEmpty()) return {};
+    const auto last = lost.takeLast();
+    return lost.isEmpty() ? last : lost.join(QStringLiteral(", ")) + QStringLiteral(" and ") + last;
 }
 
 QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int detail) {
@@ -1340,6 +1350,8 @@ QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int d
     std::vector<std::array<MeshVertexId, 3>> triangles;
     for (const auto& face : outline.triangles)
         triangles.push_back({ids.at(face.vertices[0]), ids.at(face.vertices[1]), ids.at(face.vertices[2])});
+    // An own edge between two points that stay is worth another diagonal.
+    triangles = fit_mesh_edges(vertices, std::move(triangles), {}, mesh.edges);
     {
         // Texture coordinates that were bent by hand can fold the new outline.
         MeshGeometry check{target->mesh.id, 1, vertices, {}};
@@ -1354,17 +1366,39 @@ QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int d
             check.triangles.push_back({{1, check.triangles.size() + 1}, {checked_id(face[0]), checked_id(face[1]), checked_id(face[2])}});
         if (const auto valid = compile_mesh(check, {}, {}); !valid) return QString::fromStdString(valid.error().detail);
     }
-    stage_reshape(*target->item, target->mesh, vertices, triangles);
+    stage_reshape(*target->item, target->mesh, vertices, triangles, mesh.edges);
     if (image_trace_) image_trace_->count = vertices.size();
-    auto text = QStringLiteral("%1 points · %2 triangles").arg(vertices.size()).arg(triangles.size());
-    const auto lost = mesh_losses(target->mesh, dropped);
+    auto text = QStringLiteral("%1 to %2 points · %3 triangles").arg(mesh.vertices.size()).arg(vertices.size()).arg(triangles.size());
+    if (std::ranges::any_of(mesh.vertices, [](const MeshVertex& vertex) { return !vertex.influences.empty(); }))
+        text += QStringLiteral(" · Keeps the weights");
+    const auto lost = mesh_losses(target->mesh, vertices, triangles);
     if (!lost.isEmpty()) text += QStringLiteral(" · Removes ") + lost;
+    // Between the points that are left the picture lies flat again.
+    for (auto& vertex : vertices)
+        if (!vertex.id.scope) vertex.uv = mesh_uv_map(mesh.vertices, mesh.triangles, vertex.position)->local_to_world(vertex.position);
+    std::vector<MeshTriangle> faces;
+    for (const auto& corners : triangles) faces.push_back({{1, faces.size() + 1}, corners});
+    const bool bent = std::ranges::any_of(mesh.vertices, [&](const MeshVertex& vertex) {
+        if (!dropped.contains(vertex.id)) return false;
+        const auto shares = mesh_shares(vertices, faces, vertex.position);
+        if (!shares) return false;
+        Vector2 at, uv;
+        for (const auto& [id, share] : *shares) {
+            const auto& corner = *std::ranges::find(vertices, id, &MeshVertex::id);
+            at = at + corner.position * share;
+            uv = uv + corner.uv * share;
+        }
+        const auto away = at - vertex.position, shift = uv - vertex.uv;
+        return std::hypot(away.x, away.y) <= near_by && std::hypot(shift.x, shift.y) > 1e-3;
+    });
+    if (bent) text += QStringLiteral(" · Straightens the bent picture");
     const auto scope = write_scope(target->mesh.id);
     return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
 }
 
 void Viewport::stage_reshape(const render::Item& item, const ObjectRecord& record, std::span<const MeshVertex> vertices,
-                             std::span<const std::array<MeshVertexId, 3>> triangles) {
+                             std::span<const std::array<MeshVertexId, 3>> triangles,
+                             std::span<const std::array<MeshVertexId, 2>> edges) {
     const auto& mesh = std::get<MeshDefinition>(record.rig);
     ImageTrace trace{{document().id(), document().revision(), "Reshape Mesh"}, project_session(), item.id, previewed_character(),
                      {}, {}, {}};
@@ -1405,7 +1439,7 @@ void Viewport::stage_reshape(const render::Item& item, const ObjectRecord& recor
         for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(corners[i], corners[(i + 1) % 3])];
     }
     std::set<std::pair<std::size_t, std::size_t>> own;
-    for (const auto& edge : mesh.edges)
+    for (const auto& edge : edges)
         if (indices.contains(edge[0]) && indices.contains(edge[1]))
             own.insert(std::minmax(indices.at(edge[0]), indices.at(edge[1])));
     for (const auto& [edge, count] : uses) trace.edges.push_back({edge.first, edge.second, count == 1, own.contains(edge)});
@@ -1449,6 +1483,12 @@ void Viewport::draw_image_trace(double unit) {
     if (!image_trace_ready()) return;
     const auto item = std::ranges::find(scene_.items, image_trace_->image, &render::Item::id);
     if (item == scene_.items.end() || !item->visible || !item->mesh || item->mesh->vertices.empty()) return;
+    const auto draw_points = [&](std::span<const Vector2> places) {
+        for (const auto place : places) {
+            geometry_.disc(place, 4.5 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
+            geometry_.disc(place, 3.25 * unit, unit * 0.7, render::white);
+        }
+    };
     if (image_trace_->reshape) {
         std::vector<Vector2> points;
         points.reserve(image_trace_->places.size());
@@ -1464,10 +1504,7 @@ void Viewport::draw_image_trace(double unit) {
         for (const auto& edge : image_trace_->edges) lines.push_back({points[edge.from], points[edge.to],
             edge.border ? MeshLineKind::border : edge.own ? MeshLineKind::own : MeshLineKind::automatic});
         draw_mesh_lines(lines, unit);
-        for (const auto point : std::span(points).last(image_trace_->fresh)) {
-            geometry_.disc(point, 4.5 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
-            geometry_.disc(point, 3.25 * unit, unit * 0.7, render::white);
-        }
+        draw_points(std::span(points).last(image_trace_->fresh));
         return;
     }
     // The drawn image is a rectangle, and the points are fractions of its sides.
@@ -1482,6 +1519,7 @@ void Viewport::draw_image_trace(double unit) {
         if (!edge.border) geometry_.line(points[edge.from], points[edge.to], unit, {0.4f, 0.84f, 0.98f, 0.5f});
     for (const auto& edge : image_trace_->edges)
         if (edge.border) geometry_.antialiased_line(points[edge.from], points[edge.to], 2 * unit, unit * 0.7, {1, 0.75f, 0.25f, 1});
+    draw_points(points);
 }
 
 std::vector<Viewport::LatticePoint> Viewport::lattice_points(ObjectId warp_id, bool editable_only) const {

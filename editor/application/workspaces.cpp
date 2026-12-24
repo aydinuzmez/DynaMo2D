@@ -56,10 +56,11 @@
 
 namespace foundation {
 namespace {
-/// Tells the viewport about a bar below it that takes or returns height.
+/// Tells the viewport about a bar below it that takes or returns height, and the owner when it opens or closes.
 class BarWatch final : public QObject {
   public:
-    BarWatch(QWidget* bar, Viewport& viewport) : QObject(bar), viewport_(viewport) {}
+    BarWatch(QWidget* bar, Viewport& viewport, std::function<void()> toggled)
+        : QObject(bar), viewport_(viewport), toggled_(std::move(toggled)) {}
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
@@ -67,11 +68,13 @@ class BarWatch final : public QObject {
         if (event->type() == QEvent::Show || event->type() == QEvent::Hide ||
             (resized && resized->size().height() != resized->oldSize().height()))
             viewport_.hold_view_for_bar();
+        if (event->type() == QEvent::Show || event->type() == QEvent::Hide) toggled_();
         return QObject::eventFilter(watched, event);
     }
 
   private:
     Viewport& viewport_;
+    std::function<void()> toggled_;
 };
 
 // Preset order follows the workspace tabs.
@@ -292,7 +295,9 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
         for (const auto* bar : {"dynamo.proposal", "dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix", "dynamo.reduce-keys"})
             if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) {
                 center->layout()->addWidget(widget);
-                widget->installEventFilter(new BarWatch(widget, viewport_));
+                widget->installEventFilter(new BarWatch(widget, viewport_, [this] {
+                    if (tool_guidance_) update_tool_guidance();
+                }));
             }
         start_bar_ = new QWidget(center);
         start_bar_->setObjectName("dynamo.start");

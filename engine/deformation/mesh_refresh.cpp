@@ -272,9 +272,6 @@ std::vector<Vector2> mesh_fill_points(
             ++uses[std::minmax(a, b)];
         }
     if (uses.empty() || !detail) return {};
-    // The points keep away from an own edge as from the outline.
-    for (const auto& [a, b] : edges)
-        if (const auto use = uses.find(std::minmax(a, b)); use != uses.end()) use->second = 1;
     const auto size = box.maximum - box.minimum;
     const auto step = std::max(size.x, size.y) / detail;
     if (!(step > 0) || !std::isfinite(step)) return {};
@@ -292,14 +289,27 @@ std::vector<Vector2> mesh_fill_points(
         });
     };
     std::vector<Vector2> result;
+    const auto near_point = [&](Vector2 point) {
+        const auto close = [&](Vector2 other) { return squared(other - point) < 0.36 * step * step; };
+        return std::ranges::any_of(vertices, close, &MeshVertex::position) || std::ranges::any_of(result, close);
+    };
+    for (const auto& [a, b] : edges) {
+        const auto use = uses.find(std::minmax(a, b));
+        if (use == uses.end() || use->second != 2) continue;
+        const auto from = places.at(a), way = places.at(b) - from;
+        const auto parts = std::round(std::sqrt(squared(way)) / step);
+        for (double part = 1; part < parts; ++part)
+            if (const auto point = from + way * (part / parts); !near_point(point)) result.push_back(point);
+    }
+    // The points keep away from an own edge as from the outline.
+    for (const auto& [a, b] : edges)
+        if (const auto use = uses.find(std::minmax(a, b)); use != uses.end()) use->second = 1;
     for (double row = 0; row < rows; ++row)
         for (double column = 0; column < columns; ++column) {
             const auto shift = rows > 1 ? (std::fmod(row, 2) == 0 ? -0.25 : 0.25) : 0;
             const Vector2 point{box.minimum.x + size.x / 2 + (column - (columns - 1) / 2 + shift) * step,
                                 box.minimum.y + size.y / 2 + (row - (rows - 1) / 2) * row_step};
-            const auto free = std::ranges::none_of(vertices, [&](const MeshVertex& vertex) {
-                return squared(vertex.position - point) < 0.36 * step * step;
-            }) && std::ranges::none_of(uses, [&](const auto& use) {
+            const auto free = !near_point(point) && std::ranges::none_of(uses, [&](const auto& use) {
                 if (use.second != 1) return false;
                 const auto from = places.at(use.first.first), way = places.at(use.first.second) - from, offset = point - from;
                 const auto along = std::clamp((offset.x * way.x + offset.y * way.y) / squared(way), 0.0, 1.0);
@@ -308,6 +318,73 @@ std::vector<Vector2> mesh_fill_points(
             if (free && inside(point)) result.push_back(point);
         }
     return result;
+}
+
+std::vector<std::array<MeshVertexId, 2>> split_mesh_edges(
+    std::span<const MeshVertex> vertices, std::span<const std::array<MeshVertexId, 2>> edges) {
+    std::vector<std::array<MeshVertexId, 2>> result;
+    for (const auto& edge : edges) {
+        const auto from = std::ranges::find(vertices, edge[0], &MeshVertex::id), to = std::ranges::find(vertices, edge[1], &MeshVertex::id);
+        std::vector<std::pair<double, MeshVertexId>> chain{{0, edge[0]}, {1, edge[1]}};
+        if (from != vertices.end() && to != vertices.end()) {
+            const auto way = to->position - from->position;
+            const auto whole = way.x * way.x + way.y * way.y;
+            for (const auto& vertex : vertices) {
+                const auto offset = vertex.position - from->position;
+                const auto along = (offset.x * way.x + offset.y * way.y) / whole;
+                // Rounding alone may leave a point beside the edge.
+                if (along > 1e-9 && along < 1 - 1e-9 && std::abs(offset.x * way.y - offset.y * way.x) <= whole * 1e-9)
+                    chain.emplace_back(along, vertex.id);
+            }
+        }
+        std::ranges::sort(chain);
+        for (std::size_t i = 1; i < chain.size(); ++i) {
+            const auto [first, second] = std::minmax(chain[i - 1].second, chain[i].second);
+            result.push_back({first, second});
+        }
+    }
+    std::ranges::sort(result);
+    const auto [first, last] = std::ranges::unique(result);
+    result.erase(first, last);
+    return result;
+}
+
+std::vector<std::array<MeshVertexId, 2>> inner_mesh_edges(
+    std::span<const std::array<MeshVertexId, 3>> triangles, std::span<const std::array<MeshVertexId, 2>> edges) {
+    std::vector<std::array<MeshVertexId, 2>> result(edges.begin(), edges.end());
+    if (result.empty()) return result;
+    std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
+    for (const auto& face : triangles)
+        for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(face[i], face[(i + 1) % 3])];
+    for (auto& edge : result) std::ranges::sort(edge);
+    std::ranges::sort(result);
+    const auto [first, last] = std::ranges::unique(result);
+    result.erase(first, last);
+    std::erase_if(result, [&](const auto& edge) {
+        const auto found = uses.find({edge[0], edge[1]});
+        return found == uses.end() || found->second != 2;
+    });
+    return result;
+}
+
+std::vector<std::array<MeshVertexId, 3>> fit_mesh_edges(std::span<const MeshVertex> vertices,
+    std::vector<std::array<MeshVertexId, 3>> triangles, std::span<const std::array<MeshVertexId, 2>> fixed,
+    std::span<const std::array<MeshVertexId, 2>> edges) {
+    auto kept = inner_mesh_edges(triangles, fixed);
+    for (const auto& edge : edges) {
+        const std::array<std::array<MeshVertexId, 2>, 1> one{edge};
+        if (inner_mesh_edges(triangles, one).empty()) {
+            std::vector<MeshTriangle> faces;
+            for (const auto& corners : triangles) faces.push_back({{1, faces.size() + 1}, corners});
+            auto tried = kept;
+            tried.push_back(edge);
+            auto changed = refresh_mesh_triangles(vertices, faces, vertices, tried);
+            if (!changed || inner_mesh_edges(*changed, one).empty()) continue;
+            triangles = std::move(*changed);
+        }
+        kept.push_back(edge);
+    }
+    return triangles;
 }
 
 ProjectResult<std::vector<std::array<MeshVertexId, 3>>> refresh_mesh_triangles(

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fill also puts points on a long own mesh edge, and its parts stay own edges. A flipped own edge stays one, and Triangulate, Trace and Reset keep it where both ends stay. The bar for Trace and Reset names the points before and after, point offsets that go away and a bent picture that becomes straight. **Add a warp grid** in the Inspector opens the grid.
 - Undo and Redo step through the changes of a tested pose. Before, Undo took back the last project edit instead. A pose of turned bones also stays when weights are painted, and Test pose starts with Paint off.
 - Trace and Reset for a mesh in the Mesh tab give it a new outline or its four corners again. Weights carry over, and the bar says before Apply which keys and own edges would be removed (#313).
 - Edges in the Mesh tab draws edges that stay: drag from one point to another, and the automatic triangles keep the line. Own edges are orange, are saved with the project and are removed with `Delete` (#313).
