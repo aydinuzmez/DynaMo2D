@@ -14,6 +14,9 @@
 #include "property_picker.hpp"
 #include "property_rows.hpp"
 #include "settings_bar.hpp"
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include "clip_reducer.hpp"
+#endif
 #include "dock_tab_header.hpp"
 #include "menu_organizer.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -828,9 +831,15 @@ struct AnimationCanvas final : QWidget {
     QString ruler_label(double frame) const {
         return QString::number(frame, 'f', 0);
     }
-    QColor key_color(bool marked, QColor color) const {
-        return marked ? QColor(255, 206, 121) : color;
+    QColor key_color(bool marked, QColor color, bool leaves = false) const {
+        if (marked) color = QColor(255, 206, 121);
+        if (leaves) color.setAlpha(70);
+        return color;
     }
+    /// Keys that the shown preview takes out. They are drawn dim.
+    std::set<std::uint64_t> leaving;
+    /// The previewed version of the clip. Its active curve is drawn over the dimmed original.
+    std::shared_ptr<const CompiledAnimation> reduced;
     const AnimationTrack* track{};
     std::map<std::uint64_t, AnimationKey> adjust_preview;
     struct Lane {
@@ -992,8 +1001,9 @@ struct AnimationCanvas final : QWidget {
         return found && !found->keys.empty() ? found : std::nullopt;
     }
     /// Diamond positions with their selection state. A whole selected group follows the pointer while it moves.
-    std::map<AnimationTick, bool> summary_marks() const {
-        std::map<AnimationTick, bool> marks;
+    struct SummaryMark { bool marked, leaves; };
+    std::map<AnimationTick, SummaryMark> summary_marks() const {
+        std::map<AnimationTick, SummaryMark> marks;
         for (const auto* row : summary_tracks) {
             if (hidden_tracks.contains({row->target, row->channel})) continue;
             const auto first = std::ranges::lower_bound(row->keys, time(gutter()), {}, &AnimationKey::time);
@@ -1001,8 +1011,9 @@ struct AnimationCanvas final : QWidget {
             for (auto key = first; key != last; ++key) {
                 const bool marked = selected.contains(key->id);
                 const auto tick = key->time + (marked ? drag_delta : 0);
-                const auto [entry, added] = marks.try_emplace(tick, marked);
-                if (!added) entry->second = entry->second && marked;
+                const bool leaves = leaving.contains(key->id);
+                const auto [entry, added] = marks.try_emplace(tick, SummaryMark{marked, leaves});
+                if (!added) entry->second = {entry->second.marked && marked, entry->second.leaves && leaves};
             }
         }
         return marks;
@@ -1200,7 +1211,14 @@ struct AnimationCanvas final : QWidget {
                 if (label_x < width()) painter.drawText(QPointF(label_x, height() - 3), label);
                 label_x += painter.fontMetrics().horizontalAdvance(label) + 14;
             }
-            if (track) draw_curve(*track, channel_accent(), 1);
+            if (track) {
+                auto color = channel_accent();
+                if (reduced) color.setAlpha(90);
+                draw_curve(*track, color, 1);
+                if (reduced)
+                    for (const auto& row : reduced->clip().tracks)
+                        if (row.target == track->target && row.channel == track->channel) draw_curve(row, QColor(255, 206, 121), 1);
+            }
         }
         if (!graph && hierarchy_rows != 0 && exposed.top() < header_height()) {
             painter.save();
@@ -1211,8 +1229,8 @@ struct AnimationCanvas final : QWidget {
             painter.setClipRect(strip);
             painter.fillRect(strip, QColor(38, 49, 62));
             painter.setPen(Qt::NoPen);
-            for (const auto& [tick, marked] : summary_marks()) {
-                painter.setBrush(key_color(marked, QColor(134, 219, 220)));
+            for (const auto& [tick, mark] : summary_marks()) {
+                painter.setBrush(key_color(mark.marked, QColor(134, 219, 220), mark.leaves));
                 const auto px = x(tick);
                 const QPointF center(px, summary_center());
                 painter.drawPolygon(QPolygonF{center + QPointF(-radius, 0), center + QPointF(0, -radius),
@@ -1267,7 +1285,9 @@ struct AnimationCanvas final : QWidget {
                     const auto group = bone.keys.find(tick);
                     const bool marked = group != bone.keys.end() && !group->second.empty() &&
                         std::ranges::all_of(group->second, [this](auto id) { return selected.contains(id); });
-                    painter.setBrush(key_color(marked, QColor(103, 149, 186)));
+                    const bool leaves = group != bone.keys.end() && !group->second.empty() &&
+                        std::ranges::all_of(group->second, [this](auto id) { return leaving.contains(id); });
+                    painter.setBrush(key_color(marked, QColor(103, 149, 186), leaves));
                     const auto px = x(tick + (marked ? drag_delta : 0));
                     painter.drawPolygon(QPolygonF{{px - 3, center + 0.0}, {px, center - 3.0},
                                                   {px + 3, center + 0.0}, {px, center + 3.0}});
@@ -1303,7 +1323,7 @@ struct AnimationCanvas final : QWidget {
                 for (auto key = start; key != end; ++key) {
                     if (!key_visible(row, key->time)) continue;
                     const bool marked = selected.contains(key->id);
-                    painter.setBrush(key_color(marked, QColor(103, 149, 186)));
+                    painter.setBrush(key_color(marked, QColor(103, 149, 186), leaving.contains(key->id)));
                     const auto px = x(key->time + (marked ? drag_delta : 0));
                     painter.drawRect(QRectF(px - 3, center - 3, 6, 6));
                 }
@@ -1363,7 +1383,7 @@ struct AnimationCanvas final : QWidget {
                                   ? drag_delta
                                   : 0)),
                 y(numeric ? *numeric : 0));
-            painter.setBrush(key_color(selected.contains(key.id), QColor(134, 219, 220)));
+            painter.setBrush(key_color(selected.contains(key.id), QColor(134, 219, 220), leaving.contains(key.id)));
             painter.setPen(Qt::NoPen);
             painter.drawPolygon(QPolygonF{center + QPointF(0, -5), center + QPointF(5, 0),
                                           center + QPointF(0, 5), center + QPointF(-5, 0)});
@@ -1879,7 +1899,27 @@ struct AnimationPanel::State {
     QPushButton* overview{};
     QAction* add_property_menu{};
     PropertyPicker* property_picker{};
-    QPointer<SettingsBar> ghost_bar, mix_bar;
+    QPointer<SettingsBar> ghost_bar, mix_bar, reduce_bar;
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    /// Settings and project state that a reduction of the keys belongs to.
+    struct ReduceContext {
+        std::uint64_t session{};
+        ObjectId clip;
+        Revision revision{};
+        std::set<std::uint64_t> keys;
+        double limit{};
+        friend bool operator==(const ReduceContext&, const ReduceContext&) = default;
+    };
+    ReduceContext reduce_context;
+    ClipReducer reducer;
+    QTimer* reduce_delay{};
+    QDoubleSpinBox* reduce_limit{};
+    QPushButton* reduce_apply{};
+    /// The rig whose size the limit was made for.
+    ObjectId reduce_rig;
+#endif
+    /// The open clip with fewer keys, while Reduce Keys shows it.
+    std::shared_ptr<const CompiledAnimation> reduced;
     InlinePrompt* prompt{};
     /// The project and clip that the open prompt belongs to.
     std::pair<std::uint64_t, ObjectId> prompt_context;
@@ -2013,7 +2053,7 @@ struct AnimationPanel::State {
 
     bool master_clip_context() const {
         return animating() && data && compiled && !timer.isActive() && !incoming &&
-            !viewport.previewed_character() && !mixing();
+            !viewport.previewed_character() && !mixing() && !reducing();
     }
 
     void copy_bone_pose() {
@@ -2929,7 +2969,8 @@ struct AnimationPanel::State {
                     deformation_preview.push_back({target.first, target.second, *number});
                 else deformation_preview.push_back({target.first, target.second, 0, std::get<std::string>(value)});
             }
-        viewport.animate_clip(shows_clip() ? compiled : nullptr, playback.time(), deformation_preview);
+        sync_reduction();
+        viewport.animate_clip(shows_clip() ? reduced ? reduced : compiled : nullptr, playback.time(), deformation_preview);
         show_pending_bones();
         if (setup_preview && !compiled) {
             setup_preview = false;
@@ -3637,7 +3678,7 @@ struct AnimationPanel::State {
         };
         fill("animation.mix.target", names);
         fill("animation.mix.second_target", QStringList{"None"} + names);
-        if (ghost_bar) ghost_bar->close_bar();
+        close_bars(mix_bar);
         mix_bar->open();
         show_mix();
     }
@@ -3672,6 +3713,128 @@ struct AnimationPanel::State {
                             percent("animation.mix.second_end")));
         viewport.preview_layers(std::move(layers));
     }
+    bool reducing() const { return reduce_bar && !reduce_bar->isHidden(); }
+    /// Why the pose on the character must not be edited, or an empty text.
+    QString pose_blocker() const {
+        if (mixing()) return QStringLiteral("Close the mix preview to edit the pose.");
+        if (reducing()) return QStringLiteral("Close Reduce Keys to edit the pose.");
+        return {};
+    }
+    /// One bar at a time belongs to the character.
+    void close_bars(const SettingsBar* except) {
+        for (auto* bar : {ghost_bar.data(), mix_bar.data(), reduce_bar.data()})
+            if (bar && bar != except) bar->close_bar();
+    }
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    bool reduce_available() const {
+        return animating() && data && compiled && !incoming && !viewport.previewing_project() &&
+            std::ranges::any_of(data->tracks, [](const auto& track) { return track.keys.size() > 2; });
+    }
+    void open_reduction() {
+        if (!reduce_available()) return;
+        if (reduce_rig != data->rig) {
+            const auto size = suggested_key_movement(viewport.document(), data->rig);
+            const QSignalBlocker blocked(reduce_limit);
+            reduce_limit->setValue(size && *size > 0 ? *size : 1);
+            reduce_rig = data->rig;
+        }
+        close_bars(reduce_bar);
+        reduce_context = {};
+        reduce_bar->open();
+        draw();
+    }
+    void show_version(std::shared_ptr<const CompiledAnimation> version, std::set<std::uint64_t> leaving) {
+        if (reduced == version && timeline->leaving == leaving) return;
+        reduced = curve->reduced = std::move(version);
+        timeline->leaving = curve->leaving = std::move(leaving);
+        timeline->update();
+        curve->update();
+    }
+    void drop_reduction() {
+        reducer.cancel();
+        reduce_delay->stop();
+        reduce_context = {};
+        reduce_apply->setEnabled(false);
+        show_version(nullptr, {});
+    }
+    /// Follows the clip, the selected keys and the limit. Another clip or mode ends the operation.
+    void sync_reduction() {
+        if (!reducing()) return;
+        const auto session = viewport.project_session();
+        if (!animating() || !data || !compiled || incoming || viewport.previewing_project() ||
+            (reduce_context.clip && (reduce_context.clip != id || reduce_context.session != session))) {
+            drop_reduction();
+            reduce_bar->hide();
+            return;
+        }
+        ReduceContext next{session, id, viewport.document().revision(), selected_keys, reduce_limit->value()};
+        if (next == reduce_context) return;
+        if (next.revision != reduce_context.revision) show_version(nullptr, {});
+        reduce_context = std::move(next);
+        reduce_apply->setEnabled(false);
+        // A short clip answers before the text could be read.
+        reduce_delay->start();
+        reducer.start(viewport.document(), *data, reduce_context.limit, selected_keys, [this](ProjectResult<ClipReduction> result) {
+            reduce_delay->stop();
+            show_reduction(std::move(result));
+        });
+    }
+    void show_reduction(ProjectResult<ClipReduction> result) {
+        if (!reducing() || !data) return;
+        const auto version = result ? compile_animation(viewport.document(), id, result->clip) : std::unexpected(result.error());
+        std::set<std::uint64_t> gone;
+        if (result)
+            for (std::size_t i = 0; i < data->tracks.size(); ++i)
+                for (const auto& key : data->tracks[i].keys)
+                    if (!std::ranges::contains(result->clip.tracks[i].keys, key.id, &AnimationKey::id)) gone.insert(key.id);
+        reduce_apply->setEnabled(version && !gone.empty());
+        const auto all = reduce_context.keys.empty() ? result ? result->before : 0 : reduce_context.keys.size();
+        const auto scope = reduce_context.keys.empty() ? QStringLiteral("All keys") : QStringLiteral("Selected keys");
+        reduce_bar->say(!version ? QString::fromStdString(version.error().detail)
+            : gone.empty() ? scope + (reduce_context.keys.empty()
+                ? QStringLiteral(": %1. Every key is needed for this movement.").arg(all)
+                : QStringLiteral(": %1. None can go. Select the keys around them too, or allow more movement.").arg(all))
+            : QStringLiteral("%1: %2 become %3. Largest change %4 units.").arg(scope).arg(all).arg(all - gone.size())
+                  .arg(reduce_limit->locale().toString(result->largest_change, 'f', result->largest_change < 1 ? 2 : 1)));
+        show_version(version ? *version : nullptr, std::move(gone));
+        draw();
+    }
+    void apply_reduction() {
+        if (!reducing() || !data || !reduced || !reduce_apply->isEnabled() ||
+            reduce_context.revision != viewport.document().revision()) return;
+        auto edits = key_changes(*data, reduced->clip());
+        const auto count = timeline->leaving.size();
+        reduce_bar->close_bar();
+        const auto before = viewport.document().revision();
+        edit(EditAnimationKeys{id, std::move(edits)});
+        if (viewport.document().revision() != before)
+            status->setText(count == 1 ? QStringLiteral("Removed 1 key.") : QStringLiteral("Removed %1 keys.").arg(count));
+    }
+    void create_reduce_bar(QWidget& owner) {
+        reduce_bar = new SettingsBar(&owner, "dynamo.reduce-keys", "Reduce keys");
+        reduce_limit = new QDoubleSpinBox(reduce_bar);
+        reduce_limit->setRange(0.01, 100000);
+        reduce_limit->setDecimals(2);
+        reduce_limit->setStepType(QAbstractSpinBox::AdaptiveDecimalStepType);
+        reduce_limit->setSuffix(QStringLiteral(" units"));
+        reduce_limit->setToolTip(QStringLiteral("Largest distance between a point of the character and its place in the original animation"));
+        reduce_bar->add("Points may move", reduce_limit, "animation.reduce.limit", "Largest movement of a point");
+        reduce_bar->say(QStringLiteral("Comparing…"));
+        reduce_apply = reduce_bar->add_apply([this] { apply_reduction(); });
+        reduce_delay = new QTimer(reduce_bar);
+        reduce_delay->setSingleShot(true);
+        reduce_delay->setInterval(200);
+        QObject::connect(reduce_delay, &QTimer::timeout, reduce_bar, [this] { reduce_bar->say(QStringLiteral("Comparing…")); });
+        QObject::connect(reduce_limit, &QDoubleSpinBox::valueChanged, reduce_bar, [this] { sync_reduction(); });
+        // Closing brings back the original animation.
+        reduce_bar->closed = [this] {
+            drop_reduction();
+            draw();
+        };
+    }
+#else
+    void sync_reduction() {}
+#endif
     void create_mix_bar(QWidget& owner) {
         mix_bar = new SettingsBar(&owner, "dynamo.mix", "Mix preview");
         const auto choice = [&](const QString& label, const char* name, const QString& accessible, const QStringList& items) {
@@ -3707,7 +3870,7 @@ struct AnimationPanel::State {
         mix_bar->closed = [this] { draw(); };
     }
     void open_ghost_settings() {
-        if (mix_bar) mix_bar->close_bar();
+        close_bars(ghost_bar);
         // The settings show on the character, so the ghosts must be visible.
         if (!ghosting) static_cast<void>(actions.invoke("animation.ghosting"));
         ghost_bar->open();
@@ -3788,7 +3951,7 @@ struct AnimationPanel::State {
              }});
     }
     void start_crossfade(std::shared_ptr<const CompiledAnimation> target, AnimationTick length) {
-        if (mix_bar) mix_bar->close_bar();
+        close_bars(ghost_bar);
         incoming = std::move(target);
         incoming_clock.bind(incoming);
         incoming_clock.repeat(looping);
@@ -4129,8 +4292,8 @@ struct AnimationPanel::State {
     }
     bool bone_edit(std::span<const ViewportScene::BoneTransformEdit> edits) {
         if (!animating() || !data) return false;
-        if (mixing()) {
-            reject_timing("Close the mix preview to edit the pose.");
+        if (const auto problem = pose_blocker(); !problem.isEmpty()) {
+            reject_timing(problem);
             return false;
         }
         std::map<std::pair<ObjectId, AnimationChannel>, double> staged;
@@ -4272,6 +4435,7 @@ struct AnimationPanel::State {
         if (!data || !compiled) return "Choose an animation clip.";
         if (incoming) return "Stop playback to end the transition.";
         if (mixing()) return "Close the mix preview.";
+        if (reducing()) return "Close Reduce Keys.";
         if (timer.isActive()) return "Pause playback.";
         if (const auto actor = viewport.previewed_character()) {
             const auto record = viewport.document().object(actor);
@@ -5644,6 +5808,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         input::EditorMode::animate);
     add("animation.smooth_loop", "Smooth Loop Start and End", {}, {}, [&s] { s.smooth_loop_ends(); },
         input::EditorMode::animate);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    registry.menu(*menu, {"animation.reduce_keys", "Reduce Keys", {}, {}, input::InputContext::global,
+        false, false, [&s](input::Trigger) { s.open_reduction(); }, [&s] { return s.reduce_available(); },
+        input::EditorMode::animate});
+#endif
     add("animation.scale_time", "Scale Selected Key Times", {}, {},
         [&s] { s.edit_keys(inspector::KeySection::Timing::scale); });
     add("animation.snap", "Snap to Frames", {}, {}, [&s] {
@@ -6002,7 +6171,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.duplicate_keys", "animation.delete_keys", nullptr,
         "animation.offset_time", "animation.scale_time", "animation.reverse_time", nullptr,
         "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",
-        "animation.interpolation.bezier", "animation.smooth_loop"};
+        "animation.interpolation.bezier", "animation.smooth_loop", "animation.reduce_keys"};
     static constexpr const char* clip[] = {
         "animation.rename_clip", "animation.duplicate_clip", "animation.delete_clip", nullptr,
         "animation.duration", "animation.events", nullptr,
@@ -6139,7 +6308,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.add_property", "animation.track", "animation.remove_track", "animation.physics_reset"};
     static constexpr const char* option_clip[] = {
         "animation.duration", "animation.frame_rate", "animation.events", nullptr,
-        "animation.loop_start", "animation.loop_end", "animation.smooth_loop", nullptr,
+        "animation.loop_start", "animation.loop_end", "animation.smooth_loop", "animation.reduce_keys", nullptr,
         "animation.transition", "animation.mix_preview"};
     static constexpr const char* option_audio[] = {
         "animation.audio_import", "animation.audio_offset", "animation.audio_remove", "animation.audio_export"};
@@ -6238,6 +6407,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             for (auto* item : s.key_toolbar_actions) item->setEnabled(s.animating() && !s.selected_keys.empty());
             s.timeline->update();
             s.curve->update();
+            s.sync_reduction();
         };
         canvas->edit = [&s](AnimationKey key, const std::set<std::uint64_t>& selected, bool graph,
                              bool duplicate, bool unsnapped) {
@@ -6304,6 +6474,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.load_preferences();
     s.create_ghost_bar(owner);
     s.create_mix_bar(owner);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    s.create_reduce_bar(owner);
+#endif
     QWidget::setTabOrder(view_tabs, s.timeline);
     QWidget::setTabOrder(s.timeline, s.curve);
     place_channels(tabs->currentWidget() == s.graph_page);
@@ -6355,7 +6528,7 @@ AnimationPanel::~AnimationPanel() {
     // The Inspector can outlive this panel, and a field that loses the focus would still write.
     if (state_->key_section) state_->key_section->set(std::nullopt);
     if (state_->event_section) state_->event_section->set(std::nullopt);
-    for (auto* bar : {state_->ghost_bar.data(), state_->mix_bar.data()})
+    for (auto* bar : {state_->ghost_bar.data(), state_->mix_bar.data(), state_->reduce_bar.data()})
         if (bar) bar->closed = {};
 }
 double AnimationPanel::deformation_value(ObjectId target, AnimationChannel channel, double setup) const {
@@ -6542,7 +6715,7 @@ void AnimationPanel::stage_authoring_values(std::span<const AnimationPreviewValu
     auto& s = *state_;
     if (!s.animating() || !s.data)
         return;
-    if (s.mixing()) return s.reject_timing("Close the mix preview to edit the pose.");
+    if (const auto problem = s.pose_blocker(); !problem.isEmpty()) return s.reject_timing(problem);
     for (const auto& value : values) {
         if (!can_edit_inspector_channel(value.target, value.channel) || !std::isfinite(value.value) ||
             (value.channel == AnimationChannel::attachment) != value.attachment.has_value())
@@ -6988,9 +7161,110 @@ bool AnimationPanel::exercise_selection_rows() {
     return true;
 }
 
+/// Reduce Keys shows a clip with fewer keys on the character and changes the project only with Apply.
+bool AnimationPanel::exercise_reduce_keys() {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto fail = [](int line) { qWarning() << "Reduce Keys failed" << line; return false; };
+    auto& s = *state_;
+    s.viewport.new_project();
+    auto& project = s.viewport.document();
+    const auto rig = project.execute(std::array<ProjectCommand, 2>{
+        CreateObject{"Reduce rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Reduce bone", rig_transaction_ref(0), {}, {}, BoneDefinition{.length = 100}}});
+    if (!rig) return fail(__LINE__);
+    const auto bone = rig->created_objects[1];
+    constexpr AnimationTick frame = animation_ticks_per_second / 24;
+    AnimationDefinition clip{rig->created_objects[0], 24 * frame, 24};
+    AnimationTrack turn{bone, AnimationChannel::rotation, {}};
+    for (int at = 0; at <= 24; ++at)
+        turn.keys.push_back({static_cast<std::uint64_t>(at + 1), at * frame, std::sin(at / 24.0 * std::numbers::pi), Interpolation::linear});
+    clip.tracks.push_back(std::move(turn));
+    clip.tracks.push_back({bone, AnimationChannel::translation_x, {{26, 0, 0.0}, {27, 24 * frame, 10.0}}});
+    if (!project.execute(CreateObject{"Reduce clip", {}, {}, {}, std::move(clip)})) return fail(__LINE__);
+    refresh();
+    if (!s.actions.invoke("workspace.animation") || !s.animating() || !s.data) return fail(__LINE__);
+    s.auto_key = false;
+    s.selected_keys.clear();
+    s.seek(5 * frame);
+    s.draw();
+    const auto bone_tip = [&] {
+        s.viewport.prepare_authoring_frame();
+        return s.viewport.inspector_bone_tip(bone);
+    };
+    const auto wait = [&](const std::function<bool()>& ready) {
+        QElapsedTimer time;
+        time.start();
+        while (!ready() && time.elapsed() < 5000) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+        return ready();
+    };
+    const auto settled = [&] { return s.reduce_context.clip && !s.reduce_delay->isActive() && s.reduced; };
+    auto* bar = s.reduce_bar.data();
+    const auto message = [&] {
+        const auto* label = bar->findChild<QLabel*>("dynamo.reduce-keys.message");
+        return label ? label->text() : QString{};
+    };
+    const auto revision = project.revision();
+    const auto undo = project.history_usage().undo_entries;
+    const auto original = *s.data;
+    const auto before = bone_tip();
+    if (!before || bar->isVisible()) return fail(__LINE__);
+    if (!s.actions.invoke("animation.reduce_keys") || QApplication::activeModalWidget() || !s.reducing() || !wait(settled))
+        return fail(__LINE__);
+    // Half a percent of the size of the rig is the first suggestion.
+    if (s.reduce_limit->value() != 0.5 || !s.reduce_apply->isEnabled() || !message().startsWith("All keys: 27 become ")) return fail(__LINE__);
+    const auto gone = s.timeline->leaving;
+    if (gone.empty() || s.curve->leaving != gone || s.curve->reduced != s.reduced || gone.contains(1) || gone.contains(25)) return fail(__LINE__);
+    const auto tip = bone_tip();
+    if (!tip || std::hypot(tip->x - before->x, tip->y - before->y) > 0.5 || project.revision() != revision) return fail(__LINE__);
+    const std::array pose{ViewportScene::BoneTransformEdit{bone, {}, {}, {{}, {3, 5}}}};
+    if (s.bone_edit(pose) || !s.pending.empty()) return fail(__LINE__);
+    // More room moves the character further away and needs no more keys.
+    s.reduce_limit->setValue(20);
+    if (s.reduce_apply->isEnabled() || !wait(settled) || s.timeline->leaving.size() < gone.size()) return fail(__LINE__);
+    // Selected keys limit the operation to them.
+    s.selected_keys = {3, 4, 5, 6, 7};
+    s.timeline->selection_changed();
+    if (!wait(settled) || !message().startsWith("Selected keys: 5 become ") ||
+        !std::ranges::includes(s.selected_keys, s.timeline->leaving)) return fail(__LINE__);
+    s.selected_keys = {26};
+    s.timeline->selection_changed();
+    if (!wait(settled) || s.reduce_apply->isEnabled() || !message().contains("None can go")) return fail(__LINE__);
+    // Cancel leaves everything as it was.
+    bar->findChild<QPushButton*>("dynamo.reduce-keys.close")->click();
+    const auto back = bone_tip();
+    if (s.reducing() || s.reduced || s.curve->reduced || !s.timeline->leaving.empty() || !back || back->x != before->x || back->y != before->y ||
+        project.revision() != revision) return fail(__LINE__);
+    // Another change of the clip during the preview is compared again.
+    s.selected_keys.clear();
+    s.reduce_limit->setValue(0.5);
+    if (!s.actions.invoke("animation.reduce_keys") || !wait(settled)) return fail(__LINE__);
+    if (!project.execute(EditAnimationKeys{s.id, {{bone, AnimationChannel::translation_x, 27, std::nullopt}}})) return fail(__LINE__);
+    refresh();
+    if (!s.reducing() || !wait(settled) || !message().startsWith("All keys: 26 become ") || !project.undo()) return fail(__LINE__);
+    refresh();
+    if (!wait(settled)) return fail(__LINE__);
+    // Apply is one undo step.
+    const auto count = s.timeline->leaving.size();
+    s.reduce_apply->click();
+    const auto keys = [&] {
+        std::size_t sum = 0;
+        for (const auto& track : s.data->tracks) sum += track.keys.size();
+        return sum;
+    };
+    if (s.reducing() || keys() != 27 - count || project.history_usage().undo_entries != undo + 1 || !project.undo()) return fail(__LINE__);
+    refresh();
+    if (s.data->tracks != original.tracks) return fail(__LINE__);
+    // Leaving Animate ends the preview.
+    if (!s.actions.invoke("animation.reduce_keys") || !wait(settled) || !s.actions.invoke("animation.mode") || s.reducing() || s.reduced)
+        return fail(__LINE__);
+    qInfo("Reduce Keys verified the preview, dim keys, the selection, Cancel, other changes, Apply with undo and another tab");
+#endif
+    return true;
+}
+
 bool AnimationPanel::exercise_row_controls() {
     const auto fail = [](int line) { qWarning() << "Channel row controls failed" << line; return false; };
-    if (!exercise_selection_rows()) return fail(__LINE__);
+    if (!exercise_selection_rows() || !exercise_reduce_keys()) return fail(__LINE__);
     auto& s = *state_;
     using Key = ChannelRowState::Key;
     s.viewport.new_project();

@@ -468,21 +468,26 @@ ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const 
     const auto* clip = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
     if (!clip)
         return invalid("Expected an animation asset");
-    const auto rig = compile_rig(project, clip->rig);
+    return compile_animation(project, id, *clip);
+}
+
+ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const Project& project, ObjectId id,
+                                                                          const AnimationDefinition& clip) {
+    const auto rig = compile_rig(project, clip.rig);
     if (!rig)
         return std::unexpected(rig.error());
     auto result = std::make_shared<CompiledAnimation>();
     result->id_ = id;
     result->document_ = project.id();
     result->rig_revision_ = (*rig)->content_revision();
-    result->clip_ = *clip;
+    result->clip_ = clip;
     const auto resolve = [](auto records, ObjectId target, auto id_member) -> std::optional<std::size_t> {
         const auto found = std::ranges::find(records, target, id_member);
         if (found == records.end())
             return {};
         return static_cast<std::size_t>(found - records.begin());
     };
-    for (const auto& track : clip->tracks) {
+    for (const auto& track : clip.tracks) {
         std::optional<std::size_t> index;
         using enum AnimationTarget;
         switch (animation_channel_info(track.channel).target) {

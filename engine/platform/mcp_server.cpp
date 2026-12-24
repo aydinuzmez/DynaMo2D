@@ -343,7 +343,7 @@ public:
         }
         mcp::finish(draft, join.get<bool>());
         const auto simplified = simple.is_null() ? Json{} : mcp::simplify(base, before, draft, simple);
-        const auto edits = mcp::key_changes(before, draft.clip);
+        const auto edits = key_changes(before, draft.clip);
         auto summary = mcp::summarize(base, before, edits);
         std::vector<ProjectCommand> commands;
         const auto finished = draft.clip;

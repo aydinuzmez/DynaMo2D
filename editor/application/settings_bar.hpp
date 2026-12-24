@@ -5,6 +5,8 @@
 #include <functional>
 
 class QHBoxLayout;
+class QLabel;
+class QPushButton;
 class QVBoxLayout;
 
 namespace foundation {
@@ -18,6 +20,10 @@ class SettingsBar final : public QWidget {
     void add_row();
     /// Adds a labeled setting to the last row.
     void add(const QString& label, QWidget* field, const QString& name, const QString& accessible_name = {});
+    /// Adds an Apply button for an operation that is only previewed until then. Close becomes Cancel.
+    QPushButton* add_apply(std::function<void()> apply);
+    /// Tells the result of the current settings. The first call adds a row for it.
+    void say(const QString& text);
     /// Shows the bar and focuses its first setting.
     void open();
     /// Hides the bar and reports it once.
@@ -30,6 +36,9 @@ class SettingsBar final : public QWidget {
     QVBoxLayout* rows_{};
     QHBoxLayout* row_{};
     QWidget* first_{};
+    QHBoxLayout* buttons_{};
+    QPushButton* close_{};
+    QLabel* message_{};
 };
 
 } // namespace foundation

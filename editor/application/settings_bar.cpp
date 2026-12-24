@@ -20,10 +20,11 @@ SettingsBar::SettingsBar(QWidget* parent, const QString& name, const QString& ti
     rows_ = new QVBoxLayout;
     rows_->setSpacing(6);
     column->addLayout(rows_, 1);
-    auto* close = new QPushButton(QStringLiteral("Close"), this);
-    close->setObjectName(name + QStringLiteral(".close"));
-    connect(close, &QPushButton::clicked, this, [this] { close_bar(); });
-    column->addWidget(close, 0, Qt::AlignBottom);
+    buttons_ = column;
+    close_ = new QPushButton(QStringLiteral("Close"), this);
+    close_->setObjectName(name + QStringLiteral(".close"));
+    connect(close_, &QPushButton::clicked, this, [this] { close_bar(); });
+    column->addWidget(close_, 0, Qt::AlignBottom);
     add_row();
     auto* heading = new QLabel(title, this);
     heading->setStyleSheet("font-weight: 600;");
@@ -48,6 +49,28 @@ void SettingsBar::add(const QString& label, QWidget* field, const QString& name,
     }
     row_->insertWidget(row_->count() - 1, field);
     if (!first_) first_ = field;
+}
+
+QPushButton* SettingsBar::add_apply(std::function<void()> apply) {
+    auto* button = new QPushButton(QStringLiteral("Apply"), this);
+    button->setObjectName(objectName() + QStringLiteral(".apply"));
+    connect(button, &QPushButton::clicked, this, std::move(apply));
+    buttons_->insertWidget(buttons_->indexOf(close_), button, 0, Qt::AlignBottom);
+    close_->setText(QStringLiteral("Cancel"));
+    setTabOrder(button, close_);
+    return button;
+}
+
+void SettingsBar::say(const QString& text) {
+    if (!message_) {
+        message_ = new QLabel(this);
+        message_->setObjectName(objectName() + QStringLiteral(".message"));
+        message_->setTextFormat(Qt::PlainText);
+        message_->setWordWrap(true);
+        rows_->addWidget(message_);
+    }
+    message_->setText(text);
+    message_->setAccessibleName(text);
 }
 
 void SettingsBar::open() {

@@ -289,7 +289,7 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     auto* center = window_.centralWidget();
     strip_ = new ToolStrip(center, actions);
     if (center && center->layout()) {
-        for (const auto* bar : {"dynamo.proposal", "dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix"})
+        for (const auto* bar : {"dynamo.proposal", "dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix", "dynamo.reduce-keys"})
             if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) {
                 center->layout()->addWidget(widget);
                 widget->installEventFilter(new BarWatch(widget, viewport_));
@@ -1063,7 +1063,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
             new_animation_at_top = true;
         }
     }
-    if (!new_animation_at_top || animation_entries != 81 ||
+    if (!new_animation_at_top || animation_entries != 82 ||
         animation_sections != QStringList{"Playback", "Keying", "Keys", "Clip", "Audio", "Timeline"})
         return fail(__LINE__);
     const auto animation_section_has = [&](const QString& title, const char* id) {

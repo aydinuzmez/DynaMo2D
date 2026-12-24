@@ -30,8 +30,8 @@ class CompiledAnimation {
 
   private:
     friend class AnimationMixer;
-    friend ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const Project&,
-                                                                                     ObjectId);
+    friend ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const Project&, ObjectId,
+                                                                                     const AnimationDefinition&);
     ObjectId id_;
     DocumentId document_;
     Revision rig_revision_{};
@@ -41,6 +41,10 @@ class CompiledAnimation {
 };
 [[nodiscard]] ProjectResult<std::shared_ptr<const CompiledAnimation>>
 compile_animation(const Project& project, ObjectId clip);
+/// Compiles another version of a clip that is not in the project, for a preview. `id` names the clip that it stands for.
+/// The version must be as valid as a clip of the project.
+[[nodiscard]] ProjectResult<std::shared_ptr<const CompiledAnimation>>
+compile_animation(const Project& project, ObjectId id, const AnimationDefinition& clip);
 
 /// Bezier handles that give the interval after `key` a smooth start. The curve is level at the first and last key and
 /// where the direction of change turns, passes through the other keys with an even speed on both sides, and never
@@ -70,6 +74,25 @@ struct LoopSmoothing {
 [[nodiscard]] AnimationTrack reduce_keys(const AnimationTrack& track, double tolerance, AnimationTick frame,
                                          const std::function<bool(const AnimationKey&)>& may_change,
                                          const std::function<bool(const AnimationKey&)>& keep);
+
+/// A clip with fewer keys, the counts and the largest distance of a bone end or mesh point from the original clip.
+struct ClipReduction {
+    AnimationDefinition clip;
+    std::size_t before = 0, after = 0;
+    double largest_change = 0;
+};
+/// Distance that a point may move without catching the eye: half a percent of the size of the rig.
+[[nodiscard]] ProjectResult<double> suggested_key_movement(const Project& project, ObjectId rig);
+/// Removes the keys of a clip that hardly change the movement. The result is played against the original on the default
+/// look of the rig, and no bone end or mesh point is further away than `limit` on any frame. The first and the last key of
+/// a channel and the ends of the loop stay. `may_change` and `keep` work as for reduce_keys(). The project stays unchanged.
+/// Clips with a key on every frame can take seconds. `cancelled` is asked between channels and ends the work with an error.
+[[nodiscard]] ProjectResult<ClipReduction> reduce_clip_keys(const Project& project, const AnimationDefinition& clip, double limit,
+                                                            const std::function<bool(const AnimationKey&)>& may_change,
+                                                            const std::function<bool(const AnimationKey&)>& keep,
+                                                            const std::function<bool()>& cancelled = {});
+/// The key edits that turn one version of a clip into another.
+[[nodiscard]] std::vector<AnimationKeyEdit> key_changes(const AnimationDefinition& before, const AnimationDefinition& after);
 
 /// Keys to write for a paste. Keys that land on an occupied frame take over the identity of the key there.
 struct KeyPastePlan {

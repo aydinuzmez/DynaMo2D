@@ -48,8 +48,6 @@ void finish(ClipDraft& draft, bool join_loop);
 /// the draft adds or changes against `before` are touched, or all keys with `existing`. The result is played against the
 /// draft, and no bone end or mesh point is further away than `movement` on any frame. Reports the counts and that distance.
 [[nodiscard]] Json simplify(const Project& project, const AnimationDefinition& before, ClipDraft& draft, const Json& request);
-/// The key edits that turn one state of a clip into another.
-[[nodiscard]] std::vector<AnimationKeyEdit> key_changes(const AnimationDefinition& before, const AnimationDefinition& after);
 /// Counts and part names of key edits for the person who reviews them.
 [[nodiscard]] Json summarize(const Project& project, const AnimationDefinition& before, std::span<const AnimationKeyEdit> edits);
 

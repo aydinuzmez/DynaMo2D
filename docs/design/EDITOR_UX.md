@@ -252,6 +252,19 @@ or the centralized `InputRouter` input model.
   cannot be edited or keyed during the preview. Close, Escape, playback or any change of the project ends it and brings
   back the pose of the open clip.
 
+### Reduce the keys of a clip
+
+1. Select the keys to thin out, or none for the whole clip. Choose **Reduce Keys** in the Keys menu, in Options under Clip, or in
+   command search. The bar opens below the viewport with the number focused.
+2. Change **Points may move**. The counts, the dim keys, the curve and the character follow. Play the clip to judge it.
+3. **Apply** writes one undo step. **Cancel**, or Escape in the bar or the viewport, drops the preview.
+
+- The first and last key of a channel and the ends of the loop always stay. A selected key can only go when the key before it
+  is selected too, because the curve that starts there takes over its shape.
+- The keys can be selected and edited meanwhile, and the result is compared again. The pose cannot be edited.
+- A clip with thousands of keys can take seconds. The editor stays usable and the bar says "Comparing…".
+- The comparison uses the default look of the rig. Skins and characters with other artwork are not compared.
+
 ### Add or edit an animation event
 
 - **New Event** in **+ Add** or the Clip menu puts an event at the playhead as one undo step and selects it. The Inspector

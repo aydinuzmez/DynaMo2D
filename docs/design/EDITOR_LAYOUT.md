@@ -273,6 +273,12 @@ the viewport and never covers the artwork.
   channel keeps its own color.
 - The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier between keys. It also holds zoom,
   the time scroll bar and Options.
+- **Reduce Keys** in the Keys menu and in Options opens a bar below the viewport. It thins out the selected keys, or the
+  whole clip when no key is selected. **Points may move** sets how far a bone end or mesh point may be from the original
+  on any frame, in project units, and starts at half a percent of the size of the rig. The character shows the result and plays it, keys that
+  will go are dim in the Dopesheet and Graph, and Graph draws the new active curve in amber over the old one. The bar tells the counts and the
+  largest change. Apply is one undo step. Cancel, Escape in the bar or the viewport, another clip or another tab leaves the clip as it was. The pose cannot be edited meanwhile, because it is not
+  the pose of the clip.
 - **Options** holds Repeat, Speed, Loop range, Snap to frames, Lock channel selection, Move later keys too,
   Sync with graph, selected-key operations, Duration, Crossfade and Audio. A footer button names active modes
   that would otherwise stay hidden in the menu.
@@ -359,10 +365,10 @@ performance evidence does not exist for this design.
 Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
 actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
 (`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
-and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 368, including the later `warp.translate`,
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 369, including the later `warp.translate`,
 `warp.rotate`, `warp.scale`, `ffd.edit_offsets`, `mesh.drag_vertex_uv`,
 `animation.key_transform`, `tool.keep_children`, `mesh.clean_weights`, `mesh.copy_weights`, `rig.attach_image`, `mesh.bind_bones`, `mesh.auto_weights`, `animation.smooth_loop`, `animation.paste_opposite`, `project.runtime_export`, `animation.key_pose`, `animation.rename_clip`, `animation.duplicate_clip`,
-`animation.delete_clip`, `animation.paste_mirrored`, `selection.put_away`, `selection.put_away_others` and `selection.bring_back_all`. The counts in this document exclude those 63.
+`animation.delete_clip`, `animation.paste_mirrored`, `selection.put_away`, `selection.put_away_others`, `selection.bring_back_all` and `animation.reduce_keys`. The counts in this document exclude those 64.
 
 | Action | Home |
 |---|---|

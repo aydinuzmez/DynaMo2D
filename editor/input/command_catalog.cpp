@@ -282,6 +282,7 @@ constexpr Row homes[] = {
     {"animation.playback_speed", CommandHome::animation},
     {"animation.previous_frame", CommandHome::animation},
     {"animation.previous_key", CommandHome::animation},
+    {"animation.reduce_keys", CommandHome::animation},
     {"animation.remove_track", CommandHome::animation},
     {"animation.repeat", CommandHome::animation},
     {"animation.restart", CommandHome::animation},

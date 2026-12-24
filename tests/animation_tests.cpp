@@ -644,6 +644,60 @@ TEST(AnimationReduction, KeepsAFallAndASwitch) {
     ASSERT_EQ(switched.keys.size(), 3u);
     EXPECT_EQ(switched.keys[1].id, 3u);
 }
+TEST(AnimationReduction, KeepsTheMovementOfAWholeClipWithinTheLimit) {
+    constexpr AnimationTick frame = animation_ticks_per_second / 24;
+    Project project;
+    const auto arm = Transform2D::from_components({50, 0}, 0, {1, 1});
+    const auto made = project.execute(std::array<ProjectCommand, 3>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Upper", rig_transaction_ref(0), {}, {}, BoneDefinition{.length = 50}},
+        CreateObject{"Lower", rig_transaction_ref(1), arm, {}, BoneDefinition{.length = 50}}});
+    ASSERT_TRUE(made);
+    AnimationDefinition clip{made->created_objects[0], 48 * frame, 24};
+    clip.loop = std::pair{12 * frame, 36 * frame};
+    std::uint64_t id = 0;
+    for (const auto bone : {made->created_objects[1], made->created_objects[2]}) {
+        AnimationTrack track{bone, AnimationChannel::rotation, {}};
+        for (int at = 0; at <= 48; ++at) track.keys.push_back({++id, at * frame, std::sin(at / 48.0 * 6.283185307179586), Interpolation::linear});
+        clip.tracks.push_back(std::move(track));
+    }
+    const auto always = [](const AnimationKey&) { return true; };
+    const auto never = [](const AnimationKey&) { return false; };
+    const auto suggested = suggested_key_movement(project, clip.rig);
+    ASSERT_TRUE(suggested);
+    EXPECT_NEAR(*suggested, 0.5, 1e-9);
+    const auto revision = project.revision();
+    const auto reduced = reduce_clip_keys(project, clip, *suggested, always, never);
+    ASSERT_TRUE(reduced);
+    EXPECT_EQ(reduced->before, 98u);
+    EXPECT_LT(reduced->after, 30u);
+    EXPECT_GT(reduced->largest_change, 0);
+    EXPECT_LE(reduced->largest_change, 0.5);
+    for (const auto& track : reduced->clip.tracks) {
+        EXPECT_TRUE(std::ranges::contains(track.keys, 12 * frame, &AnimationKey::time));
+        EXPECT_TRUE(std::ranges::contains(track.keys, 36 * frame, &AnimationKey::time));
+    }
+    // More room needs no more keys, and keys of someone else stay.
+    const auto rough = reduce_clip_keys(project, clip, 5, always, never);
+    ASSERT_TRUE(rough);
+    EXPECT_LE(rough->after, reduced->after);
+    const auto upper = reduce_clip_keys(project, clip, 0.5, [](const AnimationKey& key) { return key.id <= 49; }, never);
+    ASSERT_TRUE(upper);
+    EXPECT_LT(upper->clip.tracks[0].keys.size(), 49u);
+    EXPECT_EQ(upper->clip.tracks[1], clip.tracks[1]);
+    EXPECT_FALSE(reduce_clip_keys(project, clip, 0, always, never));
+    int asked = 0;
+    EXPECT_FALSE(reduce_clip_keys(project, clip, 0.5, always, never, [&] { return ++asked == 2; }));
+    EXPECT_EQ(asked, 2);
+    EXPECT_EQ(project.revision(), revision);
+    // The edits turn one version into the other as one step.
+    const auto added = project.execute(CreateObject{"Clip", {}, {}, {}, clip});
+    ASSERT_TRUE(added);
+    ASSERT_TRUE(project.execute(EditAnimationKeys{added->created_objects[0], key_changes(clip, reduced->clip)}));
+    EXPECT_EQ(std::get<AnimationDefinition>(project.object(added->created_objects[0])->rig).tracks, reduced->clip.tracks);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(std::get<AnimationDefinition>(project.object(added->created_objects[0])->rig).tracks, clip.tracks);
+}
 
 } // namespace
 } // namespace foundation

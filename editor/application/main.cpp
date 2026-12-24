@@ -3243,13 +3243,14 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         auto* trace_bar = dynamic_cast<foundation::ImageTraceBar*>(window.findChild<QWidget*>("dynamo.image-trace"));
         auto* ghost_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.ghosts"));
         auto* mix_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.mix"));
+        auto* reduce_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.reduce-keys"));
         auto* uv_panel = dynamic_cast<foundation::UvPanel*>(window.findChild<QWidget*>("dynamo.uv"));
         auto* pick_bar = dynamic_cast<foundation::PickBar*>(window.findChild<QWidget*>("dynamo.pick"));
         auto* proposal_bar = window.findChild<QWidget*>("dynamo.proposal");
         router = std::make_unique<foundation::input::InputRouter>(
             actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
             [viewport](QEvent& event) { return viewport->route_pointer(event); },
-            [viewport, weights_dock, fix_bar, trace_bar, uv_panel, pick_bar, ghost_bar, mix_bar, proposal_bar, &window](QObject* target) {
+            [viewport, weights_dock, fix_bar, trace_bar, uv_panel, pick_bar, ghost_bar, mix_bar, reduce_bar, proposal_bar, &window](QObject* target) {
                 const auto* widget = qobject_cast<QWidget*>(target);
 #ifdef FOUNDATION_VIEWPORT_FORMAT
                 // The preview is over the whole project, so Escape ends it before anything in it.
@@ -3260,10 +3261,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                     return true;
                 }
 #endif
-                // Escape in the viewport also ends the mix preview, because the pose cannot be edited during it.
-                for (auto* bar : {ghost_bar, mix_bar})
+                // Escape in the viewport also ends a preview, because the pose cannot be edited during it.
+                for (auto* bar : {ghost_bar, mix_bar, reduce_bar})
                     if (bar && bar->isVisible() &&
-                        ((bar == mix_bar && target == viewport) || (widget && bar->isAncestorOf(widget)))) {
+                        ((bar != ghost_bar && target == viewport) || (widget && bar->isAncestorOf(widget)))) {
                         bar->close_later();
                         return true;
                     }
