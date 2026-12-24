@@ -330,6 +330,8 @@ class Viewport final : public QWindow {
     void benchmark_outlines(bool legacy) { outline_benchmark_ = legacy; }
     void redraw_outline_sample();
     [[nodiscard]] bool prepare_outline_mesh_benchmark();
+    /// Builds the bones and outlines of a frame without drawing them, for measurements.
+    void build_outlines();
     [[nodiscard]] double outline_transition_ms() const noexcept { return outline_transition_ms_; }
     [[nodiscard]] double outline_preparation_ms() const noexcept { return outline_preparation_ms_; }
     /// Takes objects off the screen without changing the project. See ViewportScene::put_away.

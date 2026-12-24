@@ -2357,6 +2357,7 @@ class RigControls {
             return fail(__LINE__);
         qInfo("Native mode-aware Tree verified clip and key edits, linked selection, filtering and reopen");
         if (!exercise_short_list() || !exercise_hover_link()) return fail(__LINE__);
+        if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_LARGE_RIG") && !measure_large_rig()) return fail(__LINE__);
         return !qEnvironmentVariableIsSet("DYNAMO_MEASURE_TREE_KEYS") || measure_tree_keys();
     }
 
@@ -12816,6 +12817,98 @@ class RigControls {
         std::function<bool()> animating_;
         mutable std::map<qint64, QIcon> dim_;
     };
+
+    /// Times the hierarchy with 400 bones, 400 slots with an image and 40 constraints, and a clip that keys every bone.
+    bool measure_large_rig() {
+        constexpr std::size_t bones = 400, chain = 8, rules = 40, stride = 3;
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto picture = project.execute(RegisterAsset{"one.png", {}});
+        if (!picture) return false;
+        const auto ref = [](std::size_t index) { return rig_transaction_ref(index); };
+        std::vector<ProjectCommand> commands;
+        commands.reserve(1 + bones * stride + rules);
+        commands.emplace_back(CreateObject{"Large rig", {}, {}, {}, SkeletonDefinition{}});
+        for (std::size_t i = 0; i < bones; ++i) {
+            const auto name = std::to_string(i);
+            const auto bone = commands.size();
+            Transform2D place;
+            place.translation = i % chain ? Vector2{12, 0} : Vector2{static_cast<double>(i / chain % 5) * 110 - 270, static_cast<double>(i / chain / 5) * 24 - 110};
+            commands.emplace_back(CreateObject{"Bone " + name, i % chain ? ref(bone - stride) : ref(0), place, {}, BoneDefinition{.length = 12}});
+            commands.emplace_back(CreateObject{"Slot " + name, ref(bone), {}, {}, SlotDefinition{.key = "art"}});
+            commands.emplace_back(CreateObject{"Art " + name, ref(bone + 1), {}, picture->created_assets[0], RegionDefinition{.dimensions = {12, 12}}});
+        }
+        for (std::size_t i = 0; i < rules; ++i)
+            commands.emplace_back(CreateObject{"Rule " + std::to_string(i), ref(0), {}, {},
+                ConstraintDefinition{.kind = ConstraintKind::transform, .bone = ref(1 + (i * chain + chain - 1) * stride), .target = ref(1 + ((i + 1) * chain) * stride)}});
+        const auto made = project.execute(commands);
+        if (!made) { qWarning().noquote() << QString::fromStdString(made.error().detail); return false; }
+        const auto& ids = made->created_objects;
+        AnimationDefinition clip{ids.front(), 128000, 24};
+        for (std::size_t i = 0; i < bones; ++i)
+            clip.tracks.push_back({ids[1 + i * stride], AnimationChannel::rotation, {{2 * i + 1, 0, 0.0}, {2 * i + 2, 64000, 0.2}}});
+        if (!project.execute(CreateObject{"Large clip", {}, {}, {}, std::move(clip)})) return false;
+        property_animation_->refresh();
+        refresh();
+        tree_->expandAll();
+        tree_->doItemsLayout();
+        const auto time = [](const char* what, std::size_t count, const std::function<bool(std::size_t)>& step) {
+            std::vector<qint64> samples(count);
+            QElapsedTimer timer;
+            for (std::size_t i = 0; i < count; ++i) {
+                timer.start();
+                if (!step(i)) return false;
+                samples[i] = timer.nsecsElapsed();
+            }
+            std::ranges::sort(samples);
+            const auto ms = [&](std::size_t percent) { return static_cast<double>(samples[(count - 1) * percent / 100]) / 1e6; };
+            qInfo("Large rig, %s: median %.3f ms, P95 %.3f ms, longest %.3f ms", what, ms(50), ms(95), ms(100));
+            return true;
+        };
+        const auto bone = [&](std::size_t i) { return ids[1 + i * 37 % bones * stride]; };
+        std::size_t hits = 0;
+        const auto every = [&](const char* mode) {
+            const auto name = [&](const char* what) { return std::string(mode) + ", " + what; };
+            return time(name("idle refresh").c_str(), 60, [&](std::size_t) { refresh(); return true; }) &&
+                time(name("row under the pointer").c_str(), 60, [&](std::size_t i) {
+                    point_at_row(items_.at(bone(i)));
+                    point_delay_->stop();
+                    viewport_.point_at(parts_of(pointed_row_));
+                    viewport_.build_outlines();
+                    return viewport_.pointed_at() == std::vector{bone(i)};
+                }) &&
+                time(name("light of a row").c_str(), 60, [&](std::size_t i) {
+                    static_cast<HierarchyTree*>(tree_)->light(shown_row(bone(i)));
+                    tree_->viewport()->repaint();
+                    return true;
+                }) &&
+                time(name("pointer on the character").c_str(), 60, [&](std::size_t i) {
+                    const QPointF at(static_cast<double>(i * 13 % 60) * viewport_.width() / 60.0, static_cast<double>(i) * viewport_.height() / 60.0);
+                    QMouseEvent event(QEvent::MouseMove, at, at, Qt::NoButton, {}, {});
+                    QCoreApplication::sendEvent(&viewport_, &event);
+                    follow_pointer();
+                    hits += viewport_.hovered_object() ? 1 : 0;
+                    return true;
+                }) &&
+                time(name("selection").c_str(), 60, [&](std::size_t i) {
+                    viewport_.select_object(bone(i));
+                    refresh();
+                    return true;
+                });
+        };
+        if (!every("Rig")) return false;
+        const auto hidden = [&] { return items_.at(ids[2])->isHidden(); };
+        if (!time("tab change with its painting", 20, [&](std::size_t i) {
+                if (!actions_.invoke("animation.mode")) return false;
+                refresh();
+                QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+                return hidden() == (i % 2 == 0);
+            })) return false;
+        if (!actions_.invoke("animation.mode") || !every("Animate")) return false;
+        qInfo("Large rig: the pointer met a part in %zu of 120 places", hits);
+        if (!hits) return false;
+        return actions_.invoke("animation.mode");
+    }
 
     bool measure_tree_keys() {
         constexpr std::size_t rows = 1600, tracks = 400;

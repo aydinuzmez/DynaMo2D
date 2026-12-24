@@ -1841,6 +1841,12 @@ void Viewport::redraw_outline_sample() {
     schedule_draw();
 }
 
+void Viewport::build_outlines() {
+    scene_.prepare();
+    geometry_.rebuild({});
+    draw_attachment_outlines(1 / camera_.zoom);
+    draw_bones(1 / camera_.zoom);
+}
 bool Viewport::prepare_outline_mesh_benchmark() {
     for (const auto id : document().children()) {
         const auto row = document().object(id);
