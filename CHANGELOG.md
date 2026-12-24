@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ghost images are cut by the clipping masks of their own pose, like the character (#313).
 - While painting weights, hold `Cmd` (`Ctrl` on Windows) and click a bone on the character to choose the bone to paint (#313).
 - `B` frames the selection in every tab. The frame includes the motion path, and a constraint is framed with its bones and its target (#319).
 - The motion path follows a bone or a target while it is dragged and shows an unkeyed pose, before a key is set (#319).

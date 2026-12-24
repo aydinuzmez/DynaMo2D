@@ -325,7 +325,8 @@ or the centralized `InputRouter` input model.
 
 - **Ghost Skeleton Options** opens a bar below the viewport and shows the ghosts when they are off. Every change shows on
   the character at once and is kept for the next start. Close, or Escape in the bar, hides the bar and keeps the ghosts.
-- With images, the ghosts lie behind their character, which keeps its own colors. Artwork behind the character stays
+- With images, the ghosts lie behind their character, which keeps its own colors. A clipping mask cuts each ghost as in the
+  pose of that ghost. Artwork behind the character stays
   behind the ghosts too. The pose next to the current one has the chosen opacity and poses further away are fainter.
   Without images, the ghosts are thin bone lines over the character, because its body would hide them.
 - **Motion Path** shows the way of the active selected part through the clip, in Animate. A bone shows

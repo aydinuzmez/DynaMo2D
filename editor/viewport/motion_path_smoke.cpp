@@ -9,8 +9,8 @@ struct Fixture {
     std::unique_ptr<Project> project = std::make_unique<Project>();
     std::uint64_t key = 0;
 
-    ObjectId add(std::string name, ObjectId parent, RigDefinition rig, Transform2D local = {}) {
-        const auto receipt = project->execute(CreateObject{std::move(name), parent, local, {}, std::move(rig)});
+    ObjectId add(std::string name, ObjectId parent, RigDefinition rig, Transform2D local = {}, AssetId asset = {}) {
+        const auto receipt = project->execute(CreateObject{std::move(name), parent, local, asset, std::move(rig)});
         return receipt ? receipt->created_objects.front() : ObjectId{};
     }
     /// Swings between two values, with a key every half second.
@@ -196,11 +196,67 @@ bool dragged() {
     return quiet() || fail(__LINE__);
 }
 
+/// Every ghost is cut by the mask of its own pose, not by that of the current one.
+bool masked() {
+    const auto fail = [](int line) {
+        qWarning() << "Ghosts miss their clipping mask" << line;
+        return false;
+    };
+    Fixture f;
+    constexpr AnimationTick duration = animation_ticks_per_second;
+    const auto rig = f.add("Rig", {}, SkeletonDefinition{});
+    const auto arm = f.add("Arm", rig, BoneDefinition{100});
+    const auto start = f.add("Mask slot", arm, SlotDefinition{0, "image"});
+    const auto inside = f.add("Clipped slot", arm, SlotDefinition{1, "image"});
+    const auto after = f.add("Free slot", arm, SlotDefinition{2, "image"});
+    const auto image = f.project->execute(RegisterAsset{"part.png", {}});
+    if (!image) return fail(__LINE__);
+    const auto asset = image->created_assets.front();
+    const auto mask = f.add("Mask", start, ClippingAttachmentDefinition{{{0, 0}, {40, 0}, {0, 40}}, inside, true});
+    const auto clipped = f.add("Clipped", inside, RegionDefinition{}, {}, asset);
+    const auto open = f.add("Free", after, RegionDefinition{}, {}, asset);
+    f.add("Default", rig, SkinDefinition{true, {{start, "image", mask}, {inside, "image", clipped}, {after, "image", open}}});
+    const auto id = f.add("Clip", {}, AnimationDefinition{rig, duration, 30, {},
+        {f.swing(arm, AnimationChannel::translation_x, 60, duration)}, {}, 1000});
+    const auto clip = compile_animation(*f.project, id);
+    if (!clip || !mask || !clipped || !open) return fail(__LINE__);
+    ViewportScene scene(std::move(f.project), {});
+    scene.prepare();
+    ViewportScene::GhostOptions options;
+    options.textured = true;
+    options.previous = options.next = 2;
+    scene.configure_ghosts(options);
+    scene.ghosting(true);
+    const auto mask_of = [&](std::span<const render::Item> items) -> const render::ClipMask* {
+        const auto cut = std::ranges::find(items, clipped, &render::Item::id);
+        const auto whole = std::ranges::find(items, open, &render::Item::id);
+        return cut == items.end() || whole == items.end() || whole->clip ? nullptr : cut->clip;
+    };
+    const auto corner = [&](AnimationTick time) -> std::optional<float> {
+        scene.animate_clip(*clip, time);
+        const auto* own = mask_of(scene.items);
+        return own ? std::optional{own->mesh.vertices.front().x} : std::nullopt;
+    };
+    const auto now = duration / 4;
+    scene.animate_clip(*clip, now);
+    std::vector<std::pair<AnimationTick, float>> ghosts;
+    for (const auto& ghost : scene.ghost_samples) {
+        const auto* own = mask_of(ghost.items);
+        if (!own || own->id != mask || !own->inverse || ghost.masks.size() != 1) return fail(__LINE__);
+        ghosts.emplace_back(ghost.time, own->mesh.vertices.front().x);
+    }
+    const auto current = corner(now);
+    if (ghosts.size() != 4 || !current) return fail(__LINE__);
+    for (const auto& [time, x] : ghosts)
+        if (const auto expected = corner(time); !expected || *expected != x || x == *current) return fail(__LINE__);
+    return true;
+}
+
 } // namespace
 
 int run_motion_path_smoke() {
-    if (!physics() || !variants() || !limb_keys() || !dragged()) return 1;
-    qInfo("Motion paths and ghosts follow physics, skins, linked characters, IK limbs and a running drag");
+    if (!physics() || !variants() || !limb_keys() || !dragged() || !masked()) return 1;
+    qInfo("Motion paths and ghosts follow physics, skins, linked characters, IK limbs, clipping masks and a running drag");
     return 0;
 }
 

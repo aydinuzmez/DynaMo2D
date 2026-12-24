@@ -864,6 +864,47 @@ const std::set<ObjectId>& ViewportScene::put_away_parts() const {
         if (gone && project_->children(target).empty()) away_parts_.insert(target);
     return away_parts_;
 }
+/// Gives the items of a pose the clipping mask of their slot. `keep` stores a mask and returns its lasting address.
+/// Returns what is wrong with a mask that was left out, or an empty text.
+static QString clip_items(const RigPose& pose, Vector2 placement, std::span<render::Item> items,
+                          const std::map<ObjectId, std::pair<int, ObjectId>>& order,
+                          const std::function<const render::ClipMask*(render::ClipMask&&)>& keep) {
+    QString problem;
+    const auto masks = pose.clipping_masks();
+    if (masks.empty()) return problem;
+    const auto slots = pose.painter_slots();
+    auto valid_until = slots.begin();
+    for (auto slot = slots.begin(); slot != slots.end(); ++slot) {
+        const auto mask = std::ranges::find(masks, *slot, &EvaluatedClippingMask::slot);
+        if (mask == masks.end()) continue;
+        if (slot < valid_until) {
+            problem = QStringLiteral("Overlapping clipping attachment is inactive.");
+            continue;
+        }
+        const auto end = std::ranges::find(slots, mask->end_slot);
+        if (end == slots.end() || end <= slot) {
+            problem = QStringLiteral("Clipping end slot must follow its start in draw order.");
+            continue;
+        }
+        render::ClipMask clip;
+        clip.id = mask->id;
+        clip.inverse = mask->inverse;
+        clip.mesh.indices.assign(mask->indices.begin(), mask->indices.end());
+        for (auto vertex : mask->vertices) {
+            vertex = vertex + placement;
+            clip.mesh.vertices.push_back({static_cast<float>(vertex.x), static_cast<float>(vertex.y), 0, 0, render::white});
+        }
+        if (!clip.mesh.valid()) continue;
+        const auto* kept = keep(std::move(clip));
+        valid_until = std::next(end);
+        for (auto& item : items) {
+            const auto draw = std::ranges::find(slots, order.at(item.id).second);
+            if (draw > slot && draw < valid_until) item.clip = kept;
+        }
+    }
+    return problem;
+}
+
 void ViewportScene::evaluate_rigs() {
     animation_error_.clear();
     ++pose_generation_;
@@ -1029,6 +1070,11 @@ void ViewportScene::evaluate_rigs() {
                         std::ranges::sort(ghost_sample.items, {}, [&](const render::Item& item) {
                             return order.at(item.id);
                         });
+                        // Every ghost is cut by the mask of its own pose. The current pose already reports a wrong mask.
+                        static_cast<void>(clip_items(*rig.ghost, {}, ghost_sample.items, order, [&](render::ClipMask&& mask) {
+                            return ghost_sample.masks.emplace_back(
+                                std::make_unique<render::ClipMask>(std::move(mask))).get();
+                        }));
                     }
                     std::erase_if(ghost_sample.items, [&](const auto& item) { return is_put_away(item.id); });
                     ghost_samples.push_back(std::move(ghost_sample));
@@ -1230,40 +1276,9 @@ void ViewportScene::evaluate_rigs() {
             std::ranges::sort(std::span(items).subspan(item_base), {}, [&](const render::Item& item) {
                 return attachment_order.at(item.id);
             });
-        const auto masks = rig.pose->clipping_masks();
-        if (!masks.empty()) {
-            const auto slots = rig.pose->painter_slots();
-            auto valid_until = slots.begin();
-            for (auto slot = slots.begin(); slot != slots.end(); ++slot) {
-                const auto mask = std::ranges::find(masks, *slot, &EvaluatedClippingMask::slot);
-                if (mask == masks.end()) continue;
-                if (slot < valid_until) {
-                    message_ = QStringLiteral("Overlapping clipping attachment is inactive.");
-                    continue;
-                }
-                const auto end = std::ranges::find(slots, mask->end_slot);
-                if (end == slots.end() || end <= slot) {
-                    message_ = QStringLiteral("Clipping end slot must follow its start in draw order.");
-                    continue;
-                }
-                render::ClipMask clip;
-                clip.id = mask->id;
-                clip.inverse = mask->inverse;
-                clip.mesh.indices.assign(mask->indices.begin(), mask->indices.end());
-                for (auto vertex : mask->vertices) {
-                    vertex = vertex + placement;
-                    clip.mesh.vertices.push_back({static_cast<float>(vertex.x), static_cast<float>(vertex.y),
-                                                  0, 0, render::white});
-                }
-                if (!clip.mesh.valid()) continue;
-                clipping_overlay.push_back(std::move(clip));
-                valid_until = std::next(end);
-                for (auto& item : std::span(items).subspan(item_base)) {
-                    const auto draw = std::ranges::find(slots, attachment_order.at(item.id).second);
-                    if (draw > slot && draw < valid_until) item.clip = &clipping_overlay.back();
-                }
-            }
-        }
+        if (const auto problem = clip_items(*rig.pose, placement, std::span(items).subspan(item_base), attachment_order,
+                [&](render::ClipMask&& mask) { return &clipping_overlay.emplace_back(std::move(mask)); }); !problem.isEmpty())
+            message_ = problem;
     }
     // Artwork that waits for a bone lies above the rigs. Clips and characters never contain it.
     if (!animation_ && !character_)

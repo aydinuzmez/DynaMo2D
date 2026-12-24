@@ -183,6 +183,8 @@ class ViewportScene {
         std::vector<render::Item> items;
         /// Each pose owns its deformed meshes, because `items` of several poses are drawn together.
         std::vector<std::unique_ptr<render::Mesh>> meshes;
+        /// The clipping masks of this pose, which `items` point to.
+        std::vector<std::unique_ptr<render::ClipMask>> masks;
         std::vector<std::pair<Vector2, Vector2>> bone_lines;
     };
     std::vector<GhostBone> ghosts;
