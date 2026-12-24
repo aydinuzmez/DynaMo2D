@@ -459,10 +459,11 @@ ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
         }) || crop[0] == crop[2] || crop[1] == crop[3])
         return invalid(ProjectErrorCode::malformed, "Alpha mesh needs decoded pixels, a valid crop, and 2–64 samples");
 
-    const auto pixel_columns = static_cast<std::uint32_t>(std::ceil(std::abs(crop[2] - crop[0]) * width));
-    const auto pixel_rows = static_cast<std::uint32_t>(std::ceil(std::abs(crop[3] - crop[1]) * height));
-    const auto columns = std::min(resolution, pixel_columns);
-    const auto rows = std::min(resolution, pixel_rows);
+    // A crop from an atlas can be a rounding error wider than its pixels.
+    const auto pixel_columns = static_cast<std::uint32_t>(std::ceil(std::abs(crop[2] - crop[0]) * width - 1e-9));
+    const auto pixel_rows = static_cast<std::uint32_t>(std::ceil(std::abs(crop[3] - crop[1]) * height - 1e-9));
+    const auto columns = std::min(resolution, std::max(1U, pixel_columns));
+    const auto rows = std::min(resolution, std::max(1U, pixel_rows));
     MeshGeometry result;
     using GridPoint = std::pair<std::uint32_t, std::uint32_t>;
     std::map<GridPoint, MeshVertexId> vertices;

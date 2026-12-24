@@ -21,6 +21,9 @@ using Corners = std::array<std::size_t, 3>;
 
 std::int64_t cross(Point a, Point b, Point c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
 
+/// Only operations that every platform rounds alike. `std::lerp` and `std::hypot` differ between libraries.
+double mix(double from, double to, double t) { return from + (to - from) * t; }
+
 double squared_distance(Point p, Point a, Point b) {
     const auto dx = static_cast<double>(b.x - a.x), dy = static_cast<double>(b.y - a.y);
     const auto px = static_cast<double>(p.x - a.x), py = static_cast<double>(p.y - a.y);
@@ -168,8 +171,8 @@ Ring clip(const Ring& ring, Point limit) {
         const auto add = [&](std::int64_t from, std::int64_t to, std::int64_t line, bool vertical) {
             if ((from < line) == (to < line) || from == line || to == line) return;
             const auto t = static_cast<double>(line - from) / static_cast<double>(to - from);
-            const auto other = vertical ? std::llround(std::lerp(static_cast<double>(a.y), static_cast<double>(b.y), t))
-                                        : std::llround(std::lerp(static_cast<double>(a.x), static_cast<double>(b.x), t));
+            const auto other = vertical ? std::llround(mix(static_cast<double>(a.y), static_cast<double>(b.y), t))
+                                        : std::llround(mix(static_cast<double>(a.x), static_cast<double>(b.x), t));
             crossings.emplace_back(t, vertical ? Point{line, other} : Point{other, line});
         };
         add(a.x, b.x, 0, true);
@@ -213,12 +216,12 @@ Ring split(const Ring& ring, double longest) {
     Ring result;
     for (std::size_t i = 0; i < ring.size(); ++i) {
         const auto a = ring[i], b = ring[(i + 1) % ring.size()];
-        const auto length = std::hypot(static_cast<double>(b.x - a.x), static_cast<double>(b.y - a.y));
+        const auto length = std::sqrt(static_cast<double>((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)));
         const auto parts = std::max(1, static_cast<int>(std::ceil(length / longest)));
         for (int part = 0; part < parts; ++part) {
             const auto t = static_cast<double>(part) / parts;
-            result.push_back({std::llround(std::lerp(static_cast<double>(a.x), static_cast<double>(b.x), t)),
-                              std::llround(std::lerp(static_cast<double>(a.y), static_cast<double>(b.y), t))});
+            result.push_back({std::llround(mix(static_cast<double>(a.x), static_cast<double>(b.x), t)),
+                              std::llround(mix(static_cast<double>(a.y), static_cast<double>(b.y), t))});
         }
     }
     return result;
@@ -283,7 +286,7 @@ class Triangulation {
         const auto cx = static_cast<double>(c.x - a.x), cy = static_cast<double>(c.y - a.y);
         const auto x = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / (2 * twice);
         const auto y = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / (2 * twice);
-        const auto radius = std::hypot(x, y) * (1 + 1e-6) + 1;
+        const auto radius = std::sqrt(x * x + y * y) * (1 + 1e-6) + 1;
         const auto middle_x = static_cast<double>(a.x) + x, middle_y = static_cast<double>(a.y) + y;
         triangles_.push_back({corners, middle_x - radius, middle_x + radius, middle_y - radius, middle_y + radius});
     }
@@ -329,7 +332,7 @@ bool covers(const AlphaCells& cells, const Triangulation& mesh, const std::vecto
     return true;
 }
 
-std::optional<MeshGeometry> attempt(const AlphaCells& cells, double step, double tolerance) {
+std::optional<MeshGeometry> attempt(const AlphaCells& cells, double step, double tolerance, std::size_t limit_points) {
     const Point limit{static_cast<std::int64_t>(cells.columns) * unit, static_cast<std::int64_t>(cells.rows) * unit};
     // The line may leave the grown border by the tolerance and still clears the corner of a visible cell.
     const auto radius = tolerance + 1.5;
@@ -347,7 +350,10 @@ std::optional<MeshGeometry> attempt(const AlphaCells& cells, double step, double
         if (area(border) < 0 && -area(ring) < spacing * spacing / 8) continue;
         rings.push_back(split(ring, spacing));
     }
-    if (rings.empty()) return std::nullopt;
+    // Every speck of a noisy image would become a part of its own.
+    std::size_t border_points = 0;
+    for (const auto& ring : rings) border_points += ring.size();
+    if (rings.empty() || border_points > limit_points) return std::nullopt;
 
     Triangulation mesh(limit);
     for (const auto& ring : rings)
@@ -424,9 +430,11 @@ std::optional<MeshGeometry> outline_mesh(const AlphaCells& cells, std::uint32_t 
     if (!cells.columns || !cells.rows || !detail || cells.columns > outline_cells || cells.rows > outline_cells ||
         cells.visible.size() != std::size_t{cells.columns} * cells.rows) return std::nullopt;
     const auto step = static_cast<double>(std::max(cells.columns, cells.rows)) / detail;
+    const auto steps = std::size_t{detail} + 1;
+    const auto limit_points = std::min<std::size_t>(2 * steps * steps + 48, 4096);
     // A closer line helps where two borders run side by side.
     for (auto tolerance = std::max(0.5, step * 0.1);; tolerance /= 2) {
-        if (auto mesh = attempt(cells, step, tolerance)) return mesh;
+        if (auto mesh = attempt(cells, step, tolerance, limit_points)) return mesh;
         if (tolerance < 0.5) return std::nullopt;
     }
 }

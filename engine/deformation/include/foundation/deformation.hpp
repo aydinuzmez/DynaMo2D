@@ -83,7 +83,7 @@ class CompiledMesh {
 /// Sample straight-alpha RGBA within a normalized crop. Generate a mesh that follows the outline of the visible
 /// pixels with a small margin and covers all of them, or the convex hull of a grid of `resolution` steps.
 /// Holes and islands stay when they are clearly larger than the margin. An image with no more pixels than steps
-/// gives an exact grid, and so does an outline that cannot be simplified without crossing itself.
+/// gives an exact grid. Many small specks, or an outline that would cross itself, give a grid of `resolution` steps.
 /// The same input gives the same mesh.
 /// Positions and UVs are region-local.
 [[nodiscard]] ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,

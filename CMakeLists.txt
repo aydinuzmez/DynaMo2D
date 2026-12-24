@@ -47,10 +47,10 @@ foundation_target(foundation_core)
 if(MSVC)
     # The skeleton evaluator exceeds the standard COFF section limit.
     set_property(SOURCE engine/skeleton/skeleton.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
-    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp
+    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/image_outline.cpp
         PROPERTIES COMPILE_OPTIONS "/fp:strict")
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp PROPERTIES
+    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/image_outline.cpp PROPERTIES
         COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off;-frounding-math")
 endif()
 

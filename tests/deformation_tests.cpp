@@ -330,6 +330,9 @@ TEST(Deformation, TraceFollowsTheOutlineOfAnImage) {
         {make([&](double x, double y) { return (disc(x, y, 90, 90, 80) && !disc(x, y, 90, 90, 40)) || disc(x, y, 90, 90, 14); }), 3, 0.35},
         {make([&](double x, double y) { return y > 120 || (y > 20 && static_cast<int>(x) % 60 < 30); }), 1, 0.35},
         {make([&](double x, double y) { return disc(x, y, 45, 45, 35) || disc(x, y, 130, 130, 45); }), 2, 0.35}};
+    // One number for all results. It must be the same with every compiler.
+    std::uint64_t checksum = 14695981039346656037U;
+    const auto digest = [&](std::uint64_t value) { checksum = (checksum ^ value) * 1099511628211U; };
     for (std::size_t index = 0; index < cases.size(); ++index) {
         const auto& sample = cases[index];
         std::size_t fewer = 0;
@@ -340,6 +343,12 @@ TEST(Deformation, TraceFollowsTheOutlineOfAnImage) {
             EXPECT_EQ(*mesh, *mesh_from_alpha(sample.pixels, size, size, {0, 0, 1, 1}, detail, 128, false));
             EXPECT_GT(mesh->vertices.size(), fewer);
             fewer = mesh->vertices.size();
+            for (const auto& vertex : mesh->vertices) {
+                digest(static_cast<std::uint64_t>(std::llround(vertex.uv.x * size * 16)));
+                digest(static_cast<std::uint64_t>(std::llround(vertex.uv.y * size * 16)));
+            }
+            for (const auto& triangle : mesh->triangles)
+                for (const auto corner : triangle.vertices) digest(corner.sequence);
             auto compiled = *mesh;
             compiled.id = {1, 1};
             EXPECT_TRUE(compile_mesh(compiled, {}, {}));
@@ -401,6 +410,27 @@ TEST(Deformation, TraceFollowsTheOutlineOfAnImage) {
             }
             EXPECT_EQ(loops, sample.borders);
         }
+    }
+    EXPECT_EQ(checksum, 4958265425253297166U);
+}
+
+TEST(Deformation, TraceKeepsTheGridForSpecksAndExactPixels) {
+    // Many separate specks would each become a part. The grid limits the points.
+    constexpr unsigned size = 512;
+    std::vector<std::uint8_t> rgba(std::size_t{size} * size * 4);
+    for (unsigned y = 0; y < size; y += 10)
+        for (unsigned x = 0; x < size; x += 10) rgba[(std::size_t{y} * size + x) * 4 + 3] = 255;
+    for (const unsigned detail : {2U, 8U, 30U, 64U}) {
+        const auto mesh = mesh_from_alpha(rgba, size, size, {0, 0, 1, 1}, detail, 128, false);
+        ASSERT_TRUE(mesh) << mesh.error().detail;
+        EXPECT_LE(mesh->vertices.size(), (detail + 1) * (detail + 1)) << detail;
+    }
+    // The same eight pixels give the same grid at every place of an atlas, whatever the crop rounds to.
+    const std::vector<std::uint8_t> opaque(std::size_t{100} * 100 * 4, 255);
+    for (int at = 0; at <= 92; ++at) {
+        const auto mesh = mesh_from_alpha(opaque, 100, 100, {at / 100.0, 0, (at + 8) / 100.0, 0.08}, 8, 128, false);
+        ASSERT_TRUE(mesh) << mesh.error().detail;
+        EXPECT_EQ(mesh->triangles.size(), 128) << at;
     }
 }
 

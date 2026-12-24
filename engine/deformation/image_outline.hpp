@@ -18,7 +18,8 @@ struct AlphaCells {
 inline constexpr std::uint32_t outline_cells = 256;
 
 /// A mesh whose border follows the visible cells with a small margin, and which covers all of them.
-/// `detail` is the number of steps along the longer side. Returns nothing when no such mesh was found.
+/// `detail` is the number of steps along the longer side. Returns nothing when no such mesh was found,
+/// or when many small parts would need far more points than a grid with the same detail.
 [[nodiscard]] std::optional<MeshGeometry> outline_mesh(const AlphaCells& cells, std::uint32_t detail);
 
 } // namespace foundation::detail
