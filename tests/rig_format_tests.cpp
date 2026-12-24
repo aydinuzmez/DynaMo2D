@@ -2281,6 +2281,37 @@ TEST(RigFormat, FfdReflectedStackIndependentOracle) {
     pose.preview_ffd_points({});
     pose.evaluate();
     EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), final_positions));
+    // A vertex without a binding previews like one with a binding.
+    pose.preview_ffd_vertices(ids[3], {{{2, 3}, {2, -1}}});
+    pose.evaluate();
+    const std::array loose_positions{Vector2{8, 26}, Vector2{-4, 23}, Vector2{6, 41}};
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), loose_positions));
+    {
+        const auto copy = ProjectFormat::decode(*before);
+        ASSERT_TRUE(copy);
+        auto& bound = **copy;
+        const auto history = bound.history_usage().undo_entries;
+        // One transaction creates the binding and keys it, so one undo removes both.
+        ASSERT_TRUE(bound.execute(std::vector<ProjectCommand>{
+            CreateObject{"Third FFD", ids[3], {}, {}, FfdVertexDefinition{{2, 3}, {}}},
+            EditAnimationKeys{ids[8], {{rig_transaction_ref(0), AnimationChannel::ffd_x, 9, AnimationKey{9, 0, 2.0}},
+                                       {rig_transaction_ref(0), AnimationChannel::ffd_y, 10, AnimationKey{10, 0, -1.0}}}}}));
+        EXPECT_EQ(bound.history_usage().undo_entries, history + 1);
+        const auto rig = compile_rig(bound, ids[0]);
+        const auto keyed = compile_animation(bound, ids[8]);
+        ASSERT_TRUE(rig);
+        ASSERT_TRUE(keyed);
+        RigPose animated(*rig);
+        AnimationMixer sampler;
+        ASSERT_TRUE(sampler.sample(animated, std::array{AnimationLayer{keyed->get(), 0}}));
+        EXPECT_TRUE(std::ranges::equal(animated.mesh_positions(ids[4]), loose_positions));
+        ASSERT_TRUE(bound.undo());
+        EXPECT_EQ(bound.children(ids[3]).size(), project.children(ids[3]).size());
+        EXPECT_EQ(bound.object(ids[8]), project.object(ids[8]));
+    }
+    pose.preview_ffd_vertices({}, {});
+    pose.evaluate();
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), final_positions));
     const auto restored = ProjectFormat::decode(*before);
     ASSERT_TRUE(restored);
     EXPECT_EQ(ProjectFormat::encode(**restored).value(), *before);

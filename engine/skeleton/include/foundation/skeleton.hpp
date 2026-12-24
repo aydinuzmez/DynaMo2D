@@ -328,6 +328,11 @@ class RigPose {
             drives_valid_ = false;
         }
     }
+    /// Offsets vertices of one mesh that have no FFD binding, as if they had one.
+    void preview_ffd_vertices(ObjectId mesh, const RestPositions& offsets) {
+        preview_ffd_mesh_ = mesh;
+        preview_ffd_vertices_ = offsets;
+    }
     [[nodiscard]] bool bone_active(std::size_t index) const { return active_bones_[index]; }
     [[nodiscard]] bool constraint_active(std::size_t index) const { return active_constraints_[index]; }
     /// The settings of a constraint in this pose, with animated and driven values and with inactive ones disabled.
@@ -479,6 +484,8 @@ class RigPose {
     DrivePreview drive_preview_;
     StackPreview preview_stack_;
     std::map<ObjectId, Vector2> preview_warp_points_, preview_ffd_points_;
+    ObjectId preview_ffd_mesh_;
+    RestPositions preview_ffd_vertices_;
     WarpCellPreview preview_warp_cells_;
     std::vector<Vector2> warp_controls_scratch_;
     std::vector<std::vector<Vector2>> nested_warp_inputs_;

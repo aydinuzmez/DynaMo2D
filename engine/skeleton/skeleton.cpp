@@ -1884,6 +1884,10 @@ void RigPose::attachments() {
                         return preview->second;
                 return animated_ffd_.empty() ? definition_->ffd_vertices_[index].setup : animated_ffd_[index];
             };
+            const RestPositions no_offsets;
+            const auto& loose_ffd = attachment.definition.inherit_ffd && preview_ffd_mesh_ == mesh.id()
+                ? preview_ffd_vertices_ : no_offsets;
+            const bool has_ffd = definition_->mesh_ffd_.contains(attachment.definition.mesh) || !loose_ffd.empty();
             const auto evaluated_warp_strength = [&](std::size_t index) {
                 const auto source = definition_->warps_[index].strength_source;
                 return !driven_warp_strengths_.empty() ? driven_warp_strengths_[source] :
@@ -1936,19 +1940,23 @@ void RigPose::attachments() {
                         const auto strength = stack_strength_value(operation);
                         property_stamp_.push_back({strength, 0});
                         if (strength > 0 && operation.kind != DeformerKind::skinning &&
-                            (operation.kind != DeformerKind::ffd ||
-                             definition_->mesh_ffd_.contains(attachment.definition.mesh)))
+                            (operation.kind != DeformerKind::ffd || has_ffd))
                             ++active_stack;
                     }
             } else {
-                active_stack += definition_->mesh_ffd_.contains(attachment.definition.mesh);
+                active_stack += has_ffd;
                 active_stack += definition_->mesh_warps_.contains(attachment.definition.mesh);
             }
-            if (enabled(DeformerKind::ffd))
+            if (enabled(DeformerKind::ffd)) {
                 if (const auto bindings = definition_->mesh_ffd_.find(attachment.definition.mesh);
                     bindings != definition_->mesh_ffd_.end())
                     for (const auto index : bindings->second)
                         property_stamp_.push_back(evaluated_ffd(index));
+                for (const auto& [vertex, offset] : loose_ffd) {
+                    property_stamp_.push_back({static_cast<double>(vertex.scope), static_cast<double>(vertex.sequence)});
+                    property_stamp_.push_back(offset);
+                }
+            }
             if (enabled(DeformerKind::warp))
                 if (const auto group = definition_->mesh_warps_.find(attachment.definition.mesh);
                     group != definition_->mesh_warps_.end())
@@ -2027,24 +2035,34 @@ void RigPose::attachments() {
                 cache.valid = true;
             };
             const auto apply_ffd = [&](double strength, std::uint64_t operation) {
-                if (const auto bindings = definition_->mesh_ffd_.find(attachment.definition.mesh);
-                    bindings != definition_->mesh_ffd_.end()) {
-                    ffd_parameter_scratch_.clear();
-                    for (const auto index : bindings->second)
-                        ffd_parameter_scratch_.push_back(evaluated_ffd(index));
-                    auto& cache = mesh_offset_stage_cache_[id][operation];
-                    if (reuse_offset_stage(cache, strength, ffd_parameter_scratch_))
-                        return;
-                    recomputed_stack_stages_.push_back({id, DeformerKind::ffd, operation});
-                    if (offsets.empty())
-                        mesh_offset_scratch_.assign(positions.size(), {});
-                    for (std::size_t v = 0; v < bindings->second.size(); ++v) {
-                        const auto dense = definition_->ffd_vertices_[bindings->second[v]].dense_vertex;
-                        auto& offset = mesh_offset_scratch_[dense];
-                        offset = offset + ffd_parameter_scratch_[v] * strength;
-                    }
-                    save_offset_stage(cache);
+                if (!has_ffd) return;
+                const auto found = definition_->mesh_ffd_.find(attachment.definition.mesh);
+                const auto bindings = found == definition_->mesh_ffd_.end() ? std::span<const std::size_t>{}
+                                                                           : std::span<const std::size_t>{found->second};
+                ffd_parameter_scratch_.clear();
+                for (const auto index : bindings)
+                    ffd_parameter_scratch_.push_back(evaluated_ffd(index));
+                for (const auto& [vertex, offset] : loose_ffd) {
+                    ffd_parameter_scratch_.push_back({static_cast<double>(vertex.scope), static_cast<double>(vertex.sequence)});
+                    ffd_parameter_scratch_.push_back(offset);
                 }
+                auto& cache = mesh_offset_stage_cache_[id][operation];
+                if (reuse_offset_stage(cache, strength, ffd_parameter_scratch_))
+                    return;
+                recomputed_stack_stages_.push_back({id, DeformerKind::ffd, operation});
+                if (offsets.empty())
+                    mesh_offset_scratch_.assign(positions.size(), {});
+                for (std::size_t v = 0; v < bindings.size(); ++v) {
+                    auto& offset = mesh_offset_scratch_[definition_->ffd_vertices_[bindings[v]].dense_vertex];
+                    offset = offset + ffd_parameter_scratch_[v] * strength;
+                }
+                for (const auto& [vertex, moved] : loose_ffd) {
+                    const auto dense = std::ranges::find(mesh.vertices(), vertex, &CompiledMesh::Vertex::id);
+                    if (dense == mesh.vertices().end()) continue;
+                    auto& offset = mesh_offset_scratch_[static_cast<std::size_t>(dense - mesh.vertices().begin())];
+                    offset = offset + moved * strength;
+                }
+                save_offset_stage(cache);
             };
             const auto apply_warps = [&](double influence) {
                 if (const auto group = definition_->mesh_warps_.find(attachment.definition.mesh);

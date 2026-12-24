@@ -549,7 +549,8 @@ struct MakeUnique {
     std::string name;
     std::optional<ExternalRigCopy> external{};
 };
-/// Insert, replace or erase a key by clip-local ID. Apply a batch atomically.
+/// Insert, replace or erase a key by clip-local ID. Apply a batch atomically. A target can be an object that an earlier
+/// command of the same transaction creates, given by rig_transaction_ref.
 struct AnimationKeyEdit {
     ObjectId target;
     AnimationChannel channel;
