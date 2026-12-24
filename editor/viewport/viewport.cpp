@@ -1580,6 +1580,55 @@ bool Viewport::exercise_bone_drag(ObjectId bone) {
     cancel_input();
     return moves;
 }
+bool Viewport::exercise_arrow_drag(ObjectId image) {
+    const auto saved_mode = std::exchange(mode_, 'g');
+    const auto restore = qScopeGuard([&] { mode_ = saved_mode; });
+    const auto drawn = [&] {
+        std::vector<Vector2> points;
+        const auto item = std::ranges::find(scene_.items, image, &render::Item::id);
+        if (item != scene_.items.end() && item->mesh)
+            for (const auto& vertex : item->mesh->vertices)
+                points.push_back(item->transform.local_to_world({vertex.x, vertex.y}));
+        return points;
+    };
+    const auto gizmo = transform_gizmo();
+    if (!gizmo) return false;
+    const auto center = camera_.screen(gizmo->center), tip = camera_.screen(gizmo->x);
+    const auto on_shaft = center + (tip - center) * 0.5, to = on_shaft + (tip - center) * 0.75;
+    const auto send = [&](QEvent::Type type, Vector2 at, Qt::MouseButton button, Qt::MouseButtons held) {
+        const QPointF position(at.x, at.y);
+        QMouseEvent event(type, position, position, button, held, {});
+        type == QEvent::MouseButtonPress ? mousePressEvent(&event)
+            : type == QEvent::MouseMove  ? mouseMoveEvent(&event)
+                                         : mouseReleaseEvent(&event);
+    };
+    const auto near = [](Vector2 a, Vector2 b, double limit) { return std::hypot(a.x - b.x, a.y - b.y) <= limit; };
+    if (gizmo_part(on_shaft) != GizmoPart::x || gizmo_part(center + (tip - center) * 0.1) != GizmoPart::none) return false;
+    const auto before = drawn();
+    const auto revision = document().revision();
+    send(QEvent::MouseButtonPress, on_shaft, Qt::LeftButton, Qt::LeftButton);
+    if (pressed_axis_ != ViewportScene::TransformAxis::x || !pressed_below_) return false;
+    send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    const auto preview = drawn();
+    const auto moved = transform_gizmo();
+    const auto step = camera_.world(to) - camera_.world(on_shaft);
+    if (!scene_.dragging() || !moved || before.empty() || !near(moved->center, gizmo->center + step, 1e-6)) return false;
+    for (std::size_t i = 0; i < before.size(); ++i)
+        if (!near(preview[i], before[i] + step, 1e-3)) return false;
+    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+    scene_.prepare();
+    const auto after = drawn();
+    if (document().revision() != revision + 1 || after.size() != preview.size()) return false;
+    for (std::size_t i = 0; i < after.size(); ++i)
+        if (!near(preview[i], after[i], 1e-3)) return false;
+    // Escape puts the picture back.
+    send(QEvent::MouseButtonPress, on_shaft, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    cancel_input();
+    if (drawn() != after || document().revision() != revision + 1 || !document().undo()) return false;
+    scene_.prepare();
+    return drawn() == before;
+}
 bool Viewport::exercise_name_clicks(Vector2 on_bone, bool with_handle) {
     const auto saved_names = std::exchange(bone_names_, true);
     const auto saved_mode = std::exchange(mode_, 'g');
@@ -2915,7 +2964,22 @@ Viewport::GizmoPart Viewport::gizmo_part(Vector2 at) const {
         return std::abs(distance(gizmo->center) - handle_length) <= 8 ? GizmoPart::all : GizmoPart::none;
     if (mode_ == 's' && distance(gizmo->uniform) <= 8) return GizmoPart::all;
     const auto x = distance(gizmo->x), y = distance(gizmo->y);
-    if (std::min(x, y) > 9) return GizmoPart::none;
+    if (std::min(x, y) > 9) return move_shaft(at);
+    return x < y ? GizmoPart::x : GizmoPart::y;
+}
+Viewport::GizmoPart Viewport::move_shaft(Vector2 at) const {
+    const auto gizmo = overlays_ && mode_ == 'g' ? transform_gizmo() : std::nullopt;
+    if (!gizmo) return GizmoPart::none;
+    const auto offset = at - camera_.screen(gizmo->center);
+    const auto away = [&](Vector2 tip) {
+        const auto along = (camera_.screen(tip) - camera_.screen(gizmo->center)) * (1 / handle_length);
+        const auto length = offset.x * along.x + offset.y * along.y;
+        // The middle stays free for a drag in every direction.
+        return length < 14 || length > handle_length ? std::numeric_limits<double>::infinity()
+                                                      : std::abs(offset.x * along.y - offset.y * along.x);
+    };
+    const auto x = away(gizmo->x), y = away(gizmo->y);
+    if (std::min(x, y) > 5) return GizmoPart::none;
     return x < y ? GizmoPart::x : GizmoPart::y;
 }
 
@@ -2989,6 +3053,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     subtract_drag_ = command_drag_ && event->modifiers().testFlag(Qt::ShiftModifier);
     moved_ = false;
     pressed_object_ = pressed_target_ = {};
+    pressed_below_.reset();
     pressed_axis_ = ViewportScene::TransformAxis::free;
     if (pressed_button_ != Qt::LeftButton || pan_key_ || zoom_key_)
         return;
@@ -3034,12 +3099,25 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     const auto world = camera_.world(press_at_);
     if (!command_drag_)
         if (const auto part = gizmo_part(press_at_); part != GizmoPart::none) {
+            const auto tip = [&](Vector2 at) {
+                const auto delta = camera_.screen(at) - press_at_;
+                return std::hypot(delta.x, delta.y) <= 9;
+            };
+            const auto gizmo = transform_gizmo();
+            if (move_shaft(press_at_) != GizmoPart::none && !tip(gizmo->x) && !tip(gizmo->y)) {
+                press_below(event->position(), world);
+                pressed_below_ = pressed_target_ ? pressed_target_ : pressed_object_;
+                pressed_target_ = {};
+            }
             pressed_object_ = selected_object();
             capture_transform_scope(pressed_object_);
             if (part == GizmoPart::x) pressed_axis_ = ViewportScene::TransformAxis::x;
             if (part == GizmoPart::y) pressed_axis_ = ViewportScene::TransformAxis::y;
             return;
         }
+    press_below(event->position(), world);
+}
+void Viewport::press_below(QPointF at, Vector2 world) {
     if (!command_drag_)
         pressed_target_ = scene_.pick_target(world, 11 / camera_.zoom);
     if (pressed_target_)
@@ -3048,7 +3126,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     // Names lie over the artwork, but never cover a handle, target or bone.
     if (!pressed_object_ && overlays_ && bone_names_)
         for (const auto& label : std::views::reverse(bone_label_hits_))
-            if (label.bounds.contains(event->position())) {
+            if (label.bounds.contains(at)) {
                 pressed_object_ = label.bone;
                 capture_transform_scope(pressed_object_);
                 return;
@@ -3301,7 +3379,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
             if (input_actions_)
                 static_cast<void>(input_actions_->invoke(QStringLiteral("tool.last")));
         } else if (mode == input::GestureBinding::select) {
-            const auto id = pressed_target_ ? pressed_target_ : pressed_object_;
+            const auto id = pressed_below_ ? *pressed_below_ : pressed_target_ ? pressed_target_ : pressed_object_;
             if (id && command_drag_) {
                 auto selection = selected_;
                 if (!std::erase(selection, id) && !subtract_drag_)

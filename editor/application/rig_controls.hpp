@@ -5389,6 +5389,14 @@ class RigControls {
         }
         // A name never takes the click of a handle or bone below it.
         if (!viewport_.exercise_name_clicks({16, 0}, true)) return fail(__LINE__);
+        // A bent mesh follows an arrow and lands where the drag showed it.
+        const auto straight = project.object(first[1])->local;
+        const auto bent = Transform2D::from_components({12, -7}, 0.6);
+        if (!project.execute(UpdateTransform{first[1], bent})) return fail(__LINE__);
+        select(first[6]);
+        if (viewport_.status().contains(QStringLiteral("Nothing to")) || !viewport_.exercise_arrow_drag(first[6]))
+            return fail(__LINE__);
+        if (!project.execute(UpdateTransform{first[1], straight})) return fail(__LINE__);
         // Rotate says that the target follows, or why a bone that a constraint turns cannot follow the pointer.
         if (!actions_.invoke("tool.rotate")) return fail(__LINE__);
         const auto driven = QStringLiteral("Rotation is set by Turn");

@@ -1735,7 +1735,12 @@ std::optional<Transform2D> ViewportScene::transform_gizmo(ObjectId id) const {
     return std::nullopt;
 }
 std::optional<Vector2> ViewportScene::active_transform_pivot() const {
-    return drags_.empty() ? std::nullopt : std::optional{drag_pivot_};
+    if (drags_.empty()) return std::nullopt;
+    if (drags_.front().mode != 'g') return drag_pivot_;
+    // The arrows travel with what they move.
+    Vector2 pivot{};
+    for (const auto& entry : drags_) pivot = pivot + entry.parent.local_to_world(entry.staged.translation);
+    return pivot * (1.0 / static_cast<double>(drags_.size()));
 }
 std::optional<ObjectRecord> ViewportScene::external_inspector_record(ObjectId id) const {
     return pose_mode_ ? pinned_source_record(id) : std::nullopt;

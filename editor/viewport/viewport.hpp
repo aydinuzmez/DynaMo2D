@@ -311,6 +311,8 @@ class Viewport final : public QWindow {
     /// Clicks through the name of another bone at a bone, at an empty place and, on request, at a handle.
     /// Presses on the middle of a selected bone and drags. Returns whether the bone starts to move.
     [[nodiscard]] bool exercise_bone_drag(ObjectId bone);
+    /// Drags a selected image by the shaft of its X arrow and compares the preview with the result.
+    [[nodiscard]] bool exercise_arrow_drag(ObjectId image);
     [[nodiscard]] bool exercise_name_clicks(Vector2 on_bone, bool with_handle);
     /// The place in the viewport that shows a world position.
     [[nodiscard]] Vector2 exercise_screen(Vector2 world) const { return camera_.screen(world); }
@@ -787,6 +789,10 @@ class Viewport final : public QWindow {
     enum class GizmoPart { none, x, y, all };
     /// The transform handle at a screen position.
     [[nodiscard]] GizmoPart gizmo_part(Vector2 at) const;
+    /// The Move arrow whose shaft, not its tip, lies at a screen position.
+    [[nodiscard]] GizmoPart move_shaft(Vector2 at) const;
+    /// What a press at the pointer takes when no handle lies there.
+    void press_below(QPointF at, Vector2 world);
     void draw_gizmo(const TransformGizmo& gizmo, double unit);
     ViewportScene::TransformAxis pressed_axis_ = ViewportScene::TransformAxis::free;
     void change_selection(std::vector<ObjectId> selection, bool record_history = true);
@@ -810,6 +816,8 @@ class Viewport final : public QWindow {
     std::array<std::vector<ObjectId>, 10> groups_;
     Vector2 last_, box_start_, press_at_;
     ObjectId pressed_object_{}, pressed_target_{};
+    /// What a click on the shaft of an arrow selects. A drag there moves along the arrow.
+    std::optional<ObjectId> pressed_below_;
     Qt::MouseButton pressed_button_ = Qt::NoButton;
     input::GestureBinding pointer_mode_ = input::GestureBinding::none;
     bool command_drag_ = false, subtract_drag_ = false, pan_key_ = false, zoom_key_ = false, moved_ = false;
