@@ -1214,6 +1214,7 @@ void ViewportScene::evaluate_rigs() {
             auto& geometry = entry->second;
             const auto indices = attachment.definition->id() == rest_preview_mesh_ && !rest_preview_indices_.empty()
                 ? std::span<const std::uint32_t>{rest_preview_indices_} : attachment.definition->indices();
+            const bool moves_uv = attachment.definition->id() == rest_preview_mesh_ && !rest_preview_uvs_.empty();
             if (!std::ranges::equal(geometry.indices, indices)) geometry.indices.assign(indices.begin(), indices.end());
             if (inserted) geometry.vertices.resize(attachment.definition->vertices().size());
             const auto positions = rig.pose->mesh_positions(attachment.id);
@@ -1228,7 +1229,9 @@ void ViewportScene::evaluate_rigs() {
                 (!weight_colors_->owner || weight_colors_->owner == id) && weight_colors_->amounts.size() == positions.size();
             if (colored) shown_weights_ = weight_colors_->amounts;
             for (std::size_t i = 0; i < positions.size(); ++i) {
-                const auto uv = attachment.uv_transform.local_to_world(attachment.definition->vertices()[i].uv);
+                const auto& source = attachment.definition->vertices()[i];
+                const auto moved = moves_uv ? rest_preview_uvs_.find(source.id) : rest_preview_uvs_.end();
+                const auto uv = attachment.uv_transform.local_to_world(moved == rest_preview_uvs_.end() ? source.uv : moved->second);
                 auto point = positions[i];
                 auto color = render::white;
                 std::array<float, 3> dark{};
@@ -1318,10 +1321,13 @@ void ViewportScene::preview_warp_points(std::map<ObjectId, Vector2> points, RigP
     else
         evaluate_rigs();
 }
-void ViewportScene::preview_mesh_rest(ObjectId mesh_id, RigPose::RestPositions positions, std::vector<std::uint32_t> indices) {
-    if (mesh_id == rest_preview_mesh_ && positions == rest_preview_positions_ && indices == rest_preview_indices_)
+void ViewportScene::preview_mesh_rest(ObjectId mesh_id, RigPose::RestPositions positions, std::vector<std::uint32_t> indices,
+                                      RigPose::RestPositions uvs) {
+    if (mesh_id == rest_preview_mesh_ && positions == rest_preview_positions_ && indices == rest_preview_indices_ &&
+        uvs == rest_preview_uvs_)
         return;
     rest_preview_indices_ = std::move(indices);
+    rest_preview_uvs_ = std::move(uvs);
     rest_preview_mesh_ = mesh_id;
     rest_preview_positions_ = std::move(positions);
     if (dirty_)

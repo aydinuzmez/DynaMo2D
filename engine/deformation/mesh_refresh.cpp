@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -182,6 +183,43 @@ class Surface {
 };
 
 } // namespace
+
+std::optional<Transform2D> mesh_uv_map(
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position) {
+    std::map<MeshVertexId, const MeshVertex*> rows;
+    for (const auto& vertex : vertices) rows.emplace(vertex.id, &vertex);
+    std::optional<Transform2D> result;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (const auto& triangle : triangles) {
+        std::array<const MeshVertex*, 3> corner{};
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto found = rows.find(triangle.vertices[i]);
+            if (found == rows.end()) return {};
+            corner[i] = found->second;
+        }
+        const auto one = corner[1]->position - corner[0]->position, two = corner[2]->position - corner[0]->position;
+        const auto inverse = Matrix2{one.x, two.x, one.y, two.y}.inverse();
+        if (!inverse) continue;
+        const auto shares = *inverse * (position - corner[0]->position);
+        double distance = 0;
+        if (shares.x < 0 || shares.y < 0 || shares.x + shares.y > 1) {
+            distance = std::numeric_limits<double>::infinity();
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto from = corner[i]->position, way = corner[(i + 1) % 3]->position - from, offset = position - from;
+                const auto along = std::clamp((offset.x * way.x + offset.y * way.y) / (way.x * way.x + way.y * way.y), 0.0, 1.0);
+                const auto away = offset - way * along;
+                distance = std::min(distance, std::hypot(away.x, away.y));
+            }
+        }
+        if (!(distance < nearest)) continue;
+        nearest = distance;
+        const auto u = corner[1]->uv - corner[0]->uv, v = corner[2]->uv - corner[0]->uv;
+        const auto linear = Matrix2{u.x, v.x, u.y, v.y} * *inverse;
+        result = Transform2D{linear, corner[0]->uv - linear * corner[0]->position};
+        if (distance == 0) break;
+    }
+    return result;
+}
 
 ProjectResult<std::vector<std::array<MeshVertexId, 3>>> refresh_mesh_triangles(
     std::span<const MeshVertex> before, std::span<const MeshTriangle> triangles, std::span<const MeshVertex> vertices,

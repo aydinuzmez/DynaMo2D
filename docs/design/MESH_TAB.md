@@ -53,6 +53,8 @@ themselves and never leave a hole.
   outline, the holes and the own edges.
 - Removing a point of the outline joins its two neighbors. Removing a point inside closes the gap.
 - A change that would make the outline cross itself, or leave a point outside, is refused with the reason.
+- A moved point slides over the picture. The picture stays still, because the texture place follows the point, and the
+  point stops at the border of the image. To bend the picture in Setup, use a warp grid or **Edit FFD Offsets in Viewport**.
 - Points keep their identity, texture place, weights and keys while the triangles change.
 
 ## Appearance

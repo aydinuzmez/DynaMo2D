@@ -189,7 +189,7 @@ class SurfaceInventoryTests(unittest.TestCase):
             "Workspace": ["Presets", "Custom"],
             "Views": ["Docks", "Panels", "Animation"],
         }
-        counts = {"Animation": 82, "File": 13, "View": 61, "Rig": 62, "Mesh": 35, "Workspace": 10, "Views": 17}
+        counts = {"Animation": 82, "File": 13, "View": 60, "Rig": 62, "Mesh": 35, "Workspace": 10, "Views": 17}
         self.assertEqual(list(snapshot["menu_groups"]), list(expected))
         object_names = []
         for home, titles in expected.items():

@@ -62,6 +62,8 @@ class Viewport final : public QWindow {
     void set_display_preferences(DisplayPreferences preferences);
     void on_display_preferences_changed(std::function<void()> callback);
     /// Called when a command asks to edit the numeric texture mapping of the selected mesh attachment.
+    /// Removes the selected points or edges of the mesh tool. False when no mesh tool is on in the Mesh tab.
+    [[nodiscard]] bool delete_mesh_selection();
     void on_edit_attachment_uv(std::function<void()> callback) { edit_attachment_uv_ = std::move(callback); }
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }
@@ -589,6 +591,8 @@ class Viewport final : public QWindow {
         bool additive;
         bool animate;
         bool subtractive = false;
+        /// Released without a move, the press makes a point.
+        bool adds = false;
         struct DragVertex {
             MeshVertexId id;
             std::uint32_t index;
@@ -607,6 +611,8 @@ class Viewport final : public QWindow {
         /// The triangles follow the moved points. False for a mesh whose outline touches itself, such as an open seam.
         bool refresh = false;
         std::vector<std::uint32_t> staged_indices{};
+        /// The texture places that keep the picture still under the moved points.
+        RigPose::RestPositions staged_uvs{};
         std::map<WarpControlKey, double> warp_influences{};
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
@@ -616,9 +622,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool can_edit_mesh(MeshEdit operation) const;
     void select_mesh_boundary_loop();
     void edit_viewport_mesh(MeshEdit operation);
-    /// Add point: a click in the mesh makes a point. The rest works like the Vertices tool.
+    /// In Setup a click in the mesh makes a point, except while drags move FFD offsets.
     [[nodiscard]] bool adding_points() const;
-    void toggle_add_point();
     /// Where a click makes a point: on an edge or inside a face, with the share of each corner.
     struct NewMeshPoint {
         Vector2 at;
@@ -627,7 +632,13 @@ class Viewport final : public QWindow {
     };
     [[nodiscard]] std::optional<NewMeshPoint> new_mesh_point(Vector2 screen) const;
     void insert_mesh_point(const NewMeshPoint& point);
-    bool add_point_ = false;
+    /// The points that the triangles join with a new one, for its preview.
+    [[nodiscard]] std::vector<std::uint32_t> joined_points(const NewMeshPoint& point) const;
+    /// Removes the point under a double click, unless its first click made it.
+    [[nodiscard]] bool remove_clicked_point(Vector2 screen);
+    void remove_mesh_points(std::span<const std::uint32_t> rows);
+    /// The last mesh point that a click made.
+    MeshVertexId fresh_point_{};
     [[nodiscard]] bool can_generate_alpha_mesh() const;
     /// A mesh generated from the selected image, drawn above the artwork until it is applied or dropped.
     struct ImageTrace {
@@ -656,6 +667,10 @@ class Viewport final : public QWindow {
     void show_weights();
     void draw_weight_points(double unit);
     void draw_mesh_edit();
+    /// The outline and the thin dashes of the triangles inside.
+    void draw_mesh_lines(const render::Item& item, double unit);
+    /// Points and Edges need a clear view of the triangles.
+    [[nodiscard]] bool shaping_mesh() const;
     /// Adds artwork that starts at `first` in the scene, with the ghost images behind the ghosted character.
     void append_artwork(std::size_t first, std::span<const render::Item> items);
     [[nodiscard]] render::Color ghost_color(bool future, float strength) const;

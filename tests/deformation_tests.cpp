@@ -352,6 +352,21 @@ TEST(Deformation, RefreshedTrianglesFollowMovedPointsAndKeepEdges) {
     EXPECT_TRUE(refused(4, {std::numeric_limits<double>::quiet_NaN(), 2}));
 }
 
+TEST(Deformation, MeshUvMapContinuesOutsideTheMesh) {
+    auto vertices = at_places({{0, 0}, {4, 0}, {4, 4}, {0, 4}});
+    for (auto& vertex : vertices) vertex.uv = {vertex.position.x / 4, 1 - vertex.position.y / 4};
+    vertices[3].uv = {0, 0.5};
+    const auto faces = faces_of({{{{2, 1}, {2, 2}, {2, 3}}}, {{{2, 1}, {2, 3}, {2, 4}}}});
+    const auto at = [&](Vector2 place) {
+        const auto map = mesh_uv_map(vertices, faces, place);
+        return map ? map->local_to_world(place) : Vector2{-9, -9};
+    };
+    EXPECT_EQ(at({3, 1}), (Vector2{0.75, 0.75}));
+    EXPECT_EQ(at({6, 2}), (Vector2{1.5, 0.5}));   // Continues the lower triangle.
+    EXPECT_EQ(at({0, 2}), (Vector2{0, 0.75}));    // The other triangle has a map of its own.
+    EXPECT_FALSE(mesh_uv_map(vertices, {}, {1, 1}));
+}
+
 TEST(Deformation, RefreshedTrianglesKeepHolesAndParts) {
     // A square ring and a separate triangle.
     const auto before = at_places({{0, 0}, {6, 0}, {6, 6}, {0, 6}, {2, 2}, {4, 2}, {4, 4}, {2, 4}, {8, 0}, {10, 0}, {8, 2}});

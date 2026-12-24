@@ -88,6 +88,11 @@ class CompiledMesh {
     std::span<const MeshVertex> before, std::span<const MeshTriangle> triangles, std::span<const MeshVertex> vertices,
     std::span<const std::array<MeshVertexId, 2>> edges = {});
 
+/// The affine map from rest positions to UV that a mesh has at a position: the one of the triangle there, or outside the
+/// mesh the one of the nearest triangle. Empty for a mesh without usable triangles.
+[[nodiscard]] std::optional<Transform2D> mesh_uv_map(
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position);
+
 /// Sample straight-alpha RGBA within a normalized crop. Generate a mesh that follows the outline of the visible
 /// pixels with a small margin and covers all of them, or the convex hull of a grid of `resolution` steps.
 /// Holes and islands stay when they are clearly larger than the margin. An image with no more pixels than steps

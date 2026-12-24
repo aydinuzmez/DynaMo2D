@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Points in the Mesh tab replaces Vertices and Add point. A click adds a point, a drag moves it, and a double click or `Delete` removes it. The picture stays still while a point slides over it, and thin lines show the triangles that a click will make (#313).
 - Removing a mesh point no longer leaves a hole. Adding, moving or removing a point rebuilds the triangles inside the outline, live during a drag, and a point can be dragged past the others. Keys and weights of a removed point go with it, in one undo step (#313).
 - Frame Selection shows a selected linked character as a whole, no longer zooms far into the path of a hidden bone, and says when nothing of the selection is in view.
 - The agent tools name constraints that have no effect on a frame, such as an IK whose bones have an uneven scale, and name the part in a refusal. The walk skill now has a section about runs, from a trial with an agent.

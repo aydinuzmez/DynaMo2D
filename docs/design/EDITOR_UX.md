@@ -178,26 +178,28 @@ or the centralized `InputRouter` input model.
 - A click takes the image before the bone over it, so an image under a bone is one click away. A bone is chosen beside
   the artwork or in the hierarchy. While a pose is tested or a bone is asked for, bones come first again.
 - Bones are faint in the whole tab. The outline of the selected mesh has the same color with and without a tool.
-- While a point tool is on, only the open mesh answers. Escape leaves the tool and keeps the mesh, and a second Escape
-  clears the selection. Another mesh chosen in the hierarchy keeps the tool on and shows its points at once.
+- While a point tool is on, only the open mesh answers. Escape clears the points, then leaves the tool and keeps the mesh,
+  then clears the selection. Another mesh chosen in the hierarchy keeps the tool on and shows its points at once.
 - The buttons stay at the same places and are grey while they cannot be used. The status bar says what to do first.
 - Rig, Mesh and Weights share the widths of the side panels, and the character stays at the same place when the tab
   changes. A changed width applies to all three. Animate and custom layouts keep their own.
 
-### Add points to a mesh
+### Shape a mesh with points
 
-- **Add point** in the Mesh tab stays on until it is ended. It lights up in place of **Vertices**, and the points stay
-  visible.
-- Inside the mesh a dot follows the pointer, with thin lines to the corners that the new point will join. Outside the
-  mesh there is no dot and a click does nothing.
-- A click makes the point and selects it. Each point is one undo step. A click within 6 pixels of an edge splits that edge
-  at the pointer.
-- A click on an existing point selects it and a drag moves it, so a point can be corrected without changing the tool.
-- A new point takes its texture place, bone weights and setup offsets from its corners, so the picture stays in place.
-  Animation keys of the corners are not copied to it.
-- Escape or **Vertices** ends the tool and keeps the mesh selected.
-- A linked character with its own weights on the mesh keeps them. Its new point takes a share of the weights that this
-  character has at the corners.
+- **Points** in the Mesh tab adds, moves and removes points on the character. A click inside the mesh or within 6 pixels of
+  an edge adds a point and selects it. A drag from an empty place selects with a box and adds nothing.
+- Before the click, a faint point follows the pointer with thin lines to the points that its triangles will join. In a mesh
+  with more than 400 points the lines show the clicked triangle. Outside the mesh a click only clears the points.
+- A click on a point selects it, and `Shift` or the command key adds more. A drag moves the selected points. The triangles
+  follow at once, so a point can pass the others.
+- The picture stays still while a point slides over it, and the point stops at the border of the image.
+- A double click on a point, or `Delete`, removes it and closes the gap. Its keys and weights go with it. While the tool is on,
+  `Delete` never removes the image. The second click of a double click keeps a point that the first one made.
+- A new point takes its texture place, bone weights and setup offsets from its corners. Animation keys of the corners are
+  not copied to it. A linked character with its own weights on the mesh gives the point a share of them.
+- Each change is one undo step. A change that would make the outline cross itself, or leave a point outside, is refused and
+  the status bar says why.
+- `Escape` cancels a drag, then clears the points, then ends the tool. The mesh stays selected.
 - Exact rest and UV values are in the Inspector.
 
 ### Edit a warp or the deformer order
@@ -279,7 +281,7 @@ or the centralized `InputRouter` input model.
 
 ### Edit mesh points and texture coordinates in Setup
 
-- With **Vertices** active, a drag moves the mesh. **More > Edit FFD Offsets in Viewport** makes drags move the FFD points
+- With **Points** active, a drag moves the points of the mesh. **More > Edit FFD Offsets in Viewport** makes drags move the FFD points
   of the selected vertices instead, with Rotate, Scale, soft selection, copy and paste. A check mark shows that it is on.
   It turns off when the vertex tool closes. A vertex without an FFD point stays in place and the status line says so.
 - **More > Drag Vertex UV** opens the texture beside the character and shows the vertices over it. Click or box-select

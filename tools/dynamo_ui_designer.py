@@ -186,7 +186,7 @@ MENU_GROUPS = {
             "editor.tools.nudge_right_10")),
         ("Mesh", "dynamo.view-menu.mesh", (
             "mesh.stack_viewport_controls", "mesh.stack_preview", None,
-            "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
+            "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
             "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", None,
             "mesh.viewport_select_boundary_loop", "mesh.viewport_bind_overlay", None,
             "mesh.drag_vertex_uv", "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull")),

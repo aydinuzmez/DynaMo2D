@@ -947,6 +947,8 @@ class RigControls {
             [this] { return viewport_.authoring_pose() && !viewport_.previewed_character(); });
         add(menu, "selection.delete", "Selection", "Delete", QStringLiteral("Delete Selected Subtrees"),
             [this] {
+                // With a mesh tool on, Delete means its points and never the image.
+                if (viewport_.delete_mesh_selection()) return;
                 if (animating_() || refuse_on_image()) return;
                 const auto roots = selection_roots(viewport_.selected_objects());
                 if (roots.empty()) return;
@@ -14871,7 +14873,7 @@ class RigControls {
                     std::holds_alternative<MeshDefinition>(row->rig))) {
             context.addSeparator();
             for (const auto* id : {"mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces",
-                                   "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete",
+                                   "mesh.viewport_add_face", "mesh.viewport_delete",
                                    "mesh.viewport_split", "mesh.viewport_flip", "mesh.viewport_select_boundary_loop", "mesh.viewport_triangulate",
                                    "mesh.viewport_triangulate_outline",
                                    "mesh.viewport_uv"})

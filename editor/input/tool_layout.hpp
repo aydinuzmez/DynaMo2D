@@ -50,10 +50,10 @@ inline constexpr ToolItem axes[] = {
 inline constexpr ToolItem test_pose[] = {{"character.pose_mode", "Test pose"}};
 inline constexpr ToolItem pose_more[] = {{"character.reset_pose"}, {"character.commit_pose"}};
 inline constexpr ToolItem mesh_edit[] = {
-    {"mesh.viewport_vertices", "Vertices"}, {"mesh.viewport_edges", "Edges"}, {"mesh.viewport_faces", "Faces"},
+    {"mesh.viewport_vertices", "Points"}, {"mesh.viewport_edges", "Edges"}, {"mesh.viewport_faces", "Faces"},
     {"mesh.viewport_uv", "UV"}, {"mesh.viewport_warp", "Warp grid"}};
 inline constexpr ToolItem mesh_change[] = {
-    {"mesh.viewport_insert", "Add point"}, {"mesh.viewport_split", "Split edge"}, {"mesh.viewport_delete", "Delete"}};
+    {"mesh.viewport_split", "Split edge"}, {"mesh.viewport_delete", "Delete"}};
 inline constexpr ToolItem mesh_more[] = {
     {"mesh.viewport_add_face"}, {"mesh.viewport_flip"}, {"mesh.viewport_triangulate"},
     {"mesh.viewport_triangulate_outline"}, {"mesh.viewport_select_boundary_loop"}, {nullptr},

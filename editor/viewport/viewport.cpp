@@ -515,7 +515,7 @@ void Viewport::draw_bones(double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
     const auto hovered = hovered_bone();
     // Point and weight tools need a clear view of the artwork.
-    const float tool_strength = !images_first() && (mesh_tool_ == MeshTool::none || bone_picked_ || picks_paint_bone()) ? 1.0f : 0.4f;
+    const float tool_strength = shaping_mesh() ? 0.25f : !images_first() && (mesh_tool_ == MeshTool::none || bone_picked_ || picks_paint_bone()) ? 1.0f : 0.4f;
     // The clip moves one rig. The others stay visible in the background.
     const bool has_clip = std::ranges::any_of(scene_.bones, [](const auto& bone) { return bone.in_active_clip; });
     const auto strength_of = [&](const auto& bone) {
@@ -526,7 +526,7 @@ void Viewport::draw_bones(double unit) {
     const auto& marked = bone_picked_ ? highlighted_bones_ : selected_;
     const auto is_selected = [&](ObjectId id) { return (id && id == weighted) || std::ranges::find(marked, id) != marked.end(); };
     for (const auto& bone : scene_.bones) {
-        if (!bone.parent || !bone.parent_tip) continue;
+        if (!bone.parent || !bone.parent_tip || shaping_mesh()) continue;
         const auto apart = [&](Vector2 joint) {
             return std::hypot(bone.origin.x - joint.x, bone.origin.y - joint.y) > 6 * unit;
         };
@@ -3658,6 +3658,9 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     pressed_button_ = event->button();
     command_drag_ = event->modifiers().testFlag(input::primary_modifier());
     subtract_drag_ = command_drag_ && event->modifiers().testFlag(Qt::ShiftModifier);
+    // Shift alone also adds to the selected points and edges.
+    if (event->modifiers() == Qt::ShiftModifier && event->button() == Qt::LeftButton && mesh_item() &&
+        (mesh_tool_ == MeshTool::vertex || mesh_tool_ == MeshTool::edge || mesh_tool_ == MeshTool::face)) command_drag_ = true;
     moved_ = false;
     pressed_object_ = pressed_target_ = {};
     pressed_below_.reset();
@@ -4063,6 +4066,12 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || event->modifiers())
         return;
+    // A mesh tool keeps its mesh. Quick clicks count as single ones, except on a point that was there before.
+    if (mesh_tool_ != MeshTool::none && mesh_item()) {
+        if (remove_clicked_point(point(event->position()))) schedule_draw();
+        else mousePressEvent(event);
+        return;
+    }
     cancel_input();
     change_selection({});
 }
@@ -4294,8 +4303,6 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     const auto toggle_mesh_tool = [this](MeshTool tool) {
         const auto* target = mesh_tool_target(tool);
         if (!target) return;
-        // Vertices ends Add point and stays on.
-        if (tool == MeshTool::vertex && adding_points()) return toggle_add_point();
         const auto warp = tool == MeshTool::warp ? warp_tool_target() : ObjectId{};
         const auto active = mesh_tool_ == tool && mesh_attachment_ == target->id && mesh_warp_ == warp;
         activate_mesh_tool(active ? MeshTool::none : tool, target->id, warp);
@@ -4307,7 +4314,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_warp", "Edit Selected Warp in Viewport", MeshTool::warp}}) {
         add(id, label, {}, {}, [toggle_mesh_tool, tool] { toggle_mesh_tool(tool); },
             InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; },
-            [this, tool] { return mesh_tool_ == tool && !(tool == MeshTool::vertex && adding_points()); });
+            [this, tool] { return mesh_tool_ == tool; });
     }
     for (const auto& [id, label, transform] : std::array{
              std::tuple{"ffd.translate", "FFD Translate", FfdTransform::translate},
@@ -4405,9 +4412,6 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             InputContext::viewport, EditorMode::setup,
             [this, operation] { return can_edit_mesh(operation); });
     }
-    add("mesh.viewport_insert", "Add Mesh Points", {}, {}, [this] { toggle_add_point(); },
-        InputContext::viewport, EditorMode::setup,
-        [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; }, [this] { return adding_points(); });
     add("mesh.viewport_select_boundary_loop", "Select Mesh Boundary Loop", {}, {},
         [this] { select_mesh_boundary_loop(); }, InputContext::viewport, EditorMode::setup,
         [this] { return can_edit_mesh(MeshEdit::split); });
@@ -4508,8 +4512,14 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         const bool active_drag = bone_creation_.has_value() || (pressed_button_ != Qt::NoButton && moved_);
         cancel_input();
         if (active_drag) return;
-        // The first Escape ends Add point and keeps the mesh.
-        if (adding_points()) return toggle_add_point();
+        // The first Escape clears the points or edges, the next one ends the tool.
+        if (tab_ == input::EditorTab::mesh && !mesh_selection_.empty() &&
+            (mesh_tool_ == MeshTool::vertex || mesh_tool_ == MeshTool::edge || mesh_tool_ == MeshTool::face)) {
+            mesh_selection_.clear();
+            input_actions_->refresh_availability();
+            schedule_draw();
+            return;
+        }
         // In the Mesh tab Escape leaves the tool and keeps the mesh, so no click beside a point opens another picture.
         if (tab_ == input::EditorTab::mesh && mesh_tool_ != MeshTool::none) {
             select_tool(mode_ == 'n' ? 'g' : mode_);
@@ -4686,7 +4696,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         "editor.tools.nudge_right_10"};
     static constexpr const char* mesh[] = {
         "mesh.stack_viewport_controls", "mesh.stack_preview", nullptr,
-        "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
+        "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
         "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", nullptr,
         "mesh.viewport_select_boundary_loop", "mesh.viewport_bind_overlay", nullptr,
         "mesh.drag_vertex_uv", "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull"};

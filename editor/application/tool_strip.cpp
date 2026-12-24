@@ -116,10 +116,6 @@ QIcon tool_icon(const QString& id, qreal scale) {
         painter.fillRect(QRectF(8, 8, 5, 5), QColor("#6eb8eb"));
     } else if (id == "mesh.viewport_warp") {
         grid(painter);
-    } else if (id == "mesh.viewport_insert") {
-        painter.drawEllipse(QPointF(6, 10), 2.5, 2.5);
-        painter.drawLine(QPointF(9.5, 4.5), QPointF(14.5, 4.5));
-        painter.drawLine(QPointF(12, 2), QPointF(12, 7));
     } else if (id == "mesh.viewport_split") {
         painter.drawLine(QPointF(2, 13), QPointF(14, 3));
         painter.setBrush(QColor("#6eb8eb"));
@@ -687,8 +683,8 @@ QString ToolStrip::guidance() const {
         return unavailable("tool.create") ? QStringLiteral("Select a skeleton or parent bone to create a bone.") : QString{};
     case input::EditorTab::mesh:
         if (in_use("mesh.viewport_warp")) return {};
-        if (in_use("mesh.viewport_insert"))
-            return QStringLiteral("Click in the mesh to add a point. Escape ends.");
+        if (in_use("mesh.viewport_vertices"))
+            return QStringLiteral("Click adds a point. Double-click removes one.");
         if (unavailable("mesh.viewport_vertices"))
             return unavailable("mesh.trace_image") ? QStringLiteral("Click an image to make a mesh.")
                                                    : QStringLiteral("Trace image makes a mesh.");

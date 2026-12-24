@@ -892,9 +892,18 @@ struct Project::State::Draft {
             std::ranges::sort(corners);
             return corners;
         };
-        std::set<std::array<MeshVertexId, 3>> wanted;
-        for (const auto& corners : *rebuilt) wanted.insert(unordered(corners));
-        std::erase_if(mesh.triangles, [&](const MeshTriangle& face) { return wanted.erase(unordered(face.vertices)) == 0; });
+        std::map<std::array<MeshVertexId, 3>, std::array<MeshVertexId, 3>> wanted;
+        for (const auto& corners : *rebuilt) wanted.emplace(unordered(corners), corners);
+        auto previous = std::exchange(mesh.triangles, {});
+        for (auto& face : previous) {
+            const auto found = wanted.find(unordered(face.vertices));
+            if (found == wanted.end()) continue;
+            // A point that moved across the opposite side leaves the same corners in the other direction.
+            const auto [a, b, c] = found->second;
+            if (face.vertices != std::array{b, c, a} && face.vertices != std::array{c, a, b}) face.vertices = found->second;
+            wanted.erase(found);
+            mesh.triangles.push_back(face);
+        }
         for (const auto& corners : *rebuilt) {
             if (!wanted.contains(unordered(corners))) continue;
             const auto id = next_mesh_identity(mesh);

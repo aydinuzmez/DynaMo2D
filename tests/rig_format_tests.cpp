@@ -1652,6 +1652,52 @@ TEST(RigFormat, RemovedAndMovedMeshPointsRefreshTheTriangles) {
     EXPECT_EQ(geometry().triangles, mesh.triangles);
 }
 
+TEST(RigFormat, RandomMeshPointEditsKeepValidTriangles) {
+    Project project;
+    MeshDefinition mesh;
+    for (const auto place : std::array<Vector2, 4>{{{0, 0}, {8, 0}, {8, 8}, {0, 8}}})
+        mesh.vertices.push_back({{2, mesh.vertices.size() + 1}, place, place, {}});
+    mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}, {{3, 2}, {{{2, 1}, {2, 3}, {2, 4}}}}};
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}}, CreateObject{"Mesh", rig_transaction_ref(0), {}, {}, mesh}});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto id = created->created_objects[1];
+    std::uint32_t state = 11;
+    // Whole and half steps make points on one line and on one circle common.
+    const auto random = [&](std::uint32_t limit) {
+        state = state * 1664525U + 1013904223U;
+        return (state >> 9) % limit;
+    };
+    std::size_t accepted = 0;
+    for (int step = 0; step < 1500; ++step) {
+        const auto shape = std::get<MeshDefinition>(project.object(id)->rig);
+        const auto topology = shape.topology_revision;
+        const auto& vertex = shape.vertices[random(static_cast<std::uint32_t>(shape.vertices.size()))];
+        const auto& face = shape.triangles[random(static_cast<std::uint32_t>(shape.triangles.size()))];
+        const auto kind = random(4);
+        ProjectCommand command;
+        if (kind == 0 && shape.vertices.size() < 24) {
+            Vector2 middle;
+            for (const auto corner : face.vertices)
+                middle = middle + std::ranges::find(shape.vertices, corner, &MeshVertex::id)->position * (1.0 / 3.0);
+            command = SplitMeshFace{id, topology, face.id, middle, true};
+        } else if (kind == 1 && shape.vertices.size() < 24) {
+            command = SplitMeshEdge{id, topology, face.vertices[0], face.vertices[1], 0.5, true};
+        } else if (kind == 2 && shape.vertices.size() > 12) {
+            command = RemoveMeshElements{id, topology, {vertex.id}, {}, true};
+        } else {
+            command = EditMeshVertices{id, topology,
+                {{vertex.id, Vector2{random(17) * 0.5, random(17) * 0.5}, {}, {}}}, true};
+        }
+        const auto result = project.execute(command);
+        if (result) ++accepted;
+        else EXPECT_FALSE(result.error().detail.contains("winding") || result.error().detail.contains("overlap") ||
+                          result.error().detail.contains("repeat") || result.error().detail.contains("area")) <<
+            step << " kind " << kind << ": " << result.error().detail;
+    }
+    EXPECT_GT(accepted, 400U);
+}
+
 TEST(RigFormat, MeshRoundTripRollbackAndActivePose) {
     Project project;
     const auto image = project.execute(RegisterAsset{"parts/mesh.png", {}})->created_assets.front();

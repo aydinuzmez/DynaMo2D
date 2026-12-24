@@ -179,7 +179,6 @@ constexpr Row homes[] = {
     {"mesh.viewport_edges", CommandHome::viewport_tools},
     {"mesh.viewport_faces", CommandHome::viewport_tools},
     {"mesh.viewport_flip", CommandHome::viewport_tools},
-    {"mesh.viewport_insert", CommandHome::viewport_tools},
     {"mesh.viewport_select_boundary_loop", CommandHome::viewport_tools},
     {"mesh.viewport_split", CommandHome::viewport_tools},
     {"mesh.viewport_triangulate", CommandHome::viewport_tools},
