@@ -181,7 +181,7 @@ or the centralized `InputRouter` input model.
 - While a point tool is on, only the open mesh answers. Escape clears the points, then leaves the tool and keeps the mesh,
   then clears the selection. Another mesh chosen in the hierarchy keeps the tool on and shows its points at once.
 - The buttons follow the selected artwork. An image offers **Make mesh** and **Trace**, and a mesh offers **Points**,
-  **Edges** and **Fill**. With nothing selected there are no buttons and the status bar says to click an image.
+  **Edges**, **Fill**, **Trace** and **Reset**. With nothing selected there are no buttons and the status bar says to click an image.
 - **Make mesh** gives the image a mesh with four corners and starts **Points**.
 - **Edges** draws own edges, which the automatic triangles keep. Drag from one point to another. The line turns orange over
   a point, and a drag that ends beside one does nothing. An edge that would cross another one, or the outline, is refused
@@ -282,6 +282,13 @@ or the centralized `InputRouter` input model.
 - The points that are there stay, with their weights and keys. The new ones share the weights and setup offsets around
   them, and keep a distance to the outline and to other points.
 - **Apply** or Enter adds them in one undo step. **Cancel**, Escape, another tab or another selection drops the preview.
+
+### Trace a mesh again, or start over
+
+- With a mesh selected, **Trace** opens the same bar and gives the mesh a new outline at the same place of its picture.
+  **Reset** gives it the four corners of the picture. Both show the result on the character first.
+- Weights and setup offsets carry over to the new points. A point that is already at the right place stays with its keys.
+- What cannot carry over is named in the bar before **Apply**: mesh point keys, and own edges. **Apply** is one undo step.
 
 ### Move mesh points in Animate
 

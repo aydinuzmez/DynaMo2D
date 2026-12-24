@@ -1182,6 +1182,7 @@ bool Viewport::editing_setup() const { return input_actions_ && input_actions_->
 QString Viewport::stage_image_trace(MeshShape shape, int alpha_threshold, int detail) {
     cancel_image_trace();
     if (shape == MeshShape::fill) return stage_mesh_fill(detail);
+    if (shape == MeshShape::retrace || shape == MeshShape::reset) return stage_mesh_outline(shape, alpha_threshold, detail);
     scene_.prepare();
     if (!editing_setup() || !can_generate_alpha_mesh())
         return QStringLiteral("Select a visible image without a mesh.");
@@ -1205,6 +1206,7 @@ QString Viewport::stage_image_trace(MeshShape shape, int alpha_threshold, int de
             ++uses[std::minmax({indices.at(face.vertices[corner]), indices.at(face.vertices[(corner + 1) % 3])})];
     for (const auto& [edge, count] : uses) trace.edges.push_back({edge.first, edge.second, count == 1});
     const auto text = QStringLiteral("%1 points · %2 triangles").arg(trace.points.size()).arg(trace.geometry.triangles.size());
+    trace.count = trace.points.size();
     image_trace_ = std::move(trace);
     const auto scope = write_scope(target);
     return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
@@ -1212,21 +1214,152 @@ QString Viewport::stage_image_trace(MeshShape shape, int alpha_threshold, int de
 
 QString Viewport::stage_mesh_fill(int detail) {
     scene_.prepare();
-    const auto* item = editing_setup() ? mesh_tool_target(MeshTool::vertex) : nullptr;
-    const auto attachment = item ? document().object(item->id) : std::nullopt;
-    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
-    const auto record = binding ? document().object(binding->mesh) : std::nullopt;
-    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
-    if (!mesh) return QStringLiteral("Select a visible mesh.");
+    const auto target = shape_target();
+    if (!target) return QStringLiteral("Select a visible mesh.");
+    const auto* mesh = &std::get<MeshDefinition>(target->mesh.rig);
     const auto points = mesh_fill_points(mesh->vertices, mesh->triangles, static_cast<std::uint32_t>(detail), mesh->edges);
     if (points.empty()) return QStringLiteral("No room for more points. More detail makes room.");
     auto vertices = mesh->vertices;
     for (const auto point : points) vertices.push_back({{0, vertices.size() + 1}, point, {}, {}});
     const auto triangles = refresh_mesh_triangles(mesh->vertices, mesh->triangles, vertices, mesh->edges);
     if (!triangles) return QString::fromStdString(triangles.error().detail);
-    stage_reshape(*item, *record, vertices, *triangles);
+    stage_reshape(*target->item, target->mesh, vertices, *triangles);
+    if (image_trace_) image_trace_->count = points.size();
     const auto text = QStringLiteral("%1 more points · %2 triangles").arg(points.size()).arg(triangles->size());
-    const auto scope = write_scope(record->id);
+    const auto scope = write_scope(target->mesh.id);
+    return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
+}
+
+std::optional<Viewport::ShapeTarget> Viewport::shape_target() const {
+    const auto* item = editing_setup() ? mesh_tool_target(MeshTool::vertex) : nullptr;
+    const auto& project = *scene_.document();
+    auto attachment = item ? project.object(item->id) : std::nullopt;
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    auto mesh = binding ? project.object(binding->mesh) : std::nullopt;
+    if (!mesh || !std::holds_alternative<MeshDefinition>(mesh->rig)) return {};
+    return ShapeTarget{item, std::move(*attachment), std::move(*mesh)};
+}
+
+QString Viewport::mesh_losses(const ObjectRecord& mesh, const std::set<MeshVertexId>& dropped) const {
+    const auto& project = *scene_.document();
+    std::set<ObjectId> bindings;
+    for (const auto id : project.children(mesh.id)) {
+        const auto child = project.object(id);
+        const auto* point = std::get_if<FfdVertexDefinition>(&child->rig);
+        if (point && dropped.contains(point->vertex)) bindings.insert(id);
+    }
+    int clips = 0;
+    if (!bindings.empty())
+        for (const auto id : project.traversal()) {
+            const auto record = project.object(id);
+            const auto* clip = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+            clips += clip && std::ranges::any_of(clip->tracks, [&](const AnimationTrack& track) {
+                return bindings.contains(track.target) && !track.keys.empty();
+            });
+        }
+    const auto edges = std::ranges::count_if(std::get<MeshDefinition>(mesh.rig).edges, [&](const auto& edge) {
+        return dropped.contains(edge[0]) || dropped.contains(edge[1]);
+    });
+    QStringList lost;
+    if (clips) lost.push_back(clips == 1 ? QStringLiteral("mesh point keys in 1 animation")
+                                         : QStringLiteral("mesh point keys in %1 animations").arg(clips));
+    if (edges) lost.push_back(edges == 1 ? QStringLiteral("1 own edge") : QStringLiteral("%1 own edges").arg(edges));
+    return lost.join(QStringLiteral(" and "));
+}
+
+QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int detail) {
+    scene_.prepare();
+    const auto target = shape_target();
+    if (!target) return QStringLiteral("Select a visible mesh.");
+    const auto& mesh = std::get<MeshDefinition>(target->mesh.rig);
+    // The mesh as it lies on its picture. Read there, its UV are the places in the mesh.
+    const auto& texture = std::get<MeshAttachmentDefinition>(target->attachment.rig).uv_transform;
+    auto spread = mesh.vertices;
+    BoundingBox2D used, size;
+    for (auto& vertex : spread) {
+        size.expand(vertex.position);
+        vertex.uv = std::exchange(vertex.position, texture.local_to_world(vertex.uv));
+        used.expand(vertex.position);
+    }
+    // An image of the same slot can show a part of its file. Without one the picture is the whole file.
+    std::array<double, 4> crop{0, 0, 1, 1};
+    for (const auto id : document().children(target->attachment.parent)) {
+        const auto image = document().object(id);
+        const auto* region = std::get_if<RegionDefinition>(&image->rig);
+        if (!region || image->asset != target->attachment.asset) continue;
+        BoundingBox2D part;
+        part.expand({region->uv[0], region->uv[1]});
+        part.expand({region->uv[2], region->uv[3]});
+        constexpr double margin = 1e-6;
+        if (used.minimum.x < part.minimum.x - margin || used.minimum.y < part.minimum.y - margin ||
+            used.maximum.x > part.maximum.x + margin || used.maximum.y > part.maximum.y + margin) continue;
+        crop = region->uv;
+        break;
+    }
+    MeshGeometry outline;
+    if (shape == MeshShape::reset) {
+        for (const auto uv : std::array{Vector2{0, 1}, Vector2{1, 1}, Vector2{1, 0}, Vector2{0, 0}})
+            outline.vertices.push_back({{1, outline.vertices.size() + 1}, {}, uv, {}});
+        outline.triangles = {{{1, 1}, {{{1, 1}, {1, 2}, {1, 3}}}}, {{1, 2}, {{{1, 1}, {1, 3}, {1, 4}}}}};
+    } else {
+        const auto image = scene_.images.find(target->item->texture);
+        if (target->item->texture < 5 || image == scene_.images.end()) return QStringLiteral("The picture of this mesh is missing.");
+        auto traced = mesh_from_alpha(image->second->rgba, image->second->width, image->second->height, crop,
+            static_cast<std::uint32_t>(detail), static_cast<std::uint8_t>(alpha_threshold), false, false);
+        if (!traced) return QString::fromStdString(traced.error().detail);
+        outline = std::move(*traced);
+    }
+    const auto way = size.maximum - size.minimum;
+    const auto near_by = 1e-6 * std::max(way.x, way.y);
+    std::vector<MeshVertex> kept, fresh;
+    std::map<MeshVertexId, MeshVertexId> ids;
+    std::set<MeshVertexId> dropped;
+    for (const auto& vertex : mesh.vertices) dropped.insert(vertex.id);
+    for (const auto& vertex : outline.vertices) {
+        const Vector2 at{std::lerp(crop[0], crop[2], vertex.uv.x), std::lerp(crop[1], crop[3], vertex.uv.y)};
+        const auto map = mesh_uv_map(spread, mesh.triangles, at);
+        if (!map) return QStringLiteral("The texture coordinates of this mesh do not cover an area.");
+        const auto place = map->local_to_world(at);
+        // A point that is there already stays, with its keys.
+        const auto same = std::ranges::find_if(mesh.vertices, [&](const MeshVertex& entry) {
+            const auto away = entry.position - place;
+            return dropped.contains(entry.id) && std::hypot(away.x, away.y) <= near_by;
+        });
+        if (same != mesh.vertices.end()) {
+            dropped.erase(same->id);
+            kept.push_back(*same);
+        } else {
+            fresh.push_back({{0, fresh.size() + 1}, place, {}, {}});
+        }
+        ids.emplace(vertex.id, same != mesh.vertices.end() ? kept.back().id : fresh.back().id);
+    }
+    if (fresh.empty() && dropped.empty()) return QStringLiteral("The mesh has this shape already.");
+    auto& vertices = kept;
+    const auto added = fresh.size();
+    vertices.insert(vertices.end(), fresh.begin(), fresh.end());
+    std::vector<std::array<MeshVertexId, 3>> triangles;
+    for (const auto& face : outline.triangles)
+        triangles.push_back({ids.at(face.vertices[0]), ids.at(face.vertices[1]), ids.at(face.vertices[2])});
+    {
+        // Texture coordinates that were bent by hand can fold the new outline.
+        MeshGeometry check{target->mesh.id, 1, vertices, {}};
+        for (std::size_t i = 0; i < check.vertices.size(); ++i) {
+            check.vertices[i].influences.clear();
+            if (i >= check.vertices.size() - added) check.vertices[i].id = {std::numeric_limits<std::uint64_t>::max(), i + 1};
+        }
+        const auto checked_id = [&](MeshVertexId id) {
+            return id.scope ? id : check.vertices[check.vertices.size() - added + static_cast<std::size_t>(id.sequence) - 1].id;
+        };
+        for (const auto& face : triangles)
+            check.triangles.push_back({{1, check.triangles.size() + 1}, {checked_id(face[0]), checked_id(face[1]), checked_id(face[2])}});
+        if (const auto valid = compile_mesh(check, {}, {}); !valid) return QString::fromStdString(valid.error().detail);
+    }
+    stage_reshape(*target->item, target->mesh, vertices, triangles);
+    if (image_trace_) image_trace_->count = vertices.size();
+    auto text = QStringLiteral("%1 points · %2 triangles").arg(vertices.size()).arg(triangles.size());
+    const auto lost = mesh_losses(target->mesh, dropped);
+    if (!lost.isEmpty()) text += QStringLiteral(" · Removes ") + lost;
+    const auto scope = write_scope(target->mesh.id);
     return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
 }
 
@@ -3412,7 +3545,7 @@ void Viewport::remove_own_edges() {
 
 void Viewport::draw_mesh_selection(double unit) {
     const auto* active = mesh_tool_ == MeshTool::edge ? mesh_item() : nullptr;
-    if (!active || !mesh_edit_message_.isEmpty()) return;
+    if (!active || !mesh_edit_message_.isEmpty() || reshaping(active->id)) return;
     for (const auto& element : mesh_selection_)
         if (element[0] != element[1] && element[1] < active->mesh->vertices.size())
             geometry_.antialiased_line(mesh_world(*active, element[0]), mesh_world(*active, element[1]), 4 * unit,
@@ -3437,7 +3570,7 @@ bool Viewport::shaping_mesh() const {
 
 void Viewport::draw_mesh_lines(const render::Item& item, double unit) {
     // A previewed shape draws the lines that will be there.
-    if (image_trace_ready() && image_trace_->reshape && image_trace_->image == item.id) return;
+    if (reshaping(item.id)) return;
     const auto& indices = item.mesh->indices;
     std::map<std::pair<std::uint32_t, std::uint32_t>, int> uses;
     for (std::size_t i = 0; i < indices.size(); ++i)
@@ -3712,8 +3845,10 @@ void Viewport::draw_mesh_edit() {
         constexpr render::Color geometry_color{0.4f, 0.84f, 0.98f, 0.85f};
         constexpr render::Color invalid_color{1, 0.32f, 0.28f, 1};
         const bool faces = mesh_tool_ == MeshTool::face;
-        auto elements = pickable_elements(edited);
-        elements.insert(mesh_selection_.begin(), mesh_selection_.end());
+        // A previewed shape shows its own points.
+        const bool replaced = reshaping(active->id);
+        auto elements = replaced ? std::set<MeshElement>{} : pickable_elements(edited);
+        if (!replaced) elements.insert(mesh_selection_.begin(), mesh_selection_.end());
         const auto end = outline_pointer_ && pressed_button_ == Qt::NoButton ? edge_end_at(*outline_pointer_)
             : mesh_gesture_ && mesh_gesture_->edge_from && moved_ ? edge_end_at(last_) : std::nullopt;
         // The bind overlay draws its own lines in the same area.
@@ -3740,7 +3875,7 @@ void Viewport::draw_mesh_edit() {
             }
         }
         // With Edges the points show where a drag can begin and end.
-        if (mesh_tool_ == MeshTool::edge) {
+        if (mesh_tool_ == MeshTool::edge && !replaced) {
             if (mesh_gesture_ && mesh_gesture_->edge_from && moved_)
                 geometry_.antialiased_line(mesh_world(edited, *mesh_gesture_->edge_from),
                     end ? mesh_world(edited, *end) : camera_.world(last_), 2 * unit, unit * 0.7,
@@ -3754,7 +3889,7 @@ void Viewport::draw_mesh_edit() {
             }
         }
         // The next point, with the lines that it brings.
-        if (outline_pointer_ && !mesh_gesture_ && !hovered && !image_trace_ready() && pressed_button_ == Qt::NoButton)
+        if (outline_pointer_ && !mesh_gesture_ && !hovered && !replaced && pressed_button_ == Qt::NoButton)
             if (const auto point = new_mesh_point(*outline_pointer_)) {
                 for (const auto corner : joined_points(*point))
                     geometry_.antialiased_line(point->at, mesh_world(edited, corner), unit, unit * 0.7, {1, 1, 1, 0.75f});
@@ -6652,7 +6787,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     // The buttons of the Mesh tab follow the selected artwork.
     const auto offers = [this, &window](bool image, bool mesh) {
         input_actions_->refresh_availability();
-        for (const auto& [id, wanted] : {std::pair{"mesh.from_region", image}, std::pair{"mesh.trace_image", image}, std::pair{"mesh.fill", mesh},
+        for (const auto& [id, wanted] : {std::pair{"mesh.from_region", image}, std::pair{"mesh.trace_image", image}, std::pair{"mesh.fill", mesh}, std::pair{"mesh.retrace", mesh}, std::pair{"mesh.reset_shape", mesh},
                                          std::pair{"mesh.viewport_vertices", mesh}, std::pair{"mesh.viewport_edges", mesh}}) {
             const auto* button = window.findChild<QToolButton*>(QStringLiteral("dynamo.tool.mesh.") + QLatin1String(id));
             if (!button || button->isHidden() == wanted) return false;
@@ -6695,6 +6830,52 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 std::get<MeshDefinition>(plain->rig).vertices.size() + few ||
             !document().undo() || document().object(plain->id) != plain) return fail(__LINE__);
         scene_.prepare();
+    }
+    // Trace again follows the picture at the same place, and Reset goes back to the four corners.
+    {
+        const auto plain = document().object(selected_object());
+        const auto& corners = std::get<MeshDefinition>(plain->rig);
+        const auto start = document().revision();
+        auto* bar = window.findChild<QWidget*>("dynamo.image-trace");
+        auto* apply = bar->findChild<QPushButton*>("dynamo.image-trace.apply");
+        auto* message = bar->findChild<QLabel*>("dynamo.image-trace.message");
+        const auto shape = [&] { return std::get<MeshDefinition>(document().object(plain->id)->rig); };
+        if (!input_actions_->invoke("mesh.reset_shape") || !bar->isVisible() || apply->isEnabled() ||
+            !message->text().contains("already") ||
+            !bar->findChild<QSpinBox*>("dynamo.image-trace.detail")->isHidden()) return fail(__LINE__);
+        bar->findChild<QPushButton*>("dynamo.image-trace.cancel")->click();
+        if (!input_actions_->invoke("mesh.retrace") || !apply->isEnabled() || !frame("02-trace-again")) return fail(__LINE__);
+        apply->click();
+        const auto traced = shape();
+        if (document().revision() != start + 1 || traced.vertices.size() < 5 || selected_object() != plain->id) return fail(__LINE__);
+        for (const auto& vertex : traced.vertices) {
+            const auto map = mesh_uv_map(corners.vertices, corners.triangles, vertex.position);
+            const auto away = map ? map->local_to_world(vertex.position) - vertex.uv : Vector2{1, 1};
+            if (std::hypot(away.x, away.y) > 1e-9) return fail(__LINE__);
+        }
+        // An own edge goes away with its points, and the bar says so before Apply.
+        std::optional<std::array<MeshVertexId, 2>> inner;
+        std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
+        for (const auto& face : traced.triangles)
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto a = face.vertices[i], b = face.vertices[(i + 1) % 3];
+                if (++uses[std::minmax(a, b)] == 2) inner = std::array{a, b};
+            }
+        if (!inner || !document().execute(EditMeshEdges{plain->id, traced.topology_revision, {*inner}})) return fail(__LINE__);
+        if (!input_actions_->invoke("mesh.reset_shape") || !apply->isEnabled() ||
+            !message->text().contains("Removes 1 own edge")) return fail(__LINE__);
+        apply->click();
+        const auto back = shape();
+        if (back.vertices.size() != 4 || !back.edges.empty() || document().revision() != start + 3) return fail(__LINE__);
+        for (const auto& vertex : corners.vertices)
+            if (std::ranges::none_of(back.vertices, [&](const MeshVertex& entry) {
+                    const auto away = entry.position - vertex.position, shift = entry.uv - vertex.uv;
+                    return std::hypot(away.x, away.y) < 1e-6 && std::hypot(shift.x, shift.y) < 1e-9;
+                })) return fail(__LINE__);
+        if (!document().undo() || !document().undo() || !document().undo() || document().object(plain->id) != plain)
+            return fail(__LINE__);
+        scene_.prepare();
+        input_actions_->refresh_availability();
     }
     // A drag from point to point draws an own edge that stays when a point moves. Delete removes it.
     {

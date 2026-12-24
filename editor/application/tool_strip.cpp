@@ -110,12 +110,17 @@ QIcon tool_icon(const QString& id, qreal scale) {
         mesh_outline(painter, false, true, false);
     } else if (id == "mesh.viewport_warp") {
         grid(painter);
+    } else if (id == "mesh.reset_shape") {
+        painter.drawRect(QRectF(3, 3, 10, 10));
+        painter.setBrush(QColor("#6eb8eb"));
+        painter.setPen(Qt::NoPen);
+        for (const auto dot : {QPointF(3, 3), QPointF(13, 3), QPointF(3, 13), QPointF(13, 13)}) painter.drawEllipse(dot, 1.8, 1.8);
     } else if (id == "mesh.fill") {
         painter.drawPolygon(QPolygonF{{8, 1.5}, {14.5, 6.5}, {12, 14}, {4, 14}, {1.5, 6.5}});
         painter.setBrush(QColor("#6eb8eb"));
         painter.setPen(Qt::NoPen);
         for (const auto dot : {QPointF(8, 5.5), QPointF(5.6, 9.6), QPointF(10.4, 9.6)}) painter.drawEllipse(dot, 1.5, 1.5);
-    } else if (id == "mesh.trace_image") {
+    } else if (id == "mesh.trace_image" || id == "mesh.retrace") {
         QPainterPath path(QPointF(3, 9));
         path.cubicTo(1, 2, 8, 1, 10, 4);
         path.cubicTo(16, 5, 15, 13, 9, 13);

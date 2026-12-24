@@ -206,7 +206,7 @@ the viewport and never covers the artwork.
 | Tab | Groups |
 |---|---|
 | Rig | Tools (Create bone, Test pose), Transform values, Axes, Don't move |
-| Mesh | For an image: Make mesh, Trace. For a mesh: Points, Edges, Fill. For a warp in use: its tools |
+| Mesh | For an image: Make mesh, Trace. For a mesh: Points, Edges, Fill, Trace, Reset. For a warp in use: its tools |
 | Weights | Bones (Bind bones, Auto weights), Brush (Add, Subtract, Replace, Smooth), Bone, Size and Strength, Check (Test pose, Fix weights) |
 | Animate | Edit (Bones, Mesh points, Warp grid), Transform values with key buttons, Axes for bones or Shape (Soft select, Reset, More) for points |
 
@@ -239,7 +239,7 @@ the viewport and never covers the artwork.
   the preview. The fix covers the selected points, or the whole mesh when none is selected.
   Both commands stay available in Setup. Without a selected mesh the bar lists the visible ones and starts when one is chosen.
 - **Trace** opens a bar in the same place and draws the new mesh on the character, above other
-  artwork. Alpha and Detail each have a slider and a number. **Fill** uses the same bar with Detail only. The bar
+  artwork. Alpha and Detail each have a slider and a number. **Fill** uses the same bar with Detail only, and **Reset** of a mesh without settings. The bar
   shows the point and triangle counts and the affected rig. Apply or Enter writes one undo step and selects the mesh.
   Cancel, Escape or another tab drops it. Selecting another image previews that one.
   A selected slot stands for the image that it shows.

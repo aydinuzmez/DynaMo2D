@@ -14,7 +14,7 @@ class QTimer;
 
 namespace foundation {
 
-/// Gives the selected image a mesh that follows its visible pixels, or the selected mesh more points inside. The bar sits
+/// Gives the selected image a mesh that follows its visible pixels, or the selected mesh more points inside, a new outline or only its corners. The bar sits
 /// between the viewport and its tools. The result is drawn on the character until Apply writes it as one undo step or
 /// Cancel drops it.
 class ImageTraceBar final : public QWidget {
@@ -43,8 +43,7 @@ class ImageTraceBar final : public QWidget {
     Viewport& viewport_;
     Context context_;
     Viewport::MeshShape shape_{};
-    /// The settings that Fill does not have.
-    std::vector<QWidget*> alpha_;
+    std::vector<QWidget*> alpha_, details_;
     QLabel* title_{};
     QSpinBox *threshold_{}, *detail_{};
     QLabel* message_{};

@@ -520,12 +520,13 @@ class Viewport final : public QWindow {
     void on_uv_edit(std::function<void(const QString&, QWidget*, std::function<void()>, std::function<void()>)> open) {
         uv_opener_ = std::move(open);
     }
-    /// Points for a whole mesh at once: the outline of the selected image, a hull around it, or more points inside the
-    /// selected mesh.
-    enum class MeshShape { trace, hull, fill };
+    /// Points for a whole mesh at once: the outline of the selected image, a hull around it, more points inside the
+    /// selected mesh, a new outline for it, or only the four corners of its picture.
+    enum class MeshShape { trace, hull, fill, retrace, reset };
     /// Called when a command asks for such a shape.
     void on_image_trace(std::function<void(MeshShape)> open) { image_trace_opener_ = std::move(open); }
-    /// Previews the shape on the character and describes it, or the problem. Fill does not use `alpha_threshold`.
+    /// Previews the shape on the character and describes it, or the problem. Only an outline
+    /// uses `alpha_threshold`, and a reset uses no setting.
     [[nodiscard]] QString stage_image_trace(MeshShape shape, int alpha_threshold, int detail);
     /// Starts Points on the selected mesh in the Mesh tab. The four corners of a new mesh only become useful with more points.
     void start_mesh_points();
@@ -534,9 +535,7 @@ class Viewport final : public QWindow {
     /// True while the preview belongs to the current selection, project and character.
     [[nodiscard]] bool image_trace_ready() const;
     /// The points of the previewed mesh, or the points that a fill adds.
-    [[nodiscard]] std::size_t image_trace_points() const {
-        return image_trace_ ? image_trace_->points.size() + image_trace_->fresh : 0;
-    }
+    [[nodiscard]] std::size_t image_trace_points() const { return image_trace_ ? image_trace_->count : 0; }
     /// Writes the preview as one edit and selects a new mesh. Returns the problem, or an empty text.
     [[nodiscard]] QString apply_image_trace();
     void cancel_image_trace();
@@ -671,10 +670,22 @@ class Viewport final : public QWindow {
         std::vector<Place> places{};
         ObjectId selection{};
         std::size_t fresh = 0;
+        std::size_t count = 0;
     };
     std::optional<ImageTrace> image_trace_;
     std::function<void(MeshShape)> image_trace_opener_;
+    /// True while another shape for this drawn mesh is previewed in its place.
+    [[nodiscard]] bool reshaping(ObjectId attachment) const {
+        return image_trace_ && image_trace_->reshape && image_trace_->image == attachment && image_trace_ready();
+    }
     [[nodiscard]] QString stage_mesh_fill(int detail);
+    /// Previews a new outline, or the four corners, for the selected mesh at the same place of its picture.
+    [[nodiscard]] QString stage_mesh_outline(MeshShape shape, int alpha_threshold, int detail);
+    struct ShapeTarget { const render::Item* item; ObjectRecord attachment, mesh; };
+    /// The mesh that Fill, Trace and Reset change.
+    [[nodiscard]] std::optional<ShapeTarget> shape_target() const;
+    /// What goes away with vertices of a mesh, for the text before Apply.
+    [[nodiscard]] QString mesh_losses(const ObjectRecord& mesh, const std::set<MeshVertexId>& dropped) const;
     /// Previews other points and faces for a drawn mesh. The identity of a new vertex has the scope zero.
     void stage_reshape(const render::Item& item, const ObjectRecord& mesh, std::span<const MeshVertex> vertices,
                        std::span<const std::array<MeshVertexId, 3>> triangles);

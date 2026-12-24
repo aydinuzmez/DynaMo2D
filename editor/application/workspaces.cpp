@@ -1173,7 +1173,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     for (auto* action : window_.menuBar()->actions())
         if (action->menu() && ui::find_menu_action(*action->menu(), "project.open")) return fail(__LINE__);
     for (const auto* id : {"tool.translate", "tool.create", "tool.weights", "mesh.viewport_vertices",
-                           "mesh.viewport_edges", "mesh.trace_image", "mesh.fill", "viewport.grid", "viewport.wireframe", "viewport.frame_all",
+                           "mesh.viewport_edges", "mesh.trace_image", "mesh.fill", "mesh.retrace", "viewport.grid", "viewport.wireframe", "viewport.frame_all",
                            "viewport.zoom_100", "viewport.reload_images"})
         if (menu_has("dynamo.view-menu", id)) return fail(__LINE__);
     if (menu_has("dynamo.animation-menu", "animation.mode") || menu_has("dynamo.animation-menu", "animation.play_forward") ||

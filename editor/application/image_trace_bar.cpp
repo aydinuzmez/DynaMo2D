@@ -1,5 +1,7 @@
 #include "image_trace_bar.hpp"
 
+#include <algorithm>
+
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -62,6 +64,8 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
         if (child != title_) alpha_.push_back(child);
     detail_ = setting(QStringLiteral("Detail"), "dynamo.image-trace.detail", 2, 64, 8,
                       QStringLiteral("More detail follows the shape more closely and adds points"));
+    for (auto* child : findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
+        if (child != title_ && !std::ranges::contains(alpha_, child)) details_.push_back(child);
     settings->addStretch(1);
 
     auto* result = new QHBoxLayout;
@@ -89,14 +93,20 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
 
 void ImageTraceBar::open(Viewport::MeshShape shape) {
     shape_ = shape;
-    const bool fill = shape == Viewport::MeshShape::fill;
-    title_->setText(fill ? QStringLiteral("Fill") : shape == Viewport::MeshShape::hull ? QStringLiteral("Hull") : QStringLiteral("Trace"));
-    setAccessibleName(fill ? QStringLiteral("Fill mesh with points") : QStringLiteral("Create mesh from image"));
-    for (auto* widget : alpha_) widget->setVisible(!fill);
+    using Shape = Viewport::MeshShape;
+    const bool fill = shape == Shape::fill, reset = shape == Shape::reset;
+    title_->setText(fill ? QStringLiteral("Fill") : reset ? QStringLiteral("Reset")
+        : shape == Shape::hull ? QStringLiteral("Hull") : QStringLiteral("Trace"));
+    setAccessibleName(fill ? QStringLiteral("Fill mesh with points") : reset ? QStringLiteral("Reset mesh to four corners")
+        : shape == Shape::retrace ? QStringLiteral("Trace mesh outline again") : QStringLiteral("Create mesh from image"));
+    for (auto* widget : alpha_) widget->setVisible(!fill && !reset);
+    for (auto* widget : details_) widget->setVisible(!reset);
     show();
-    (fill ? detail_ : threshold_)->setFocus(Qt::OtherFocusReason);
     timer_->start();
     preview();
+    // Enter applies a reset at once, and Escape works in the bar also when there is nothing to apply.
+    (fill ? static_cast<QWidget*>(detail_) : !reset ? static_cast<QWidget*>(threshold_)
+        : apply_->isEnabled() ? static_cast<QWidget*>(apply_) : static_cast<QWidget*>(cancel_))->setFocus(Qt::OtherFocusReason);
 }
 
 void ImageTraceBar::cancel() {
@@ -145,7 +155,10 @@ void ImageTraceBar::apply() {
     if (auto* window = qobject_cast<QMainWindow*>(this->window())) {
         // Frame statistics leave the notice in place until this time.
         window->statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 5000);
-        window->statusBar()->showMessage((shape_ == Viewport::MeshShape::fill ? QStringLiteral("%1 points added") : QStringLiteral("Mesh created with %1 points")).arg(points), 5000);
+        window->statusBar()->showMessage(
+            (shape_ == Viewport::MeshShape::fill ? QStringLiteral("%1 points added")
+             : shape_ == Viewport::MeshShape::retrace || shape_ == Viewport::MeshShape::reset
+                 ? QStringLiteral("The mesh has %1 points now") : QStringLiteral("Mesh created with %1 points")).arg(points), 5000);
     }
 }
 

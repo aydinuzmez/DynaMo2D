@@ -3800,6 +3800,8 @@ void Viewport::draw_attachment_outlines(double unit) {
     constexpr std::size_t cache_limit = 128;
     const auto fringe = unit * 0.7 / devicePixelRatio();
     const auto draw = [&](const render::Item& item, bool selected, double width, render::Color color) {
+        // The preview of another shape draws the outline that will be there.
+        if (reshaping(item.id)) return;
         const auto line = [&](Vector2 a, Vector2 b) {
             geometry_.antialiased_line(a, b, width * unit, fringe, color);
         };
@@ -4243,7 +4245,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             QStringLiteral("tool.translate"), QStringLiteral("tool.rotate"), QStringLiteral("tool.scale"),
             QStringLiteral("tool.shear"), QStringLiteral("tool.create"), QStringLiteral("tool.weights"),
             QStringLiteral("mesh.viewport_vertices"), QStringLiteral("mesh.viewport_edges"),
-            QStringLiteral("mesh.viewport_warp"), QStringLiteral("mesh.trace_image"), QStringLiteral("mesh.fill"),
+            QStringLiteral("mesh.viewport_warp"), QStringLiteral("mesh.trace_image"), QStringLiteral("mesh.fill"), QStringLiteral("mesh.retrace"),
+            QStringLiteral("mesh.reset_shape"),
             QStringLiteral("viewport.grid"), QStringLiteral("viewport.overlays"),
             QStringLiteral("editor.options.show_bones"), QStringLiteral("editor.options.bone_names"),
             QStringLiteral("viewport.wireframe"), QStringLiteral("viewport.filter"),
@@ -4426,6 +4429,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
     add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::hull); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
+    add("mesh.retrace", "Trace Mesh Outline Again…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::retrace); },
+        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; });
+    add("mesh.reset_shape", "Reset Mesh to Four Corners…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::reset); },
+        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; });
     add("mesh.fill", "Fill Mesh with Points…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::fill); },
         InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; });
     add("ffd.foldover_overlay", "Toggle FFD Foldover Diagnostics", {}, {}, [this] {
