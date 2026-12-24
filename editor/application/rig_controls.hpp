@@ -988,7 +988,15 @@ class RigControls {
         refresh();
     }
 
+    /// Shows the rows of the new tab at once, after the panels have their new size.
+    void follow_mode() { update_short_list(); }
     void cancel_mode_gestures() {
+        // The panels change their size with the tab, so the place in the list is read before.
+        if (!animating_()) {
+            const auto selection = viewport_.selected_objects();
+            full_list_scroll_ = tree_->verticalScrollBar()->value();
+            full_list_selection_.assign(selection.begin(), selection.end());
+        }
         tree_move_.reset();
         finish_property_scrub(false);
         finish_numeric_scrub(false);
@@ -2004,6 +2012,33 @@ class RigControls {
         if (!actions_.invoke("animation.mode")) return fail(__LINE__);
         synchronize();
         if (!listed(all) || tree_->currentItem() != items_.at(art) || items_.at(link)->isHidden() || images_folder()->isHidden())
+            return fail(__LINE__);
+        // A round trip with the same selection leaves the list where it was, even with the selected row out of view.
+        std::vector<ProjectCommand> many;
+        for (int i = 0; i < 200; ++i)
+            many.emplace_back(CreateObject{"Row " + std::to_string(i), actor, {}, {}, BoneDefinition{}});
+        const auto rows = project.execute(many);
+        if (!rows) return fail(__LINE__);
+        viewport_.select_object(arm);
+        synchronize();
+        tree_->expandAll();
+        tree_->doItemsLayout();
+        auto* scroll = tree_->verticalScrollBar();
+        const auto place = scroll->maximum() / 2;
+        scroll->setValue(place);
+        if (place <= 0) return fail(__LINE__);
+        for (int trip = 0; trip < 2; ++trip) {
+            if (!actions_.invoke("animation.mode") || !short_list_rig_ || !actions_.invoke("animation.mode") || short_list_rig_ ||
+                scroll->value() != place) return fail(__LINE__);
+            synchronize();
+            if (scroll->value() != place) return fail(__LINE__);
+        }
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.select_object(rows->created_objects.back());
+        synchronize();
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        synchronize();
+        if (!tree_->viewport()->rect().contains(tree_->visualItemRect(items_.at(rows->created_objects.back())).center()))
             return fail(__LINE__);
         qInfo("Short Animate list verified rows, folders, selection, search, new rows, questions, clips and the other tabs");
         return true;
@@ -9521,6 +9556,7 @@ class RigControls {
             for (const auto selected_id : selected_ids)
                 if (const auto row = items_.find(selected_id); row != items_.end())
                     row->second->setSelected(true);
+            if (std::exchange(restore_full_scroll_, false)) tree_->verticalScrollBar()->setValue(full_list_scroll_);
         }
         update_selection_visibility();
         inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
@@ -14006,13 +14042,13 @@ class RigControls {
         const auto clip = animating_() && property_animation_ && pick_bar_->isHidden() ? property_animation_->hierarchy_clip() : nullptr;
         const auto rig = clip ? clip->clip().rig : ObjectId{};
         if (rig == short_list_rig_) return;
-        if (!short_list_rig_) full_list_scroll_ = tree_->verticalScrollBar()->value();
-        const bool complete = !rig;
         short_list_rig_ = rig;
         if (!filtering()) {
             filter();
             tree_->doItemsLayout();
-            if (complete) tree_->verticalScrollBar()->setValue(full_list_scroll_);
+            // The same selection finds the list where it was. Another one is brought into view.
+            restore_full_scroll_ = !animating_() && std::ranges::equal(viewport_.selected_objects(), full_list_selection_);
+            if (restore_full_scroll_) tree_->verticalScrollBar()->setValue(full_list_scroll_);
         }
         hierarchy_selection_dirty_ = true;
     }
@@ -15821,6 +15857,8 @@ class RigControls {
     /// The rig that the list is limited to in Animate, and where the complete list was scrolled to.
     ObjectId short_list_rig_{};
     int full_list_scroll_{};
+    std::vector<ObjectId> full_list_selection_;
+    bool restore_full_scroll_{};
     /// The single-image slot that a selection opened, not the user.
     ObjectId opened_slot_;
     QObject connection_context_;

@@ -3440,6 +3440,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                                                 target_size.height() < previous_size.height();
                             viewport->fit_animate_layout(animate && !was_docked && !animation_panel->isHidden() &&
                                                          !animation_panel->isFloating() && shrank, previous_size);
+                            rig_controls->follow_mode();
                         }}
                       : std::function<void(bool)>{});
     std::optional<MeshWindowTrace> mesh_window_trace;
