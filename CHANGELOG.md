@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Animate no longer asks for a mesh in the status bar while bones are posed. The tooltips of the shape tools say what they need.
 - The Inspector and the status bar name linked characters only when a character uses the rig.
 - The results and errors of the animation commands appear in the status bar, such as a failed audio export, the keys that a paste replaced or an unkeyed pose that was dropped. They were written to a hidden line before.
 - **Reduce Keys** in the Keys menu thins out the selected keys or the whole clip. A bar below the viewport sets how far the character may move from the original, the character and the Dopesheet show the result at once, and Apply is one undo step.

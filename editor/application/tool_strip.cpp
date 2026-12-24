@@ -537,7 +537,10 @@ void ToolStrip::sync_shortcut_hints(const input::ShortcutManager& shortcuts) {
         if (found == actions_.actions().end()) continue;
         const auto& label = found->second.label;
         const auto hint = shortcuts.binding_text(id);
-        button->defaultAction()->setToolTip(hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint);
+        const auto needs = id == "mesh.viewport_vertices" ? QStringLiteral("\nNeeds a selected visible mesh")
+                         : id == "mesh.viewport_warp"     ? QStringLiteral("\nNeeds a selected mesh with a warp")
+                                                          : QString{};
+        button->defaultAction()->setToolTip((hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint) + needs);
         button->setAccessibleDescription(hint.isEmpty() ? label : label + QStringLiteral(". Shortcut: ") + hint);
     }
 }
@@ -558,8 +561,8 @@ QString ToolStrip::guidance() const {
         if (unavailable("tool.weights")) return QStringLiteral("Select a visible mesh to paint.");
         return unavailable("mesh.viewport_weight_add") ? QStringLiteral("Choose Paint to use the brush.") : QString{};
     case input::EditorTab::animate:
-        return unavailable("mesh.viewport_vertices") && unavailable("mesh.viewport_warp")
-            ? QStringLiteral("Select a visible mesh or warp to animate its shape.") : QString{};
+        // Posing needs no mesh. The shape tools say in their tooltips what they need.
+        return {};
     }
     return {};
 }

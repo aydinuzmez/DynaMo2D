@@ -31,6 +31,7 @@ or the centralized `InputRouter` input model.
   there. Menu buttons open with Space.
 - Tooltips and accessible descriptions hold the full action name and active shortcut.
 - When a tool needs a selection, the status bar states the reason, such as `Select a visible mesh to paint.`
+  Animate states none, because posing needs no mesh. The tooltips of its shape tools say what they need.
 - The Animation panel reports the result or the refusal of a command in the status bar for a few seconds.
 - The chevron hides the strip. The choice is kept after a restart.
 

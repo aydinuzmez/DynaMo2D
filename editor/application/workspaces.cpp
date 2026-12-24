@@ -1989,7 +1989,7 @@ bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
     if (!create_in_setup && !tool_guidance_->text().contains("create a bone")) return false;
     docks_[1]->hide();
     if (!actions.invoke("animation.mode") || tab_ != input::EditorTab::animate || strip_->button("tool.create") ||
-        actions.available("tool.create") || tool_guidance_->text().contains("create a bone") ||
+        actions.available("tool.create") || !tool_guidance_->text().isEmpty() ||
         actions.invoke("tool.create") || actions.invoke("rig.bone_create") || actions.invoke("mesh.from_region") ||
         docks_[1]->isHidden() || docks_[2]->isHidden())
         return false;
