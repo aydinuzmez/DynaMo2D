@@ -111,6 +111,8 @@ Put Away ([layout](../design/EDITOR_LAYOUT.md#hierarchy)) is implemented. Its wi
 
 Slots at the top of the Inspector ([layout](../design/EDITOR_LAYOUT.md#properties)) are implemented. Windowless checks cover the images, draw order, skins, focus order, undo and keys of a head with a mouth and eyes, and pictures of the editor were checked in Rig and Animate. Native macOS ARM64 Release on `ec070c3`, authorized by the owner, passed 70 of 70 on 2026-12-24 with no input during the run, and background passed 180 of 180 on the same code. The owner approved the push. NOT VERIFIED: Windows, and how long a refresh takes on a large rig.
 
+The Animation list follows the selection, and its ruler and buttons stay in view while the rows scroll ([behavior](../design/EDITOR_UX.md#animation-panel-315)). Implemented locally and not pushed. `exercise_selection_rows` covers marks, scrolling, folded groups, artwork, the lock, the ruler and Graph without a window, and pictures of the editor were checked. NOT VERIFIED: a native run on macOS, Windows, and selection time on a large clip.
+
 Local and not pushed, made after that native run: the left panel is titled Hierarchy, by owner request, and Undo and Redo name what a step changed. Background passed 179 of 179 on macOS ARM64 Release. A temporary probe without a window showed the new names on both buttons after a real edit. The new button check in `ProjectBar::exercise` did not run, because the function needs the native macOS menu before it. NOT VERIFIED: a native window test on these two changes, and Windows.
 
 ### Test routine

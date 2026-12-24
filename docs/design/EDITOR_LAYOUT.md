@@ -144,13 +144,11 @@ This is a view state. It is never saved, exported or undoable, and another proje
 
 ### Next steps of the calm hierarchy
 
-Accepted after an animator and a designer review that used the editor. Each step is its own change, in this order.
-Planned work, not implemented:
+Accepted after an animator and a designer review that used the editor. Planned work, not implemented:
 
-1. **The Animation panel follows the selection.** It scrolls to the selected part and highlights it.
-2. **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
-   the Animation panel shows the same. This must not come before step 1, which with the slots in Properties replaces what
-   it removes.
+- **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
+  the Animation panel shows the same. The slots in Properties and the selected row in the Animation panel replace what it
+  removes, and both are implemented.
 
 Implemented under [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313): colored type icons
 (`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand commands, and folders for

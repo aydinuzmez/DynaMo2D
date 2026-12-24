@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Animation list follows the selection. It scrolls to the selected part and marks its row in blue, in the list and beside its keys.
+- The ruler, the summary row and the playback buttons stay at the top of the Dopesheet while its rows scroll.
 - A bone shows all its slots at the top of the Inspector, and artwork shows its own, with small pictures of the images and the draw order. One click changes the image and keeps the selection, also as a key in Animate.
 - **Slots, front to back** tells slots with the same name apart, like the hierarchy.
 - Put Away (Shift+H) takes the selected parts and everything below them off the screen in every tab while they keep animating. Put Away Others leaves only the selection. Neither is saved, exported or undoable. The command on H is now called Hide in Setup.

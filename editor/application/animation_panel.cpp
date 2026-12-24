@@ -502,6 +502,8 @@ std::optional<AnimationChannel> paired_channel(AnimationChannel channel) {
 /// Every second row is lighter. The channel list and the keys use the same rows and color.
 bool striped_row(int row) { return row % 2 == 1; }
 QColor stripe_color() { return QColor(36, 43, 53); }
+/// Background of the rows that belong to the selected objects.
+QColor selection_color() { return QColor(43, 69, 96); }
 
 /// Value and key button of one channel row at the playhead.
 struct ChannelRowState {
@@ -516,6 +518,8 @@ struct DopesheetChannels final : QTreeWidget {
     enum class Part { value, key };
 
     bool shared_scroll = true;
+    /// Rows of the selected objects, counted from the first row.
+    std::vector<int> selection_rows;
     std::function<ChannelRowState(const QTreeWidgetItem&)> row_state;
     std::function<void(QTreeWidgetItem&, Part)> activated;
     /// Dragging a numeric row left or right. A start or move that returns false ends the drag.
@@ -620,8 +624,11 @@ struct DopesheetChannels final : QTreeWidget {
         return QTreeWidget::viewportEvent(event);
     }
     void drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
-        if (striped_row((option.rect.top() + verticalOffset()) / TimelineLayout::row_height))
-            painter->fillRect(QRect(0, option.rect.top(), viewport()->width(), option.rect.height()), stripe_color());
+        const int row = (option.rect.top() + verticalOffset()) / TimelineLayout::row_height;
+        const bool shown = std::ranges::binary_search(selection_rows, row);
+        if (shown || striped_row(row))
+            painter->fillRect(QRect(0, option.rect.top(), viewport()->width(), option.rect.height()),
+                              shown ? selection_color() : stripe_color());
         QTreeWidget::drawRow(painter, option, index);
     }
     static QString tip(const ChannelRowState& state, Part part) {
@@ -851,6 +858,8 @@ struct AnimationCanvas final : QWidget {
         std::map<AnimationTick, std::vector<std::uint64_t>> keys{};
     };
     std::vector<BoneKeys> bone_keys;
+    /// Rows of the selected objects, counted from the first row.
+    std::vector<int> selection_rows;
     std::function<void(int)> choose_lane;
     AnimationTick duration = 1;
     unsigned ruler_fps = 0;
@@ -919,6 +928,11 @@ struct AnimationCanvas final : QWidget {
     bool unsnapped_drag{};
     std::function<void()> selection_changed;
     std::function<void(AnimationKey, const std::set<std::uint64_t>&, bool, bool, bool)> edit;
+    std::function<void()> resized;
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        if (resized) resized();
+    }
     AnimationCanvas(bool curve, QWidget* parent, std::set<std::uint64_t>& keys)
         : QWidget(parent), graph(curve), selected(keys) {
         setMinimumHeight(140);
@@ -1069,6 +1083,10 @@ struct AnimationCanvas final : QWidget {
     }
     void paintEvent(QPaintEvent* event) override {
         QPainter painter(this);
+        paint(painter, event->rect());
+    }
+    /// Draws the part of the sheet inside `exposed`.
+    void paint(QPainter& painter, QRect exposed) {
         painter.fillRect(rect(), QColor(28, 34, 42));
         const auto focus_border = qScopeGuard([&] {
             if (!hasFocus() || !show_keyboard_focus) return;
@@ -1084,9 +1102,9 @@ struct AnimationCanvas final : QWidget {
         }
         if (!graph)
             for (int row = 0; row < hierarchy_rows; ++row)
-                if (striped_row(row))
+                if (const bool shown = std::ranges::binary_search(selection_rows, row); shown || striped_row(row))
                     painter.fillRect(0, header_height() + row * TimelineLayout::row_height,
-                                     width(), TimelineLayout::row_height, stripe_color());
+                                     width(), TimelineLayout::row_height, shown ? selection_color() : stripe_color());
         if (!graph && track) {
             const auto lane = std::ranges::find(lanes, track, &Lane::track);
             if (lane != lanes.end() && lane->row >= 0)
@@ -1184,7 +1202,7 @@ struct AnimationCanvas final : QWidget {
             }
             if (track) draw_curve(*track, channel_accent(), 1);
         }
-        if (!graph && hierarchy_rows != 0 && event->rect().top() < header_height()) {
+        if (!graph && hierarchy_rows != 0 && exposed.top() < header_height()) {
             painter.save();
             const auto radius = TimelineLayout::summary_key_radius;
             const auto left = gutter() - radius;
@@ -1231,7 +1249,6 @@ struct AnimationCanvas final : QWidget {
             painter.restore();
         }
         if (!graph) {
-            const auto exposed = event->rect();
             painter.setPen(QColor(70, 83, 99));
             for (int row = 0; row < hierarchy_rows; ++row) {
                 const auto bottom = header_height() + (row + 1) * TimelineLayout::row_height - 1;
@@ -1734,6 +1751,52 @@ struct AnimationCanvas final : QWidget {
     }
 };
 
+/// The ruler and the summary row of a scrolled sheet. It covers the top of the visible part, and its own coordinates are
+/// those of the sheet's header, so the sheet handles its pointer input without a conversion.
+struct PinnedRuler final : QWidget {
+    explicit PinnedRuler(AnimationCanvas& sheet) : QWidget(&sheet), sheet_(sheet) {
+        setObjectName("dynamo.timeline.pinned_ruler");
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setFocusProxy(&sheet);
+        hide();
+    }
+    void pin(int scrolled) {
+        setGeometry(0, scrolled, sheet_.width(), sheet_.header_height());
+        setVisible(scrolled > 0);
+        raise();
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setFont(sheet_.font());
+        sheet_.paint(painter, rect());
+    }
+    void mousePressEvent(QMouseEvent* event) override { sheet_.mousePressEvent(event); }
+    void mouseMoveEvent(QMouseEvent* event) override { sheet_.mouseMoveEvent(event); }
+    void mouseReleaseEvent(QMouseEvent* event) override { sheet_.mouseReleaseEvent(event); }
+    void mouseDoubleClickEvent(QMouseEvent* event) override { sheet_.mouseDoubleClickEvent(event); }
+    void wheelEvent(QWheelEvent* event) override { sheet_.wheelEvent(event); }
+
+private:
+    AnimationCanvas& sheet_;
+};
+
+/// The channel list with its two control bars, which stay in view while the rows scroll.
+struct ChannelPane final : QWidget {
+    using QWidget::QWidget;
+    QWidget* header{};
+    int scrolled{};
+    void pin(int value) {
+        scrolled = value;
+        if (!header) return;
+        header->setGeometry(0, scrolled, width(), TimelineLayout::header_height);
+        header->raise();
+    }
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        pin(scrolled);
+    }
+};
+
 } // namespace
 
 struct AnimationPanel::State {
@@ -1780,6 +1843,10 @@ struct AnimationPanel::State {
     std::uint64_t viewport_session{};
     static TrackId track_id(const AnimationTrack& track) { return {track.target, track.channel}; }
     std::vector<ObjectId> inspected_selection;
+    /// Every row of an object: its group, or its channels where the list has no groups. Rebuilt with the list.
+    std::map<ObjectId, std::vector<QTreeWidgetItem*>> object_rows;
+    /// The open clip that last scrolled to the selection. Empty outside Animate.
+    ObjectId followed_clip{};
     QLabel* status{};
     std::array<TimelineNumber*, 5> time_fields{};
     QComboBox* clip_picker{};
@@ -2787,7 +2854,71 @@ struct AnimationPanel::State {
             if (pose_undo[i].values == (i + 1 < pose_undo.size() ? pose_undo[i + 1].values : pending))
                 pose_undo.erase(pose_undo.begin() + static_cast<std::ptrdiff_t>(i));
     }
+    /// The visible rows that stand for an object. A row inside a folded group is shown by that group. Artwork and slots
+    /// without a row are shown by the slot or bone that carries them.
+    [[nodiscard]] std::vector<QTreeWidgetItem*> rows_of(ObjectId object) const {
+        std::vector<QTreeWidgetItem*> rows;
+        for (auto record = viewport.document().object(object); record; record = viewport.document().object(record->parent)) {
+            if (const auto found = object_rows.find(record->id); found != object_rows.end()) rows = found->second;
+            for (auto*& row : rows)
+                for (auto* parent = row->parent(); parent; parent = parent->parent())
+                    if (!parent->isExpanded()) row = parent;
+            const auto carrier = viewport.document().object(record->parent);
+            const bool carried = std::holds_alternative<SlotDefinition>(record->rig) ||
+                (carrier && std::holds_alternative<SlotDefinition>(carrier->rig));
+            if (!rows.empty() || !carried) break;
+        }
+        return rows;
+    }
+    /// Marks the rows of the selected objects in the list and beside their keys.
+    void mark_selection() {
+        std::set<const QTreeWidgetItem*> marked;
+        for (const auto object : viewport.selected_objects())
+            for (const auto* row : rows_of(object)) marked.insert(row);
+        std::vector<int> rows;
+        int index = 0;
+        for (auto* item = hierarchy->topLevelItem(0); item && !marked.empty(); item = hierarchy->itemBelow(item), ++index)
+            if (marked.contains(item)) rows.push_back(index);
+        auto& tree = static_cast<DopesheetChannels&>(*hierarchy);
+        if (rows == timeline->selection_rows && rows == tree.selection_rows) return;
+        tree.selection_rows = rows;
+        timeline->selection_rows = std::move(rows);
+        hierarchy->viewport()->update();
+        timeline->update();
+    }
+    /// Scrolls the Dopesheet until the rows between two list positions are below the pinned bars.
+    void scroll_to(int top, int bottom) {
+        auto* bar = dope_scroll->verticalScrollBar();
+        const int room = dope_scroll->viewport()->height() - TimelineLayout::header_height;
+        // The first row matters most when they do not all fit.
+        const int hidden = std::max(0, bottom - std::max(room, TimelineLayout::row_height));
+        // Whole rows, so no half row stays below the pinned bars.
+        const int lowest = (hidden + TimelineLayout::row_height - 1) / TimelineLayout::row_height * TimelineLayout::row_height;
+        if (top < bar->value() || lowest > top) bar->setValue(top);
+        else if (bar->value() < lowest) bar->setValue(lowest);
+    }
+    /// Brings the row of the selected object and its own channels into view.
+    void show_selection() {
+        if (!animating() || locked_channels) return;
+        const auto rows = rows_of(viewport.selected_object());
+        if (rows.empty()) return;
+        auto* last = rows.back();
+        if (graph_channels) {
+            hierarchy->scrollToItem(last);
+            return hierarchy->scrollToItem(rows.front());
+        }
+        const auto object = [](const QTreeWidgetItem& item) { return item.data(0, Qt::UserRole).isValid(); };
+        for (auto* below = hierarchy->itemBelow(last); below && !object(*below) && below->parent(); below = hierarchy->itemBelow(below))
+            last = below;
+        scroll_to(hierarchy->visualItemRect(rows.front()).top(), hierarchy->visualItemRect(last).bottom() + 1);
+    }
+    /// Shows the selection once the list of a newly opened clip or page has its size.
+    void show_selection_later() {
+        QTimer::singleShot(0, hierarchy, [this] { show_selection(); });
+    }
     void draw() {
+        if (const auto clip = animating() ? id : ObjectId{}; std::exchange(followed_clip, clip) != clip && clip)
+            show_selection_later();
         refresh_add_property();
         if (pending_time != playback.time())
             drop_pending();
@@ -3164,6 +3295,7 @@ struct AnimationPanel::State {
         // Retire indices while the old rows still exist for accessibility clients.
         hierarchy->selectionModel()->clear();
         const QSignalBlocker block_selection(hierarchy->selectionModel());
+        object_rows.clear();
         hierarchy->clear();
         if (!data) {
             timeline->setMinimumHeight(140);
@@ -3214,6 +3346,7 @@ struct AnimationPanel::State {
                     item->setData(0, Qt::UserRole, static_cast<qulonglong>(object.id.scope));
                     item->setData(0, Qt::UserRole + 1, static_cast<qulonglong>(object.id.sequence));
                     position->second = item;
+                    object_rows[object.id].push_back(item);
                 }
                 parent = position->second;
                 if (std::holds_alternative<BoneDefinition>(object.rig)) {
@@ -3235,6 +3368,7 @@ struct AnimationPanel::State {
             item->setData(0, Qt::UserRole + 2, static_cast<int>(i));
             item->setToolTip(0, label);
             track_rows.emplace(item, static_cast<int>(i));
+            if (graph_channels) object_rows[track.target].push_back(item);
         }
         std::map<QTreeWidgetItem*, TrackId> pairs;
         if (!graph_channels)
@@ -3305,6 +3439,7 @@ struct AnimationPanel::State {
         if (index >= 0)
             channels->setCurrentIndex(index);
         highlight_channel();
+        mark_selection();
     }
     /// Puts X and Y rows of one property below a shared row when both are listed.
     void pair_rows(QTreeWidgetItem& group, int count, std::map<QTreeWidgetItem*, TrackId>& pairs, const auto& include) {
@@ -5141,15 +5276,23 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     };
     auto* sheet = new TimelineSplit(s.dope_scroll);
     s.dope_scroll->setFrameShape(QFrame::NoFrame);
-    auto* channel_pane = new QWidget(sheet);
+    auto* channel_pane = new ChannelPane(sheet);
     channel_pane->setMinimumWidth(TimelineLayout::channel_min_width);
     s.timeline->setMinimumWidth(TimelineLayout::timeline_min_width);
     auto* channel_column = new QVBoxLayout(channel_pane);
     channel_column->setContentsMargins(0, 0, 0, 0);
     channel_column->setSpacing(0);
-    channel_column->addWidget(transport_bar);
+    // The bars lie above the list, so they can stay in view while the rows scroll.
+    channel_column->addSpacing(TimelineLayout::header_height);
+    auto* channel_header = new QWidget(channel_pane);
+    channel_header->setAutoFillBackground(true);
+    channel_pane->header = channel_header;
+    auto* header_column = new QVBoxLayout(channel_header);
+    header_column->setContentsMargins(0, 0, 0, 0);
+    header_column->setSpacing(0);
+    header_column->addWidget(transport_bar);
     // A fixed bar keeps the channel rows level with their keys.
-    auto* overview_bar = new QWidget(channel_pane);
+    auto* overview_bar = new QWidget(channel_header);
     overview_bar->setFixedHeight(TimelineLayout::row_height);
     auto* overview_row = new QHBoxLayout(overview_bar);
     overview_row->setContentsMargins(0, 0, 0, 0);
@@ -5181,7 +5324,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     filter_tool->setMenu(filters);
     filter_tool->setPopupMode(QToolButton::InstantPopup);
     overview_bar->setProperty("timelineControls", true);
-    channel_column->addWidget(overview_bar);
+    header_column->addWidget(overview_bar);
     connect(s.overview, &QPushButton::clicked, this, [&s] {
         if (s.data) s.viewport.select_object(s.id);
     });
@@ -5191,12 +5334,19 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     sheet->addWidget(channel_pane);
     sheet->addWidget(s.timeline);
     s.dope_scroll->setWidget(sheet);
-    connect(s.hierarchy, &QTreeWidget::currentItemChanged, this, [&s, sheet](auto* item) {
+    auto* pinned_ruler = new PinnedRuler(*s.timeline);
+    const auto pin_header = [&s, channel_pane, pinned_ruler] {
+        const int scrolled = s.graph_channels ? 0 : s.dope_scroll->verticalScrollBar()->value();
+        channel_pane->pin(scrolled);
+        pinned_ruler->pin(scrolled);
+    };
+    connect(s.dope_scroll->verticalScrollBar(), &QScrollBar::valueChanged, this, pin_header);
+    s.timeline->resized = pin_header;
+    connect(s.hierarchy, &QTreeWidget::currentItemChanged, this, [&s](auto* item) {
         if (!item || !s.hierarchy->hasFocus() || !s.dope_scroll->isVisible()) return;
         const auto rect = s.hierarchy->visualItemRect(item);
         if (rect.isEmpty()) return;
-        const auto point = s.hierarchy->viewport()->mapTo(sheet, rect.center());
-        s.dope_scroll->ensureVisible(point.x(), point.y(), 0, TimelineLayout::row_height);
+        s.scroll_to(rect.top(), rect.bottom() + 1);
     });
     auto* graph_split = new TimelineSplit(tabs);
     s.graph_page = graph_split;
@@ -5227,9 +5377,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         channel_tree->shared_scroll = !graph;
         channel_tree->setVerticalScrollBarPolicy(graph ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
         if (!graph) channel_tree->verticalScrollBar()->setValue(0);
+        pin_header();
         s.refresh_channels();
         s.draw();
-
+        s.show_selection_later();
     });
     s.channels->hide();
     layout->addWidget(tabs, 1);
@@ -5729,7 +5880,13 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     // character, so a click there must not remove the other rows.
     connect(s.hierarchy, &QTreeWidget::itemClicked, this, [&s] {
         if (!s.animating() || s.selected_only->isChecked()) return;
-        if (const auto objects = s.selected_row_objects(); !objects.empty()) s.viewport.select_objects(objects);
+        const auto objects = s.selected_row_objects();
+        if (objects.empty()) return;
+        s.viewport.select_objects(objects);
+        // The clicked row is already in view, so the list stays where it is.
+        const auto selected = s.viewport.selected_objects();
+        s.inspected_selection.assign(selected.begin(), selected.end());
+        s.mark_selection();
     });
     for (auto* filter : {s.selected_only, s.animated_only})
         connect(filter, &QCheckBox::toggled, this, [&s] {
@@ -6700,8 +6857,140 @@ bool AnimationPanel::exercise_target_turn() {
     return true;
 }
 
+bool AnimationPanel::exercise_selection_rows() {
+    const auto fail = [](int line) { qWarning() << "Selection rows failed" << line; return false; };
+    auto& s = *state_;
+    s.viewport.new_project();
+    auto& project = s.viewport.document();
+    const auto picture = project.execute(RegisterAsset{"follow.png", {}});
+    if (!picture) return fail(__LINE__);
+    // Many animated bones, one with a slot and artwork, and one bone without keys.
+    constexpr std::size_t bones = 30;
+    std::vector<ProjectCommand> commands{CreateObject{"Follow rig", {}, {}, {}, SkeletonDefinition{}}};
+    for (std::size_t i = 0; i < bones; ++i)
+        commands.emplace_back(CreateObject{"Follow " + std::to_string(i), rig_transaction_ref(0), {}, {}, BoneDefinition{}});
+    commands.emplace_back(CreateObject{"Still", rig_transaction_ref(0), {}, {}, BoneDefinition{}});
+    commands.emplace_back(CreateObject{"Follow child", rig_transaction_ref(bones), {}, {}, BoneDefinition{}});
+    commands.emplace_back(CreateObject{"Follow slot", rig_transaction_ref(bones), {}, {}, SlotDefinition{}});
+    commands.emplace_back(CreateObject{"Follow art", rig_transaction_ref(bones + 3), {}, picture->created_assets.front(),
+                                       RegionDefinition{.dimensions = {4, 4}}});
+    const auto made = project.execute(commands);
+    if (!made) return fail(__LINE__);
+    const auto& ids = made->created_objects;
+    const auto still = ids[bones + 1], child = ids[bones + 2], slot = ids[bones + 3], art = ids[bones + 4], last = ids[bones];
+    constexpr auto end = animation_ticks_per_second;
+    AnimationDefinition clip{ids[0], end, 24};
+    std::uint64_t key = 0;
+    const auto animate = [&](ObjectId bone) {
+        clip.tracks.push_back({bone, AnimationChannel::translation_x, {{++key, 0, 0.0}}});
+        clip.tracks.push_back({bone, AnimationChannel::rotation, {{++key, 0, 0.0}, {++key, end, 1.0}}});
+    };
+    for (std::size_t i = 1; i <= bones; ++i) animate(ids[i]);
+    animate(child);
+    if (!project.execute(CreateObject{"Follow clip", {}, {}, {}, std::move(clip)})) return fail(__LINE__);
+    auto* tabs = findChild<QTabWidget*>();
+    tabs->setCurrentWidget(s.dope_scroll);
+    const auto settle = [&] {
+        refresh();
+        for (int pass = 0; pass < 3; ++pass) QCoreApplication::processEvents();
+    };
+    // Opening Animate shows the object that was selected before.
+    s.viewport.select_object(last);
+    settle();
+    if (!s.actions.invoke("workspace.animation") || !s.animating() || !s.actions.invoke("animation.expand_all")) return fail(__LINE__);
+    settle();
+    auto& tree = static_cast<DopesheetChannels&>(*s.hierarchy);
+    auto* bar = s.dope_scroll->verticalScrollBar();
+    const auto row_of = [&](ObjectId object) {
+        const auto rows = s.rows_of(object);
+        return rows.size() == 1 ? tree.visualItemRect(rows[0]).top() / TimelineLayout::row_height : -1;
+    };
+    const auto marked = [&](std::vector<int> rows) { return tree.selection_rows == rows && s.timeline->selection_rows == rows; };
+    // The object row and its two channels are below the pinned bars.
+    const auto in_view = [&](ObjectId object) {
+        const auto top = row_of(object) * TimelineLayout::row_height;
+        return bar->value() <= top &&
+            top + 3 * TimelineLayout::row_height <= bar->value() + s.dope_scroll->viewport()->height() - TimelineLayout::header_height;
+    };
+    if (bar->maximum() <= 0 || !in_view(last) || !marked({row_of(last)}) || row_of(last) < 0) return fail(__LINE__);
+    const auto select = [&](ObjectId object) { s.viewport.select_object(object); settle(); };
+    const auto revision = project.revision();
+    const auto channel = s.selected_tracks;
+    select(ids[1]);
+    if (!in_view(ids[1]) || !marked({row_of(ids[1])}) || s.selected_tracks != channel) return fail(__LINE__);
+    if (bar->value() % TimelineLayout::row_height != 0) return fail(__LINE__);
+    // A visible row does not move the list, and a bone without keys marks nothing.
+    const auto place = bar->value();
+    select(ids[2]);
+    if (bar->value() != place || !marked({row_of(ids[2])})) return fail(__LINE__);
+    select(still);
+    if (bar->value() != place || !marked({})) return fail(__LINE__);
+    // Artwork and slots without keys show their bone. Several objects are all marked.
+    for (const auto object : {art, slot}) {
+        select(ids[1]);
+        select(object);
+        if (!in_view(last) || !marked({row_of(last)})) return fail(__LINE__);
+    }
+    s.viewport.select_objects({ids[1], ids[3]});
+    settle();
+    if (!marked({row_of(ids[1]), row_of(ids[3])})) return fail(__LINE__);
+    // A folded group stands for the parts inside it and stays folded.
+    s.rows_of(last).front()->setExpanded(false);
+    select(child);
+    if (row_of(child) != row_of(last) || !marked({row_of(last)}) || s.rows_of(last).front()->isExpanded()) return fail(__LINE__);
+    s.rows_of(last).front()->setExpanded(true);
+    settle();
+    if (row_of(child) == row_of(last) || !marked({row_of(child)})) return fail(__LINE__);
+    // Locked channels keep their place.
+    select(ids[1]);
+    if (!s.actions.invoke("animation.lock_channels")) return fail(__LINE__);
+    settle();
+    const auto locked_place = bar->value();
+    select(last);
+    if (bar->value() != locked_place || !marked({row_of(last)}) || !s.actions.invoke("animation.lock_channels")) return fail(__LINE__);
+    // The ruler and the buttons stay at the top of a scrolled list, and the ruler still moves the playhead.
+    settle();
+    select(ids[1]);
+    select(last);
+    auto* pinned = s.timeline->findChild<QWidget*>("dynamo.timeline.pinned_ruler");
+    auto* transport = findChild<QWidget*>("dynamo.timeline.transport");
+    const auto view_top = s.dope_scroll->viewport()->mapToGlobal(QPoint()).y();
+    if (bar->value() <= 0 || !pinned || pinned->isHidden() || pinned->width() != s.timeline->width() || !transport ||
+        pinned->mapToGlobal(QPoint()).y() != view_top || transport->mapToGlobal(QPoint()).y() != view_top) return fail(__LINE__);
+    QImage ruler(pinned->size(), QImage::Format_RGB32), sheet(s.timeline->size(), QImage::Format_RGB32);
+    pinned->render(&ruler);
+    bar->setValue(0);
+    QCoreApplication::processEvents();
+    if (!pinned->isHidden()) return fail(__LINE__);
+    s.timeline->render(&sheet);
+    if (ruler != sheet.copy(ruler.rect())) return fail(__LINE__);
+    select(ids[1]);
+    select(last);
+    const QPointF at(s.timeline->x(end / 2), 10);
+    for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type, at, pinned->mapToGlobal(at), Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+        QCoreApplication::sendEvent(pinned, &event);
+    }
+    if (s.playback.time() != end / 2) return fail(__LINE__);
+    // Graph has no object rows, so the channels of the object are marked.
+    tabs->setCurrentWidget(s.graph_page);
+    settle();
+    if (tree.selection_rows.size() != 2 || transport->mapToGlobal(QPoint()).y() != s.graph_page->mapToGlobal(QPoint()).y() ||
+        !tree.viewport()->rect().contains(tree.visualItemRect(s.rows_of(last).front()))) return fail(__LINE__);
+    tabs->setCurrentWidget(s.dope_scroll);
+    settle();
+    if (!in_view(last) || project.revision() != revision) return fail(__LINE__);
+    s.seek(0);
+    if (!s.actions.invoke("workspace.rigging")) return fail(__LINE__);
+    settle();
+    qInfo("Selection rows verified marks, scrolling, folded groups, artwork, the lock, the pinned ruler and Graph");
+    return true;
+}
+
 bool AnimationPanel::exercise_row_controls() {
     const auto fail = [](int line) { qWarning() << "Channel row controls failed" << line; return false; };
+    if (!exercise_selection_rows()) return fail(__LINE__);
     auto& s = *state_;
     using Key = ChannelRowState::Key;
     s.viewport.new_project();
@@ -6781,6 +7070,9 @@ bool AnimationPanel::exercise_row_controls() {
                 s.timeline->mapToGlobal(QPoint(0, s.timeline->lane_center(i))).y()) return fail(__LINE__);
     }
     // Every second row has the lighter background, in the list and beside its keys.
+    s.viewport.select_object({});
+    refresh();
+    s.dope_scroll->verticalScrollBar()->setValue(0);
     QImage list(tree.viewport()->size(), QImage::Format_RGB32), keys(s.timeline->size(), QImage::Format_RGB32);
     tree.viewport()->render(&list);
     s.timeline->render(&keys);
@@ -7068,9 +7360,18 @@ void AnimationPanel::refresh() {
     }
     if (!source_changed && s.revision == project.revision()) {
         s.refresh_add_property();
-        if (selection_changed && s.selected_only->isChecked()) {
-            s.refresh_channels();
-            s.draw();
+        if (selection_changed) {
+            if (s.selected_only->isChecked()) {
+                s.refresh_channels();
+                s.draw();
+            } else {
+                // An object row that was clicked before no longer stands for the selection.
+                const QSignalBlocker block(s.hierarchy);
+                for (auto* item : s.hierarchy->selectedItems())
+                    if (item->data(0, Qt::UserRole).isValid()) item->setSelected(false);
+                s.mark_selection();
+            }
+            s.show_selection();
         }
         return;
     }
@@ -7113,6 +7414,7 @@ void AnimationPanel::refresh() {
         s.timer.start(16);
         s.draw();
     }
+    if (selection_changed) s.show_selection_later();
 }
 
 void AnimationPanel::trace_ffd_cold_state(const char* phase) const {

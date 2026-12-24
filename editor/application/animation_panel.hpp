@@ -35,6 +35,7 @@ class AnimationPanel final : public QDockWidget {
     void offer_setup_preview(bool offered);
     [[nodiscard]] bool exercise_setup_preview();
     [[nodiscard]] bool exercise_row_controls();
+    [[nodiscard]] bool exercise_selection_rows();
     [[nodiscard]] bool exercise_target_turn();
     /// Reports the current clip name now and after every change. The name is empty without a clip.
     void on_clip_change(std::function<void(const QString&)> callback);
