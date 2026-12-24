@@ -4582,7 +4582,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             set_display_preferences(preferences);
             if (preferences.motion_path && selected_.empty())
                 show_notice(QStringLiteral("Select a bone, an image or a constraint to see its way through the clip."));
-        }, InputContext::viewport, EditorMode::animate, {}, shown(&DisplayPreferences::motion_path));
+        }, InputContext::global, EditorMode::animate, {}, shown(&DisplayPreferences::motion_path));
     add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; },
         InputContext::viewport, {}, {}, [this] { return world_axes_; });
     add("editor.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; },

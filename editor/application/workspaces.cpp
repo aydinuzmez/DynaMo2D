@@ -1308,6 +1308,18 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         key_action(Qt::Key_F6, Qt::NoModifier) != "workspace.mesh_editing" ||
         key_action(Qt::Key_F7, Qt::NoModifier) != "workspace.weight_painting" ||
         key_action(Qt::Key_F8, Qt::NoModifier) != "workspace.animation") return fail(__LINE__);
+    if (!ui::find_menu_action(view, "viewport.motion_path")->text().endsWith("\tM") ||
+        !ui::find_menu_action(view, "animation.ghosting")->text().endsWith("\tO")) return fail(__LINE__);
+    // The motion path and the ghosts switch from the viewport and from the keys below it.
+    for (const auto context : {input::InputContext::viewport, input::InputContext::dopesheet, input::InputContext::graph}) {
+        const QKeyEvent path_key(QEvent::KeyPress, Qt::Key_M, Qt::NoModifier, "m");
+        const QKeyEvent ghost_key(QEvent::KeyPress, Qt::Key_O, Qt::NoModifier, "o");
+        const auto* path = shortcuts.match(path_key, context);
+        const auto* ghosts = shortcuts.match(ghost_key, context);
+        if (!path || path->id != "viewport.motion_path" || path->required_mode != input::EditorMode::animate ||
+            !ghosts || ghosts->id != "animation.ghosting" || ghosts->required_mode != input::EditorMode::animate)
+            return fail(__LINE__);
+    }
     auto custom_profile = input::ShortcutProfile::import_text("--- Tools ---\nTranslate Tool: shift + V\n");
     if (!custom_profile.diagnostics.empty()) return fail(__LINE__);
     input::ShortcutManager custom_shortcuts(actions, custom_profile);

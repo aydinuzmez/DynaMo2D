@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `M` shows or hides the motion path and `O` the ghosts in Animate. The ghost row of the View menu has a check mark while the ghosts are on (#319).
 - The View menu shows the rows of the open tab only. In Animate, Show Motion Path and the ghosts are at the top (#319).
 - Ghost poses use the shown skin and the controls of a linked character. Before, they showed the plain rig (#319).
 - Motion Path in the View button shows the way of the selected part through the open clip in Animate, with one dot per frame, larger dots at keys and a ring at the playhead. It is off at first (#319).

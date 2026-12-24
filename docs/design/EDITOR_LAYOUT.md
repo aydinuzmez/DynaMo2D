@@ -262,7 +262,7 @@ the viewport and never covers the artwork.
 - The **View** button holds display switches, camera commands and image reload. Rows that belong to one kind of work show
   only in its tab: the motion path and the ghosts at the top in Animate, the reference image in Rig, and the mesh checks in
   Mesh and with the point and warp tools of Animate. The rows of every tab keep their order. A row that is only
-  unavailable for the moment, such as Frame Selection, stays visible.
+  unavailable for the moment, such as Frame Selection, stays visible. Each row shows its shortcut.
 
 ## Animation panel
 

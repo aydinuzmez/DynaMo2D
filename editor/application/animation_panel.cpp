@@ -6030,7 +6030,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         input::InputContext::global, false, false, [&s](input::Trigger) {
             s.ghosting = !s.ghosting;
             s.viewport.ghosting(s.ghosting);
-        }, {}, input::EditorMode::animate});
+        }, {}, input::EditorMode::animate, [&s] { return s.ghosting; }});
     add("animation.ghost_options", "Ghost Skeleton Options", {}, {}, [&s] { s.open_ghost_settings(); },
         input::EditorMode::animate);
     add("animation.mix_preview", "Preview Animation Mix", {}, {}, [&s] { s.preview_mix(); }, input::EditorMode::animate);

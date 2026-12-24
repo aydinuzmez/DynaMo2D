@@ -555,6 +555,14 @@ void ToolStrip::sync_shortcut_hints(const input::ShortcutManager& shortcuts) {
         button->defaultAction()->setToolTip((hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint) + needs);
         button->setAccessibleDescription(hint.isEmpty() ? label : label + QStringLiteral(". Shortcut: ") + hint);
     }
+    // A tab puts the shortcut in the right column of the menu.
+    for (const auto& item : input::view_items) {
+        auto* action = item.id ? ui::find_menu_action(*view_menu_, text(item.id)) : nullptr;
+        if (!action) continue;
+        const auto label = action->text().section(QLatin1Char('\t'), 0, 0);
+        const auto hint = shortcuts.binding_text(text(item.id));
+        action->setText(hint.isEmpty() ? label : label + QLatin1Char('\t') + hint);
+    }
 }
 
 QString ToolStrip::guidance() const {

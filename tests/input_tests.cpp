@@ -31,6 +31,8 @@ TEST(Input, BuiltInProfileAndRoundTrip) {
     EXPECT_EQ(find(profile, "Deselect").bindings.size(), 2U);
     EXPECT_EQ(find(profile, "Setup/Animate Mode").original, (QStringList{"cmd + TAB", "cmd + E"}));
     EXPECT_EQ(find(profile, "editor.command_search").original, QStringList{"cmd + K"});
+    EXPECT_EQ(find(profile, "Motion Path").original, QStringList{"M"});
+    EXPECT_EQ(find(profile, "Ghosting").original, QStringList{"O"});
     EXPECT_TRUE(find(profile, "Local Axes").bindings.empty());
     EXPECT_EQ(find(profile, "Local Axes").original, QStringList{});
     const auto copy = ShortcutProfile::deserialize(profile.serialize());

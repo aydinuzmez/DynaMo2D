@@ -520,7 +520,9 @@
     {
       "category": "Ghosting",
       "action": "Ghosting",
-      "bindings": []
+      "bindings": [
+        "O"
+      ]
     },
     {
       "category": "Keying",
@@ -627,6 +629,13 @@
       "action": "Bone Names",
       "bindings": [
         "cmd + shift + opt + B"
+      ]
+    },
+    {
+      "category": "Options",
+      "action": "Motion Path",
+      "bindings": [
+        "M"
       ]
     },
     {
