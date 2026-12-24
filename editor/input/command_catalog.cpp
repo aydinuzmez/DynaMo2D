@@ -166,6 +166,7 @@ constexpr Row homes[] = {
     {"mesh.drag_vertex_uv", CommandHome::controls},
     {"mesh.edit", CommandHome::controls},
     {"mesh.edit_warp_lattice", CommandHome::controls},
+    {"mesh.fill", CommandHome::viewport_tools},
     {"mesh.from_region", CommandHome::viewport_tools},
     {"mesh.generate_hull", CommandHome::controls},
     {"mesh.preview_boundary_weld", CommandHome::panels},

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fill in the Mesh tab adds even points inside a mesh and shows them on the character before Apply. Weights and keys of the mesh stay. Trace now gives the outline only (#313).
 - The Mesh tab shows only the buttons that fit the selection: Make mesh and Trace for an image, Points and Edges for a mesh. Warp grids and FFD offsets open from the Inspector, and the other mesh commands are under More Commands (#313).
 - Points in the Mesh tab replaces Vertices and Add point. A click adds a point, a drag moves it, and a double click or `Delete` removes it. The picture stays still while a point slides over it, and thin lines show the triangles that a click will make (#313).
 - Removing a mesh point no longer leaves a hole. Adding, moving or removing a point rebuilds the triangles inside the outline, live during a drag, and a point can be dragged past the others. Keys and weights of a removed point go with it, in one undo step (#313).

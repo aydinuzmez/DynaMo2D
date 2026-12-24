@@ -4241,7 +4241,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             QStringLiteral("tool.translate"), QStringLiteral("tool.rotate"), QStringLiteral("tool.scale"),
             QStringLiteral("tool.shear"), QStringLiteral("tool.create"), QStringLiteral("tool.weights"),
             QStringLiteral("mesh.viewport_vertices"), QStringLiteral("mesh.viewport_edges"),
-            QStringLiteral("mesh.viewport_warp"), QStringLiteral("mesh.trace_image"),
+            QStringLiteral("mesh.viewport_warp"), QStringLiteral("mesh.trace_image"), QStringLiteral("mesh.fill"),
             QStringLiteral("viewport.grid"), QStringLiteral("viewport.overlays"),
             QStringLiteral("editor.options.show_bones"), QStringLiteral("editor.options.bone_names"),
             QStringLiteral("viewport.wireframe"), QStringLiteral("viewport.filter"),
@@ -4420,10 +4420,12 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, EditorMode::setup, [this] { return can_drag_vertex_uv(); });
     add("mesh.attachment_uv", "Texture Mapping", {}, {}, [this] { if (edit_attachment_uv_) edit_attachment_uv_(); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
-    add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(false); },
+    add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::trace); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
-    add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(true); },
+    add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::hull); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
+    add("mesh.fill", "Fill Mesh with Points…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::fill); },
+        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; });
     add("ffd.foldover_overlay", "Toggle FFD Foldover Diagnostics", {}, {}, [this] {
         ffd_foldover_overlay_ = !ffd_foldover_overlay_;
         schedule_draw();

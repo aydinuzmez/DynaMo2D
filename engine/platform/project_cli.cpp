@@ -80,6 +80,24 @@ ProjectCommand command_from(const Json& data) {
         return SplitMeshFace{object(), unsigned_number(data.at("topology_revision")), {face.scope, face.sequence},
                              point(data.at("position")), refresh()};
     }
+    if (type == "mesh_reshape") {
+        fields(data, {"type", "id", "topology_revision", "points", "triangles"});
+        if (!data.at("points").is_array() || !data.at("triangles").is_array())
+            throw BadInput{"Expected arrays of mesh points and triangles"};
+        ReshapeMesh command{object(), unsigned_number(data.at("topology_revision")), {}, {}};
+        for (const auto& value : data.at("points")) {
+            const bool kept = value.is_object() && value.contains("vertex");
+            fields(value, {kept ? "vertex" : "position"});
+            command.points.push_back(kept ? MeshShapePoint{vertex_id(value.at("vertex")), {}}
+                                          : MeshShapePoint{{}, point(value.at("position"))});
+        }
+        for (const auto& value : data.at("triangles")) {
+            if (!value.is_array() || value.size() != 3) throw BadInput{"Expected three places in the point list"};
+            command.triangles.push_back({static_cast<std::size_t>(unsigned_number(value[0])),
+                static_cast<std::size_t>(unsigned_number(value[1])), static_cast<std::size_t>(unsigned_number(value[2]))});
+        }
+        return command;
+    }
     if (type == "mesh_add_face") {
         fields(data, {"type", "id", "topology_revision", "vertices"});
         const auto& vertices = data.at("vertices");

@@ -450,9 +450,29 @@ ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_contour
     return result;
 }
 
+namespace {
+MeshGeometry without_inner_points(MeshGeometry mesh) {
+    std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
+    for (const auto& face : mesh.triangles)
+        for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(face.vertices[i], face.vertices[(i + 1) % 3])];
+    std::set<MeshVertexId> outline;
+    for (const auto& [side, count] : uses)
+        if (count == 1) outline.insert({side.first, side.second});
+    auto kept = mesh.vertices;
+    std::erase_if(kept, [&](const MeshVertex& vertex) { return !outline.contains(vertex.id); });
+    // An outline that touches itself, such as the grid of a noisy image, keeps its points.
+    const auto triangles = refresh_mesh_triangles(mesh.vertices, mesh.triangles, kept);
+    if (!triangles) return mesh;
+    mesh.vertices = std::move(kept);
+    mesh.triangles.clear();
+    for (const auto& corners : *triangles) mesh.triangles.push_back({{1, mesh.triangles.size() + 1}, corners});
+    return mesh;
+}
+} // namespace
+
 ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
     std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,
-    std::uint32_t resolution, std::uint8_t threshold, bool convex_hull) {
+    std::uint32_t resolution, std::uint8_t threshold, bool convex_hull, bool inner_points) {
     if (!width || !height || rgba.size() / 4 / width < height || !threshold ||
         resolution < 2 || resolution > 64 || !std::ranges::all_of(crop, [](double coordinate) {
             return std::isfinite(coordinate) && coordinate >= 0 && coordinate <= 1;
@@ -511,7 +531,8 @@ ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
         const auto shape = sample(cells(pixel_columns), cells(pixel_rows));
         if (std::ranges::none_of(shape.visible, [](auto cell) { return cell != 0; }))
             return invalid(ProjectErrorCode::malformed, "No sampled image coverage reaches the alpha threshold");
-        if (auto outline = detail::outline_mesh(shape, resolution)) return std::move(*outline);
+        if (auto outline = detail::outline_mesh(shape, resolution))
+            return inner_points ? std::move(*outline) : without_inner_points(std::move(*outline));
     }
     const auto grid = sample(columns, rows);
     for (std::uint32_t y = 0; y < rows; ++y) {
@@ -527,7 +548,7 @@ ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
     }
     if (vertices.empty())
         return invalid(ProjectErrorCode::malformed, "No sampled image coverage reaches the alpha threshold");
-    if (!convex_hull) return result;
+    if (!convex_hull) return inner_points ? std::move(result) : without_inner_points(std::move(result));
 
     // Monotone chain on integer grid coordinates. Collinear corners stay off the hull.
     std::vector<GridPoint> hull;

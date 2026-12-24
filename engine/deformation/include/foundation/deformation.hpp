@@ -83,7 +83,7 @@ class CompiledMesh {
 /// Rebuild the triangles of a mesh after points were moved or removed. `before` and `triangles` describe the mesh as it
 /// was, `vertices` the points that remain, at their new places. The outline, the holes and `edges` are kept, and the
 /// triangles inside get angles that are as even as possible. Points that no triangle used stay unused. A removed outline
-/// point joins its neighbors. Refused when the outline or an edge would cross something, or a point would lie outside.
+/// point joins its neighbors. A vertex that `before` does not have is a new point inside. Refused when the outline or an edge would cross something, or a point would lie outside.
 [[nodiscard]] ProjectResult<std::vector<std::array<MeshVertexId, 3>>> refresh_mesh_triangles(
     std::span<const MeshVertex> before, std::span<const MeshTriangle> triangles, std::span<const MeshVertex> vertices,
     std::span<const std::array<MeshVertexId, 2>> edges = {});
@@ -93,15 +93,26 @@ class CompiledMesh {
 [[nodiscard]] std::optional<Transform2D> mesh_uv_map(
     std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position);
 
+/// The corners of the triangle at a position with their shares, which add up to one. Outside the mesh they belong to the
+/// closest place of its border. Empty for a mesh without usable triangles.
+using MeshShares = std::array<std::pair<MeshVertexId, double>, 3>;
+[[nodiscard]] std::optional<MeshShares> mesh_shares(
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position);
+
+/// Places for new points inside a mesh, in even rows with `detail` steps along its longer side. They keep a distance to the
+/// outline and to the points that are there, so a second call with the same detail adds hardly any.
+[[nodiscard]] std::vector<Vector2> mesh_fill_points(
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, std::uint32_t detail);
+
 /// Sample straight-alpha RGBA within a normalized crop. Generate a mesh that follows the outline of the visible
 /// pixels with a small margin and covers all of them, or the convex hull of a grid of `resolution` steps.
 /// Holes and islands stay when they are clearly larger than the margin. An image with no more pixels than steps
 /// gives an exact grid. Many small specks, or an outline that would cross itself, give a grid of `resolution` steps.
-/// The same input gives the same mesh.
+/// The same input gives the same mesh. Without `inner_points` only the points of the outline and the holes stay.
 /// Positions and UVs are region-local.
 [[nodiscard]] ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
     std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,
-    std::uint32_t resolution, std::uint8_t threshold, bool convex_hull);
+    std::uint32_t resolution, std::uint8_t threshold, bool convex_hull, bool inner_points = true);
 
 /// Prepare region-derived geometry, attachment and compatible skin mappings for one guarded edit.
 [[nodiscard]] ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& project, ObjectId region,

@@ -279,7 +279,7 @@ std::string step_name(std::span<const ProjectCommand> commands, const Journal& j
         "Assign Asset", "Edit", "Duplicate Bone", "Duplicate Rig", "Duplicate Hierarchy",
         "Make Character Unique", "Edit Animation Keys", "Duplicate Animation", "Edit Mesh Vertices",
         "Split Mesh Edge", "Flip Mesh Edge", "Add Mesh Vertex", "Add Mesh Face", "Remove Mesh Elements",
-        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset", "Add Mesh Point"};
+        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset", "Add Mesh Point", "Reshape Mesh"};
     const auto joined = [](std::string_view verb, std::string_view noun) {
         return std::string(verb) + ' ' + std::string(noun);
     };
@@ -884,16 +884,20 @@ struct Project::State::Draft {
         if (auto applied = apply(UpdateRig{command.mesh, std::move(updated)}, true); !applied) return applied;
         return follow_character_weights(command.mesh);
     }
-    /// Fits the triangles to the vertices of a mesh that changed since `before`. Faces that stay keep their identity and place.
+    /// Fits the triangles to the vertices of a mesh that changed since `before`.
     [[nodiscard]] ProjectResult<void> refresh_faces(MeshDefinition& mesh, const MeshDefinition& before) {
         const auto rebuilt = refresh_mesh_triangles(before.vertices, before.triangles, mesh.vertices);
         if (!rebuilt) return std::unexpected(rebuilt.error());
+        return replace_faces(mesh, *rebuilt);
+    }
+    /// Gives a mesh other faces. A face with the same corners as before keeps its identity and place.
+    [[nodiscard]] ProjectResult<void> replace_faces(MeshDefinition& mesh, std::span<const std::array<MeshVertexId, 3>> faces) {
         const auto unordered = [](std::array<MeshVertexId, 3> corners) {
             std::ranges::sort(corners);
             return corners;
         };
         std::map<std::array<MeshVertexId, 3>, std::array<MeshVertexId, 3>> wanted;
-        for (const auto& corners : *rebuilt) wanted.emplace(unordered(corners), corners);
+        for (const auto& corners : faces) wanted.emplace(unordered(corners), corners);
         auto previous = std::exchange(mesh.triangles, {});
         for (auto& face : previous) {
             const auto found = wanted.find(unordered(face.vertices));
@@ -904,7 +908,7 @@ struct Project::State::Draft {
             wanted.erase(found);
             mesh.triangles.push_back(face);
         }
-        for (const auto& corners : *rebuilt) {
+        for (const auto& corners : faces) {
             if (!wanted.contains(unordered(corners))) continue;
             const auto id = next_mesh_identity(mesh);
             if (!id) return fail(exhausted, "Mesh identity space exhausted");
@@ -1188,6 +1192,69 @@ struct Project::State::Draft {
         const std::array offsets{std::pair{ids[0], shares[0]}, std::pair{ids[1], shares[1]}, std::pair{ids[2], shares[2]}};
         if (auto kept = blend_character_weights(command.mesh, new_vertex, offsets); !kept) return kept;
         return blend_ffd_offset(command.mesh, new_vertex, offsets);
+    }
+    [[nodiscard]] ProjectResult<void> apply(const ReshapeMesh& command) {
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        const auto before = *mesh;
+        std::set<MeshVertexId> kept;
+        std::vector<MeshVertexId> ids;
+        std::vector<std::pair<MeshVertexId, std::vector<std::pair<MeshVertexId, double>>>> fresh;
+        for (const auto& point : command.points) {
+            if (point.keep) {
+                if (std::ranges::find(before.vertices, point.keep, &MeshVertex::id) == before.vertices.end())
+                    return fail(invalid_reference, "Mesh vertex to keep does not exist");
+                if (!kept.insert(point.keep).second) return fail(duplicate, "The mesh shape repeats a vertex");
+                ids.push_back(point.keep);
+                continue;
+            }
+            if (!std::isfinite(point.position.x) || !std::isfinite(point.position.y))
+                return fail(malformed, "A point has no valid position");
+            const auto map = mesh_uv_map(before.vertices, before.triangles, point.position);
+            const auto shares = mesh_shares(before.vertices, before.triangles, point.position);
+            if (!map || !shares) return fail(malformed, "The mesh has no faces to take the new points from");
+            std::vector<std::pair<MeshVertexId, double>> corners;
+            std::vector<std::pair<const MeshVertex*, double>> blend;
+            for (const auto& [corner, share] : *shares) {
+                if (share <= 0) continue;
+                corners.emplace_back(corner, share);
+                blend.emplace_back(&*std::ranges::find(before.vertices, corner, &MeshVertex::id), share);
+            }
+            auto vertex = blended_vertex(blend);
+            if (!vertex) return std::unexpected(vertex.error());
+            const auto id = next_mesh_identity(*mesh);
+            if (!id) return fail(exhausted, "Mesh identity space exhausted");
+            vertex->id = {base.identity_scope, *id};
+            vertex->position = point.position;
+            vertex->uv = map->local_to_world(point.position);
+            ids.push_back(vertex->id);
+            fresh.emplace_back(vertex->id, std::move(corners));
+            mesh->vertices.push_back(std::move(*vertex));
+        }
+        std::vector<std::array<MeshVertexId, 3>> faces;
+        for (const auto& triangle : command.triangles) {
+            if (std::ranges::any_of(triangle, [&](std::size_t corner) { return corner >= ids.size(); }))
+                return fail(invalid_reference, "A face of the mesh shape uses an unknown point");
+            faces.push_back({ids[triangle[0]], ids[triangle[1]], ids[triangle[2]]});
+        }
+        if (faces.empty()) return fail(malformed, "A mesh shape needs a face");
+        if (auto replaced = replace_faces(*mesh, faces); !replaced) return replaced;
+        // The former vertices stay until the new ones have taken their share of everything that depends on them.
+        if (auto updated = apply(UpdateRig{command.mesh, std::move(*mesh)}, true); !updated) return updated;
+        for (const auto& [vertex, corners] : fresh) {
+            if (auto shared = blend_character_weights(command.mesh, vertex, corners); !shared) return shared;
+            if (auto shared = blend_ffd_offset(command.mesh, vertex, corners); !shared) return shared;
+        }
+        std::set<MeshVertexId> dropped;
+        for (const auto& vertex : before.vertices)
+            if (!kept.contains(vertex.id)) dropped.insert(vertex.id);
+        if (!dropped.empty()) {
+            if (auto cleared = remove_ffd_bindings(command.mesh, dropped); !cleared) return cleared;
+            auto rest = std::get<MeshDefinition>(object(command.mesh)->rig);
+            std::erase_if(rest.vertices, [&](const MeshVertex& vertex) { return dropped.contains(vertex.id); });
+            if (auto updated = apply(UpdateRig{command.mesh, std::move(rest)}, true); !updated) return updated;
+        }
+        return follow_character_weights(command.mesh);
     }
     [[nodiscard]] ProjectResult<void> apply(const SplitMeshEdge& command) {
         const auto record = object(command.mesh);

@@ -1168,8 +1168,9 @@ bool Viewport::can_generate_alpha_mesh() const {
 
 bool Viewport::editing_setup() const { return input_actions_ && input_actions_->mode() == input::EditorMode::setup; }
 
-QString Viewport::stage_image_trace(bool hull, int alpha_threshold, int detail) {
+QString Viewport::stage_image_trace(MeshShape shape, int alpha_threshold, int detail) {
     cancel_image_trace();
+    if (shape == MeshShape::fill) return stage_mesh_fill(detail);
     scene_.prepare();
     if (!editing_setup() || !can_generate_alpha_mesh())
         return QStringLiteral("Select a visible image without a mesh.");
@@ -1178,7 +1179,7 @@ QString Viewport::stage_image_trace(bool hull, int alpha_threshold, int detail) 
     const auto& image = *scene_.images.at(item->texture);
     const auto record = document().object(target);
     auto generated = mesh_from_alpha(image.rgba, image.width, image.height, std::get<RegionDefinition>(record->rig).uv,
-                                     static_cast<std::uint32_t>(detail), static_cast<std::uint8_t>(alpha_threshold), hull);
+                                     static_cast<std::uint32_t>(detail), static_cast<std::uint8_t>(alpha_threshold), shape == MeshShape::hull, false);
     if (!generated) return QString::fromStdString(generated.error().detail);
     ImageTrace trace{{document().id(), document().revision()}, project_session(), target, previewed_character(),
                      std::move(*generated), {}, {}};
@@ -1198,11 +1199,78 @@ QString Viewport::stage_image_trace(bool hull, int alpha_threshold, int detail) 
     return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
 }
 
+QString Viewport::stage_mesh_fill(int detail) {
+    scene_.prepare();
+    const auto* item = editing_setup() ? mesh_tool_target(MeshTool::vertex) : nullptr;
+    const auto attachment = item ? document().object(item->id) : std::nullopt;
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    const auto record = binding ? document().object(binding->mesh) : std::nullopt;
+    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    if (!mesh) return QStringLiteral("Select a visible mesh.");
+    const auto points = mesh_fill_points(mesh->vertices, mesh->triangles, static_cast<std::uint32_t>(detail));
+    if (points.empty()) return QStringLiteral("No room for more points. More detail makes room.");
+    auto vertices = mesh->vertices;
+    for (const auto point : points) vertices.push_back({{0, vertices.size() + 1}, point, {}, {}});
+    const auto triangles = refresh_mesh_triangles(mesh->vertices, mesh->triangles, vertices);
+    if (!triangles) return QString::fromStdString(triangles.error().detail);
+    stage_reshape(*item, *record, vertices, *triangles);
+    const auto text = QStringLiteral("%1 more points · %2 triangles").arg(points.size()).arg(triangles->size());
+    const auto scope = write_scope(record->id);
+    return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
+}
+
+void Viewport::stage_reshape(const render::Item& item, const ObjectRecord& record, std::span<const MeshVertex> vertices,
+                             std::span<const std::array<MeshVertexId, 3>> triangles) {
+    const auto& mesh = std::get<MeshDefinition>(record.rig);
+    ImageTrace trace{{document().id(), document().revision(), "Reshape Mesh"}, project_session(), item.id, previewed_character(),
+                     {}, {}, {}};
+    trace.selection = selected_object();
+    trace.reshape = ReshapeMesh{record.id, mesh.topology_revision, {}, {}};
+    std::map<MeshVertexId, std::uint32_t> rows;
+    for (const auto& vertex : mesh.vertices) rows.emplace(vertex.id, static_cast<std::uint32_t>(rows.size()));
+    std::map<MeshVertexId, std::size_t> indices;
+    for (const auto& vertex : vertices) {
+        indices.emplace(vertex.id, trace.places.size());
+        const bool kept = vertex.id.scope != 0;
+        trace.reshape->points.push_back(kept ? MeshShapePoint{vertex.id, {}} : MeshShapePoint{{}, vertex.position});
+        if (kept) {
+            trace.places.push_back({{rows.at(vertex.id), 0, 0}, {1, 0, 0}});
+            continue;
+        }
+        ++trace.fresh;
+        const auto shares = mesh_shares(mesh.vertices, mesh.triangles, vertex.position);
+        if (!shares) return;
+        ImageTrace::Place place{};
+        std::array<Vector2, 3> corner;
+        for (std::size_t i = 0; i < 3; ++i) {
+            place.rows[i] = rows.at((*shares)[i].first);
+            corner[i] = mesh.vertices[place.rows[i]].position;
+        }
+        // Outside the mesh the shares go below zero, so that the point is drawn at its place and not on the border.
+        const auto one = corner[1] - corner[0], two = corner[2] - corner[0], way = vertex.position - corner[0];
+        const auto whole = one.x * two.y - one.y * two.x;
+        place.shares[1] = (way.x * two.y - way.y * two.x) / whole;
+        place.shares[2] = (one.x * way.y - one.y * way.x) / whole;
+        place.shares[0] = 1 - place.shares[1] - place.shares[2];
+        trace.places.push_back(place);
+    }
+    std::map<std::pair<std::size_t, std::size_t>, int> uses;
+    for (const auto& face : triangles) {
+        const std::array corners{indices.at(face[0]), indices.at(face[1]), indices.at(face[2])};
+        trace.reshape->triangles.push_back(corners);
+        for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(corners[i], corners[(i + 1) % 3])];
+    }
+    for (const auto& [edge, count] : uses) trace.edges.push_back({edge.first, edge.second, count == 1});
+    image_trace_ = std::move(trace);
+    schedule_draw();
+}
+
 bool Viewport::image_trace_ready() const {
     return image_trace_ && editing_setup() && image_trace_->session == project_session() &&
         image_trace_->context.document == scene_.document()->id() &&
         image_trace_->context.revision == scene_.document()->revision() &&
-        image_trace_->image == selected_image() && image_trace_->character == previewed_character();
+        (image_trace_->reshape ? image_trace_->selection == selected_object() : image_trace_->image == selected_image()) &&
+        image_trace_->character == previewed_character();
 }
 
 QString Viewport::apply_image_trace() {
@@ -1210,6 +1278,11 @@ QString Viewport::apply_image_trace() {
     // A rejected result is dropped too, so that the bar keeps showing the reason.
     const auto trace = std::move(*image_trace_);
     cancel_image_trace();
+    if (trace.reshape) {
+        const auto changed = document().execute(*trace.reshape, trace.context);
+        availability_dirty_ = true;
+        return changed ? QString{} : QString::fromStdString(changed.error().detail);
+    }
     const auto commands = mesh_from_region(document(), trace.image, &trace.geometry);
     if (!commands) return QString::fromStdString(commands.error().detail);
     const auto created = document().execute(*commands, trace.context);
@@ -1228,6 +1301,26 @@ void Viewport::draw_image_trace(double unit) {
     if (!image_trace_ready()) return;
     const auto item = std::ranges::find(scene_.items, image_trace_->image, &render::Item::id);
     if (item == scene_.items.end() || !item->visible || !item->mesh || item->mesh->vertices.empty()) return;
+    if (image_trace_->reshape) {
+        std::vector<Vector2> points;
+        points.reserve(image_trace_->places.size());
+        for (const auto& place : image_trace_->places) {
+            Vector2 point;
+            for (std::size_t i = 0; i < 3; ++i) {
+                if (place.rows[i] >= item->mesh->vertices.size()) return;
+                point = point + mesh_world(*item, place.rows[i]) * place.shares[i];
+            }
+            points.push_back(point);
+        }
+        std::vector<MeshLine> lines;
+        for (const auto& edge : image_trace_->edges) lines.push_back({points[edge.from], points[edge.to], edge.border});
+        draw_mesh_lines(lines, unit);
+        for (const auto point : std::span(points).last(image_trace_->fresh)) {
+            geometry_.disc(point, 4.5 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
+            geometry_.disc(point, 3.25 * unit, unit * 0.7, render::white);
+        }
+        return;
+    }
     // The drawn image is a rectangle, and the points are fractions of its sides.
     BoundingBox2D sides;
     for (const auto& vertex : item->mesh->vertices) sides.expand({vertex.x, vertex.y});
@@ -3243,25 +3336,34 @@ bool Viewport::shaping_mesh() const {
 }
 
 void Viewport::draw_mesh_lines(const render::Item& item, double unit) {
+    // A previewed shape draws the lines that will be there.
+    if (image_trace_ready() && image_trace_->reshape && image_trace_->image == item.id) return;
     const auto& indices = item.mesh->indices;
     std::map<std::pair<std::uint32_t, std::uint32_t>, int> uses;
     for (std::size_t i = 0; i < indices.size(); ++i)
         ++uses[std::minmax(indices[i], indices[i % 3 == 2 ? i - 2 : i + 1])];
+    std::vector<MeshLine> lines;
+    lines.reserve(uses.size());
+    for (const auto& [edge, count] : uses)
+        lines.push_back({mesh_world(item, edge.first), mesh_world(item, edge.second), count == 1});
+    draw_mesh_lines(lines, unit);
+}
+
+void Viewport::draw_mesh_lines(std::span<const MeshLine> lines, double unit) {
     const auto fringe = unit * 0.7;
     for (const bool border : {false, true})
-        for (const auto& [edge, count] : uses) {
-            if ((count == 1) != border) continue;
-            const auto from = mesh_world(item, edge.first), to = mesh_world(item, edge.second);
+        for (const auto& line : lines) {
+            if (line.border != border) continue;
             // The outline has the color of the outline around a selected image, as with a tool.
             if (border) {
-                geometry_.antialiased_line(from, to, 2 * unit, fringe, {0.055f, 0.76f, 0.62f, 1});
+                geometry_.antialiased_line(line.from, line.to, 2 * unit, fringe, {0.055f, 0.76f, 0.62f, 1});
                 continue;
             }
             // Dark and light dashes take turns, so that the line is readable on any artwork.
-            const auto way = to - from;
+            const auto way = line.to - line.from;
             const auto dashes = std::clamp(std::round(std::hypot(way.x, way.y) / (5 * unit)), 2.0, 160.0);
             for (double at = 0; at < dashes; ++at)
-                geometry_.antialiased_line(from + way * (at / dashes), from + way * ((at + 1) / dashes), 1.1 * unit, fringe,
+                geometry_.antialiased_line(line.from + way * (at / dashes), line.from + way * ((at + 1) / dashes), 1.1 * unit, fringe,
                     static_cast<int>(at) % 2 ? render::Color{1, 1, 1, 0.5f} : render::Color{0.004f, 0.006f, 0.01f, 0.5f});
         }
 }
@@ -3531,7 +3633,7 @@ void Viewport::draw_mesh_edit() {
             }
         }
         // The next point, with the lines that it brings.
-        if (outline_pointer_ && !mesh_gesture_ && !hovered && pressed_button_ == Qt::NoButton)
+        if (outline_pointer_ && !mesh_gesture_ && !hovered && !image_trace_ready() && pressed_button_ == Qt::NoButton)
             if (const auto point = new_mesh_point(*outline_pointer_)) {
                 for (const auto corner : joined_points(*point))
                     geometry_.antialiased_line(point->at, mesh_world(edited, corner), unit, unit * 0.7, {1, 1, 1, 0.75f});
@@ -6019,7 +6121,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             trace_bar->findChild<QSpinBox*>("dynamo.image-trace.alpha")->setValue(alpha);
             trace_bar->findChild<QSpinBox*>("dynamo.image-trace.detail")->setValue(detail);
             if (!image_trace_ready() || !trace_apply->isEnabled() ||
-                trace_bar->findChild<QToolButton*>("dynamo.image-trace.hull")->isChecked() !=
+                (trace_bar->findChild<QLabel*>("dynamo.image-trace.title")->text() == QStringLiteral("Hull")) !=
                     (action == std::string_view("mesh.generate_hull"))) return false;
             if (before_click) before_click();
             (accept ? trace_apply : trace_cancel)->click();
@@ -6051,7 +6153,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             return trace_bar->isHidden() && !image_trace_;
         };
         if (!menu_action("mesh.trace_image") || !press(Qt::Key_Escape) || !unchanged()) return fail(__LINE__);
-        // The mesh stays on the image that is drawn, and more detail or a hull replaces it.
+        // The mesh stays on the image that is drawn, and another detail replaces it.
         if (!trace("mesh.trace_image", false, 150, 12, [&] {
                 const auto drawn = std::ranges::find(scene_.items, region->id, &render::Item::id);
                 const auto box = render::bounds(*drawn);
@@ -6065,7 +6167,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     traced.minimum.y < box.minimum.y - 1e-3 || traced.maximum.y > box.maximum.y + 1e-3 ||
                     !frame("00a-alpha-preview")) trace_cancel->setObjectName("failed");
                 const auto points = image_trace_points();
-                trace_bar->findChild<QToolButton*>("dynamo.image-trace.hull")->click();
+                trace_bar->findChild<QSpinBox*>("dynamo.image-trace.detail")->setValue(4);
                 if (image_trace_points() >= points || !image_trace_ready()) trace_cancel->setObjectName("failed");
             }) || trace_cancel->objectName() == "failed" || !unchanged()) return fail(__LINE__);
         // Apply never writes a result that is not shown for the current image, project and mode.
@@ -6086,9 +6188,9 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             std::size_t faces;
             const char* capture_name;
         };
-        // One step per pixel gives the exact grid. With fewer steps the mesh follows the outline.
+        // One step per pixel gives the exact sides of the pixels. With fewer steps the mesh follows the outline.
         for (const auto& sample : std::array<AlphaCase, 2>{{
-                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 0, "00d-alpha-density"}}}) {
+                {200, 12, 40, "00c-alpha-threshold"}, {150, 6, 0, "00d-alpha-density"}}}) {
             select_object(region->id);
             scene_.prepare();
             const auto before = document().revision();
@@ -6134,7 +6236,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                         return fail(__LINE__);
                 }
             }
-            if (tracing ? mesh->triangles.size() != 90 || std::abs(uv_area - 45.0 / 144) > 1e-12
+            if (tracing ? mesh->triangles.size() != 48 || std::abs(uv_area - 45.0 / 144) > 1e-12
                         : uv_area <= 45.0 / 144) return fail(__LINE__);
             scene_.prepare();
             if (!input_actions_->invoke("mesh.viewport_edges") || !mesh_item() ||
@@ -6294,7 +6396,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     return fail(__LINE__);
                 const auto authored_record = document().object(generated_id);
                 const auto& authored_geometry = std::get<MeshDefinition>(authored_record->rig);
-                if (authored_geometry.vertices != mesh->vertices || authored_geometry.triangles.size() != 90 ||
+                if (authored_geometry.vertices != mesh->vertices || authored_geometry.triangles.size() != 48 ||
                     !document().undo() || document().object(generated_id) != generated ||
                     !document().redo() || document().object(generated_id) != authored_record ||
                     !document().undo() || document().object(generated_id) != generated) return fail(__LINE__);
@@ -6346,7 +6448,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     rebuilt_area -= signed_area;
                 }
                 if (std::abs(rebuilt_area - uv_area) > 1e-12 ||
-                    retained_segment != 2 || geometry.vertices != mesh->vertices || geometry.triangles.size() != 90 ||
+                    retained_segment != 2 || geometry.vertices != mesh->vertices || geometry.triangles.size() != 48 ||
                     !frame("00b-alpha-contour-rebuild") ||
                     !document().undo() || document().object(generated_id) != generated ||
                     !document().redo() || document().object(generated_id) != rebuilt ||
@@ -6427,7 +6529,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     // The buttons of the Mesh tab follow the selected artwork.
     const auto offers = [this, &window](bool image, bool mesh) {
         input_actions_->refresh_availability();
-        for (const auto& [id, wanted] : {std::pair{"mesh.from_region", image}, std::pair{"mesh.trace_image", image},
+        for (const auto& [id, wanted] : {std::pair{"mesh.from_region", image}, std::pair{"mesh.trace_image", image}, std::pair{"mesh.fill", mesh},
                                          std::pair{"mesh.viewport_vertices", mesh}, std::pair{"mesh.viewport_edges", mesh}}) {
             const auto* button = window.findChild<QToolButton*>(QStringLiteral("dynamo.tool.mesh.") + QLatin1String(id));
             if (!button || button->isHidden() == wanted) return false;
@@ -6440,6 +6542,37 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         document().object(region->id) != region) return fail(__LINE__);
     if (in_mesh_tab && (!offers(false, true) || mesh_tool_ != MeshTool::vertex || !input_actions_->invoke("mesh.viewport_vertices") ||
                         mesh_tool_ != MeshTool::none)) return fail(__LINE__);
+    // Fill shows more points inside the mesh, and writes them in one step.
+    {
+        scene_.prepare();
+        input_actions_->refresh_availability();
+        const auto plain = document().object(selected_object());
+        const auto start = document().revision();
+        auto* bar = window.findChild<QWidget*>("dynamo.image-trace");
+        const auto part = [&](const char* name) { return bar->findChild<QPushButton*>(QStringLiteral("dynamo.image-trace.") + QLatin1String(name)); };
+        const auto open = [&] {
+            return input_actions_->invoke("mesh.fill") && bar->isVisible() && image_trace_ready() && image_trace_->reshape &&
+                bar->findChild<QLabel*>("dynamo.image-trace.title")->text() == "Fill" &&
+                bar->findChild<QSpinBox*>("dynamo.image-trace.alpha")->isHidden() && part("apply")->isEnabled();
+        };
+        if (!plain || !bar) return fail(__LINE__);
+        bar->findChild<QSpinBox*>("dynamo.image-trace.detail")->setValue(8);
+        if (!open() || !frame("02-fill-preview")) return fail(__LINE__);
+        const auto few = image_trace_->fresh;
+        bar->findChild<QSpinBox*>("dynamo.image-trace.detail")->setValue(16);
+        if (image_trace_->fresh <= few || document().revision() != start) return fail(__LINE__);
+        part("cancel")->click();
+        if (image_trace_ || bar->isVisible() || document().revision() != start) return fail(__LINE__);
+        bar->findChild<QSpinBox*>("dynamo.image-trace.detail")->setValue(8);
+        if (!open()) return fail(__LINE__);
+        part("apply")->click();
+        const auto filled = document().object(plain->id);
+        if (bar->isVisible() || document().revision() != start + 1 || selected_object() != plain->id ||
+            std::get<MeshDefinition>(filled->rig).vertices.size() !=
+                std::get<MeshDefinition>(plain->rig).vertices.size() + few ||
+            !document().undo() || document().object(plain->id) != plain) return fail(__LINE__);
+        scene_.prepare();
+    }
     const auto mesh_id = selected_object();
     const auto converted = document().object(mesh_id);
     if (!converted || !std::holds_alternative<MeshDefinition>(converted->rig)) return fail(__LINE__);

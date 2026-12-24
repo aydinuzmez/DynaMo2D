@@ -535,6 +535,21 @@ struct WeldMeshBoundary {
     Revision topology_revision;
     std::vector<MeshWeldPair> pairs;
 };
+/// A point of a new mesh shape. `keep` names a vertex that stays with its place, UV, weights and FFD binding. Otherwise the
+/// point is new. It takes UV, weights and setup FFD offset from the mesh as it was at `position`, or from the closest place.
+struct MeshShapePoint {
+    MeshVertexId keep{};
+    Vector2 position{};
+};
+/// Give a mesh other points and faces in one edit. The corners of `triangles` are places in `points`. A vertex that is not
+/// kept goes away with its FFD binding, its keys and the own weights of linked characters on it. Faces with the same
+/// corners keep their identity.
+struct ReshapeMesh {
+    ObjectId mesh;
+    Revision topology_revision;
+    std::vector<MeshShapePoint> points;
+    std::vector<std::array<std::size_t, 3>> triangles;
+};
 struct TriangulateMesh {
     ObjectId mesh;
     Revision topology_revision;
@@ -571,7 +586,7 @@ struct DuplicateBone { ObjectId id; std::string name; };
 struct AssignAsset { ObjectId id; AssetId asset; std::optional<std::size_t> asset_command{}; }; // An empty asset clears the link.
 
 using ProjectCommand = std::variant<CreateObject, DeleteObject, RenameObject, UpdateTransform, ReparentObject,
-                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary, RelinkAsset, SplitMeshFace>;
+                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary, RelinkAsset, SplitMeshFace, ReshapeMesh>;
 
 /// Optimistic concurrency guard. Empty fields use the explicitly selected session and current revision.
 struct EditContext {

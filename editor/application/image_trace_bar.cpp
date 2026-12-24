@@ -1,8 +1,5 @@
 #include "image_trace_bar.hpp"
 
-#include "../viewport/viewport.hpp"
-
-#include <QButtonGroup>
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -13,7 +10,6 @@
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTimer>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace foundation {
@@ -23,33 +19,16 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
     setAccessibleName(QStringLiteral("Create mesh from image"));
     setAttribute(Qt::WA_StyledBackground);
     setStyleSheet("#dynamo\\.image-trace { background: #1c2027; border-top: 1px solid #343d49; }"
-                  "QToolButton { min-height: 22px; padding: 0 8px; background: #242b34; border: 1px solid #343d49; border-radius: 4px; }"
-                  "QToolButton:hover { border-color: #5c6b7d; }"
-                  "QToolButton:checked { background: #2b4560; border-color: #507da5; }"
-                  "QToolButton:focus { border-color: #9acbff; }");
+                  "#dynamo\\.image-trace\\.title { font-weight: 600; }");
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(10, 6, 10, 6);
     column->setSpacing(6);
     auto* settings = new QHBoxLayout;
     settings->setSpacing(6);
     column->addLayout(settings);
-    auto* shapes = new QButtonGroup(this);
-    const auto shape = [&](const QString& label, const char* name, const QString& tip) {
-        auto* button = new QToolButton(this);
-        button->setObjectName(QString::fromLatin1(name));
-        button->setText(label);
-        button->setToolTip(tip);
-        button->setCheckable(true);
-        button->setFocusPolicy(Qt::StrongFocus);
-        shapes->addButton(button);
-        settings->addWidget(button);
-        return button;
-    };
-    trace_ = shape(QStringLiteral("Trace"), "dynamo.image-trace.trace",
-                   QStringLiteral("Follow the outline of the visible pixels and leave holes open"));
-    hull_ = shape(QStringLiteral("Hull"), "dynamo.image-trace.hull",
-                  QStringLiteral("Draw a simple outline around the visible pixels"));
-    trace_->setChecked(true);
+    title_ = new QLabel(this);
+    title_->setObjectName("dynamo.image-trace.title");
+    settings->addWidget(title_);
     settings->addSpacing(10);
     const auto setting = [&](const QString& label, const char* name, int minimum, int maximum, int value, const QString& tip) {
         auto* text = new QLabel(label, this);
@@ -79,6 +58,8 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
     };
     threshold_ = setting(QStringLiteral("Alpha"), "dynamo.image-trace.alpha", 1, 255, 128,
                          QStringLiteral("Leave out pixels that are more transparent than this"));
+    for (auto* child : findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
+        if (child != title_) alpha_.push_back(child);
     detail_ = setting(QStringLiteral("Detail"), "dynamo.image-trace.detail", 2, 64, 8,
                       QStringLiteral("More detail follows the shape more closely and adds points"));
     settings->addStretch(1);
@@ -99,7 +80,6 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
     result->addWidget(cancel_, 0, Qt::AlignBottom);
     hide();
 
-    connect(shapes, &QButtonGroup::buttonClicked, this, [this] { preview(); });
     connect(apply_, &QPushButton::clicked, this, [this] { apply(); });
     connect(cancel_, &QPushButton::clicked, this, [this] { cancel(); });
     timer_ = new QTimer(this);
@@ -107,10 +87,14 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
     connect(timer_, &QTimer::timeout, this, [this] { sync(); });
 }
 
-void ImageTraceBar::open(bool hull) {
-    (hull ? hull_ : trace_)->setChecked(true);
+void ImageTraceBar::open(Viewport::MeshShape shape) {
+    shape_ = shape;
+    const bool fill = shape == Viewport::MeshShape::fill;
+    title_->setText(fill ? QStringLiteral("Fill") : shape == Viewport::MeshShape::hull ? QStringLiteral("Hull") : QStringLiteral("Trace"));
+    setAccessibleName(fill ? QStringLiteral("Fill mesh with points") : QStringLiteral("Create mesh from image"));
+    for (auto* widget : alpha_) widget->setVisible(!fill);
     show();
-    threshold_->setFocus(Qt::OtherFocusReason);
+    (fill ? detail_ : threshold_)->setFocus(Qt::OtherFocusReason);
     timer_->start();
     preview();
 }
@@ -145,7 +129,7 @@ void ImageTraceBar::say(const QString& text) {
 void ImageTraceBar::preview() {
     if (isHidden()) return;
     context_ = context();
-    say(viewport_.stage_image_trace(hull_->isChecked(), threshold_->value(), detail_->value()));
+    say(viewport_.stage_image_trace(shape_, threshold_->value(), detail_->value()));
     apply_->setEnabled(viewport_.image_trace_ready());
 }
 
@@ -161,7 +145,7 @@ void ImageTraceBar::apply() {
     if (auto* window = qobject_cast<QMainWindow*>(this->window())) {
         // Frame statistics leave the notice in place until this time.
         window->statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 5000);
-        window->statusBar()->showMessage(QStringLiteral("Mesh created with %1 points").arg(points), 5000);
+        window->statusBar()->showMessage((shape_ == Viewport::MeshShape::fill ? QStringLiteral("%1 points added") : QStringLiteral("Mesh created with %1 points")).arg(points), 5000);
     }
 }
 

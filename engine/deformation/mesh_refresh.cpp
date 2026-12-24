@@ -184,40 +184,125 @@ class Surface {
 
 } // namespace
 
-std::optional<Transform2D> mesh_uv_map(
+namespace {
+struct ClosestFace {
+    std::array<const MeshVertex*, 3> corner{};
+    /// From an offset to the first corner to the shares of the other two.
+    Matrix2 inverse;
+    std::array<double, 3> shares{};
+};
+
+/// The triangle at the position, or the closest one. The shares belong to the closest place of that triangle.
+std::optional<ClosestFace> closest_face(
     std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position) {
     std::map<MeshVertexId, const MeshVertex*> rows;
     for (const auto& vertex : vertices) rows.emplace(vertex.id, &vertex);
-    std::optional<Transform2D> result;
+    std::optional<ClosestFace> result;
     double nearest = std::numeric_limits<double>::infinity();
     for (const auto& triangle : triangles) {
-        std::array<const MeshVertex*, 3> corner{};
+        ClosestFace face;
         for (std::size_t i = 0; i < 3; ++i) {
             const auto found = rows.find(triangle.vertices[i]);
             if (found == rows.end()) return {};
-            corner[i] = found->second;
+            face.corner[i] = found->second;
         }
-        const auto one = corner[1]->position - corner[0]->position, two = corner[2]->position - corner[0]->position;
+        const auto one = face.corner[1]->position - face.corner[0]->position;
+        const auto two = face.corner[2]->position - face.corner[0]->position;
         const auto inverse = Matrix2{one.x, two.x, one.y, two.y}.inverse();
         if (!inverse) continue;
-        const auto shares = *inverse * (position - corner[0]->position);
+        face.inverse = *inverse;
+        const auto place = *inverse * (position - face.corner[0]->position);
+        face.shares = {1 - place.x - place.y, place.x, place.y};
         double distance = 0;
-        if (shares.x < 0 || shares.y < 0 || shares.x + shares.y > 1) {
+        if (std::ranges::any_of(face.shares, [](double share) { return share < 0; })) {
             distance = std::numeric_limits<double>::infinity();
             for (std::size_t i = 0; i < 3; ++i) {
-                const auto from = corner[i]->position, way = corner[(i + 1) % 3]->position - from, offset = position - from;
+                const auto next = (i + 1) % 3;
+                const auto from = face.corner[i]->position, way = face.corner[next]->position - from, offset = position - from;
                 const auto along = std::clamp((offset.x * way.x + offset.y * way.y) / (way.x * way.x + way.y * way.y), 0.0, 1.0);
                 const auto away = offset - way * along;
-                distance = std::min(distance, std::hypot(away.x, away.y));
+                const auto squared = away.x * away.x + away.y * away.y;
+                if (!(squared < distance)) continue;
+                distance = squared;
+                face.shares = {};
+                face.shares[i] = 1 - along;
+                face.shares[next] = along;
             }
         }
         if (!(distance < nearest)) continue;
         nearest = distance;
-        const auto u = corner[1]->uv - corner[0]->uv, v = corner[2]->uv - corner[0]->uv;
-        const auto linear = Matrix2{u.x, v.x, u.y, v.y} * *inverse;
-        result = Transform2D{linear, corner[0]->uv - linear * corner[0]->position};
+        result = face;
         if (distance == 0) break;
     }
+    return result;
+}
+} // namespace
+
+std::optional<Transform2D> mesh_uv_map(
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position) {
+    const auto face = closest_face(vertices, triangles, position);
+    if (!face) return {};
+    const auto& [corner, inverse, shares] = *face;
+    const auto u = corner[1]->uv - corner[0]->uv, v = corner[2]->uv - corner[0]->uv;
+    const auto linear = Matrix2{u.x, v.x, u.y, v.y} * inverse;
+    return Transform2D{linear, corner[0]->uv - linear * corner[0]->position};
+}
+
+std::optional<MeshShares> mesh_shares(
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position) {
+    const auto face = closest_face(vertices, triangles, position);
+    if (!face) return {};
+    MeshShares result;
+    for (std::size_t i = 0; i < 3; ++i) result[i] = {face->corner[i]->id, face->shares[i]};
+    return result;
+}
+
+std::vector<Vector2> mesh_fill_points(
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, std::uint32_t detail) {
+    std::map<MeshVertexId, Vector2> places;
+    for (const auto& vertex : vertices) places.emplace(vertex.id, vertex.position);
+    std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
+    BoundingBox2D box;
+    for (const auto& triangle : triangles)
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto a = triangle.vertices[i], b = triangle.vertices[(i + 1) % 3];
+            if (!places.contains(a)) return {};
+            box.expand(places.at(a));
+            ++uses[std::minmax(a, b)];
+        }
+    if (uses.empty() || !detail) return {};
+    const auto size = box.maximum - box.minimum;
+    const auto step = std::max(size.x, size.y) / detail;
+    if (!(step > 0) || !std::isfinite(step)) return {};
+    // Rows are half a step apart from their neighbors, which gives even triangles.
+    const auto row_step = step * 0.8660254037844386;
+    const auto fits = [](double length, double part) { return std::max(1.0, std::floor(length / part + 1e-9)); };
+    const auto rows = fits(size.y, row_step), columns = fits(size.x, step);
+    const auto squared = [](Vector2 way) { return way.x * way.x + way.y * way.y; };
+    const auto inside = [&](Vector2 point) {
+        return std::ranges::any_of(triangles, [&](const MeshTriangle& triangle) {
+            const auto a = places.at(triangle.vertices[0]), b = places.at(triangle.vertices[1]), c = places.at(triangle.vertices[2]);
+            const auto turn = detail::orientation(a, b, c);
+            return turn != 0 && detail::orientation(a, b, point) * turn >= 0 && detail::orientation(b, c, point) * turn >= 0 &&
+                detail::orientation(c, a, point) * turn >= 0;
+        });
+    };
+    std::vector<Vector2> result;
+    for (double row = 0; row < rows; ++row)
+        for (double column = 0; column < columns; ++column) {
+            const auto shift = rows > 1 ? (std::fmod(row, 2) == 0 ? -0.25 : 0.25) : 0;
+            const Vector2 point{box.minimum.x + size.x / 2 + (column - (columns - 1) / 2 + shift) * step,
+                                box.minimum.y + size.y / 2 + (row - (rows - 1) / 2) * row_step};
+            const auto free = std::ranges::none_of(vertices, [&](const MeshVertex& vertex) {
+                return squared(vertex.position - point) < 0.36 * step * step;
+            }) && std::ranges::none_of(uses, [&](const auto& use) {
+                if (use.second != 1) return false;
+                const auto from = places.at(use.first.first), way = places.at(use.first.second) - from, offset = point - from;
+                const auto along = std::clamp((offset.x * way.x + offset.y * way.y) / squared(way), 0.0, 1.0);
+                return squared(offset - way * along) < 0.16 * step * step;
+            });
+            if (free && inside(point)) result.push_back(point);
+        }
     return result;
 }
 
@@ -245,7 +330,7 @@ ProjectResult<std::vector<std::array<MeshVertexId, 3>>> refresh_mesh_triangles(
 
     std::vector<MeshVertex> kept;
     for (const auto& vertex : vertices) {
-        if (!used.contains(vertex.id)) continue;
+        if (old.contains(vertex.id) && !used.contains(vertex.id)) continue;
         if (!std::isfinite(vertex.position.x) || !std::isfinite(vertex.position.y))
             return refused("A point has no valid position");
         kept.push_back(vertex);

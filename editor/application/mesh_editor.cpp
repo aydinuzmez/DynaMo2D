@@ -2061,7 +2061,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     viewport.on_uv_edit([uv_panel](const QString& help, QWidget* canvas, std::function<void()> apply, std::function<void()> refuse) {
         uv_panel->open(help, canvas, std::move(apply), std::move(refuse));
     });
-    viewport.on_image_trace([trace_bar](bool hull) { trace_bar->open(hull); });
+    viewport.on_image_trace([trace_bar](Viewport::MeshShape shape) { trace_bar->open(shape); });
     static constexpr const char* mesh_root[] = {"mesh.edit", "mesh.edit_character_weights"};
     static constexpr const char* geometry[] = {
         "mesh.from_region", nullptr,

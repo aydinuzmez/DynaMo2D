@@ -51,6 +51,7 @@ inline constexpr ToolItem test_pose[] = {{"character.pose_mode", "Test pose"}};
 inline constexpr ToolItem pose_more[] = {{"character.reset_pose"}, {"character.commit_pose"}};
 inline constexpr ToolItem mesh_create[] = {{"mesh.from_region", "Make mesh"}, {"mesh.trace_image", "Trace"}};
 inline constexpr ToolItem mesh_shape[] = {{"mesh.viewport_vertices", "Points"}, {"mesh.viewport_edges", "Edges"}};
+inline constexpr ToolItem mesh_whole[] = {{"mesh.fill", "Fill"}};
 inline constexpr ToolItem bind[] = {{"mesh.bind_bones", "Bind bones"}, {"mesh.auto_weights", "Auto weights"}};
 inline constexpr ToolItem brush[] = {
     {"tool.weights", "Paint"}, {"mesh.viewport_weight_add", "Add", true},
@@ -79,12 +80,13 @@ inline constexpr ToolItem warp_shape[] = {
 inline constexpr ToolItem warp_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}};
 } // namespace tool_items
 
-inline constexpr std::array<ToolGroup, 14> tool_groups{{
+inline constexpr std::array<ToolGroup, 15> tool_groups{{
     {EditorTab::rig, "Tools", ToolContext::always, tool_items::rig_tools},
     {EditorTab::rig, "Axes", ToolContext::always, tool_items::axes},
     {EditorTab::rig, "Pose", ToolContext::always, tool_items::test_pose, "Pose", tool_items::pose_more},
     {EditorTab::mesh, "Create", ToolContext::image, tool_items::mesh_create},
     {EditorTab::mesh, "Shape", ToolContext::mesh, tool_items::mesh_shape},
+    {EditorTab::mesh, "Whole mesh", ToolContext::mesh, tool_items::mesh_whole},
     {EditorTab::mesh, "Warp grid", ToolContext::warp, tool_items::warp_setup, "More", tool_items::warp_setup_more},
     {EditorTab::weights, "Bones", ToolContext::always, tool_items::bind},
     {EditorTab::weights, "Brush", ToolContext::always, tool_items::brush},

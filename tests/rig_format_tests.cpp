@@ -1650,6 +1650,44 @@ TEST(RigFormat, RemovedAndMovedMeshPointsRefreshTheTriangles) {
     EXPECT_EQ(weights().topology_revision, geometry().topology_revision);
     ASSERT_TRUE(project.undo());
     EXPECT_EQ(geometry().triangles, mesh.triangles);
+
+    // Another shape keeps the named points. The new ones take texture place, weights and setup offset from the old mesh.
+    auto offset = std::get<FfdVertexDefinition>(project.object(ids[5])->rig);
+    offset.offset = {2, 0};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[5], offset}));
+    const auto before_shape = geometry();
+    const auto shape_entries = project.history_usage().undo_entries;
+    const auto shaped = project.execute(ReshapeMesh{ids[3], 0,
+        {{{2, 1}}, {{2, 2}}, {{2, 3}}, {{}, {0, 3}}, {{}, {2, 5}}}, {{0, 1, 2}, {0, 2, 3}, {3, 2, 4}}});
+    ASSERT_TRUE(shaped) << shaped.error().detail;
+    EXPECT_EQ(project.history_usage().undo_entries, shape_entries + 1);
+    const auto shape = geometry();
+    ASSERT_EQ(shape.vertices.size(), 5U);
+    EXPECT_EQ(shape.triangles.size(), 3U);
+    EXPECT_EQ(shape.vertices[2], before_shape.vertices[2]);
+    EXPECT_EQ(shape.vertices[3].position, (Vector2{0, 3}));
+    EXPECT_NEAR(shape.vertices[3].uv.y, 3, 1e-12);
+    EXPECT_NEAR(shape.vertices[4].uv.y, 5, 1e-12); // Outside the old mesh the picture continues.
+    EXPECT_EQ(shape.vertices[4].influences, before_shape.vertices[0].influences);
+    EXPECT_FALSE(project.object(ids[6]));
+    EXPECT_EQ(std::get<AnimationDefinition>(project.object(ids[7])->rig).tracks.size(), 1U);
+    EXPECT_EQ(weights().topology_revision, shape.topology_revision);
+    EXPECT_TRUE(weights().vertices.contains(shape.vertices[3].id));
+    EXPECT_FALSE(weights().vertices.contains(MeshVertexId{2, 5}));
+    double shared = 0;
+    for (const auto child : project.children(ids[3]))
+        if (const auto* point = std::get_if<FfdVertexDefinition>(&project.object(child)->rig); point->vertex == shape.vertices[3].id)
+            shared = point->offset.x;
+    EXPECT_NEAR(shared, 0.5, 1e-12);
+    ASSERT_TRUE(ProjectFormat::decode(ProjectFormat::encode(project).value()));
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(geometry(), before_shape);
+    EXPECT_FALSE(project.execute(ReshapeMesh{ids[3], 0, {{{2, 9}}, {{2, 2}}, {{2, 3}}}, {{0, 1, 2}}}));
+    EXPECT_FALSE(project.execute(ReshapeMesh{ids[3], 0, {{{2, 1}}, {{2, 1}}, {{2, 3}}}, {{0, 1, 2}}}));
+    EXPECT_FALSE(project.execute(ReshapeMesh{ids[3], 0, {{{2, 1}}, {{2, 2}}, {{2, 3}}}, {{0, 1, 3}}}));
+    EXPECT_FALSE(project.execute(ReshapeMesh{ids[3], 0, {{{2, 1}}, {{2, 2}}, {{2, 3}}}, {}}));
+    EXPECT_FALSE(project.execute(ReshapeMesh{ids[3], 7, {{{2, 1}}, {{2, 2}}, {{2, 3}}}, {{0, 1, 2}}}));
+    EXPECT_EQ(geometry().topology_revision, 0U);
 }
 
 TEST(RigFormat, RandomMeshPointEditsKeepValidTriangles) {

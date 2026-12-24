@@ -473,6 +473,57 @@ TEST(Deformation, AlphaMeshPreservesSampledHolesAndIslands) {
     EXPECT_FALSE(mesh_from_alpha(rgba, 5, 5, {0, 0, 0, 1}, 5, 128, false));
 }
 
+TEST(Deformation, TracedOutlineIsFilledInEvenRows) {
+    // A solid square with a hole.
+    constexpr unsigned size = 64;
+    std::vector<std::uint8_t> rgba(std::size_t{size} * size * 4);
+    for (unsigned y = 4; y < 60; ++y)
+        for (unsigned x = 4; x < 60; ++x)
+            if (x < 24 || x >= 40 || y < 24 || y >= 40) rgba[(std::size_t{y} * size + x) * 4 + 3] = 255;
+    const auto make = [&](bool inner) { return mesh_from_alpha(rgba, size, size, {0, 0, 1, 1}, 8, 128, false, inner); };
+    const auto full = make(true), outline = make(false);
+    ASSERT_TRUE(full && outline);
+    EXPECT_LT(outline->vertices.size(), full->vertices.size());
+    EXPECT_EQ(*outline, *make(false));
+    std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
+    const auto count = [&](const std::vector<MeshTriangle>& triangles) {
+        uses.clear();
+        for (const auto& face : triangles)
+            for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(face.vertices[i], face.vertices[(i + 1) % 3])];
+        return std::ranges::count_if(uses, [](const auto& use) { return use.second == 1; });
+    };
+    const auto rim = count(full->triangles);
+    EXPECT_EQ(count(outline->triangles), rim);
+    // Every point that is left lies on the outline or on the hole.
+    EXPECT_EQ(static_cast<std::size_t>(rim), outline->vertices.size());
+
+    const auto points = mesh_fill_points(outline->vertices, outline->triangles, 8);
+    ASSERT_GT(points.size(), 8U);
+    EXPECT_GT(mesh_fill_points(outline->vertices, outline->triangles, 16).size(), points.size());
+    auto vertices = outline->vertices;
+    for (const auto point : points) {
+        EXPECT_TRUE(point.x < 0.375 || point.x > 0.625 || point.y < 0.375 || point.y > 0.625);
+        vertices.push_back({{9, vertices.size() + 1}, point, {}, {}});
+    }
+    const auto filled = refresh_mesh_triangles(outline->vertices, outline->triangles, vertices);
+    ASSERT_TRUE(filled) << filled.error().detail;
+    EXPECT_EQ(count(faces_of(*filled)), rim);
+    MeshGeometry geometry{{1, 1}, 1, vertices, faces_of(*filled)};
+    EXPECT_TRUE(compile_mesh(geometry, {}, {}));
+    // The mesh is full now.
+    EXPECT_LT(mesh_fill_points(vertices, geometry.triangles, 8).size(), points.size() / 4 + 1);
+    EXPECT_TRUE(mesh_fill_points({}, {}, 8).empty());
+
+    const auto shares = mesh_shares(outline->vertices, outline->triangles, {-5, 0.5});
+    ASSERT_TRUE(shares);
+    double sum = 0;
+    for (const auto& [id, share] : *shares) {
+        EXPECT_GE(share, 0);
+        sum += share;
+    }
+    EXPECT_NEAR(sum, 1, 1e-12);
+}
+
 TEST(Deformation, CoarseAlphaMeshCoversEveryVisiblePixel) {
     // A thin diagonal misses the center of most cells of a coarse grid.
     constexpr unsigned size = 30;

@@ -520,18 +520,24 @@ class Viewport final : public QWindow {
     void on_uv_edit(std::function<void(const QString&, QWidget*, std::function<void()>, std::function<void()>)> open) {
         uv_opener_ = std::move(open);
     }
-    /// Called with true for a simple hull when a command asks to create a mesh from the selected image.
-    void on_image_trace(std::function<void(bool)> open) { image_trace_opener_ = std::move(open); }
-    /// Previews a mesh from the pixels of the selected image on the character and describes it, or the problem.
-    [[nodiscard]] QString stage_image_trace(bool hull, int alpha_threshold, int detail);
-    /// True while the preview belongs to the current selection, project and character.
+    /// Points for a whole mesh at once: the outline of the selected image, a hull around it, or more points inside the
+    /// selected mesh.
+    enum class MeshShape { trace, hull, fill };
+    /// Called when a command asks for such a shape.
+    void on_image_trace(std::function<void(MeshShape)> open) { image_trace_opener_ = std::move(open); }
+    /// Previews the shape on the character and describes it, or the problem. Fill does not use `alpha_threshold`.
+    [[nodiscard]] QString stage_image_trace(MeshShape shape, int alpha_threshold, int detail);
     /// Starts Points on the selected mesh in the Mesh tab. The four corners of a new mesh only become useful with more points.
     void start_mesh_points();
     /// The selected image, or the visible image of the selected slot. Empty when neither is selected.
     [[nodiscard]] ObjectId selected_image() const;
+    /// True while the preview belongs to the current selection, project and character.
     [[nodiscard]] bool image_trace_ready() const;
-    [[nodiscard]] std::size_t image_trace_points() const { return image_trace_ ? image_trace_->points.size() : 0; }
-    /// Writes the preview as one edit and selects the new mesh. Returns the problem, or an empty text.
+    /// The points of the previewed mesh, or the points that a fill adds.
+    [[nodiscard]] std::size_t image_trace_points() const {
+        return image_trace_ ? image_trace_->points.size() + image_trace_->fresh : 0;
+    }
+    /// Writes the preview as one edit and selects a new mesh. Returns the problem, or an empty text.
     [[nodiscard]] QString apply_image_trace();
     void cancel_image_trace();
     /// True outside Animate.
@@ -646,15 +652,26 @@ class Viewport final : public QWindow {
     struct ImageTrace {
         EditContext context;
         std::uint64_t session;
+        /// The image, or the drawn mesh that gets another shape.
         ObjectId image, character;
         MeshGeometry geometry;
         /// Points from the lower left to the upper right corner of the image.
         std::vector<Vector2> points;
         struct Edge { std::size_t from, to; bool border; };
         std::vector<Edge> edges;
+        /// Set for a mesh. Each point is then a blend of three drawn vertices, and the last `fresh` points are new.
+        std::optional<ReshapeMesh> reshape{};
+        struct Place { std::array<std::uint32_t, 3> rows; std::array<double, 3> shares; };
+        std::vector<Place> places{};
+        ObjectId selection{};
+        std::size_t fresh = 0;
     };
     std::optional<ImageTrace> image_trace_;
-    std::function<void(bool)> image_trace_opener_;
+    std::function<void(MeshShape)> image_trace_opener_;
+    [[nodiscard]] QString stage_mesh_fill(int detail);
+    /// Previews other points and faces for a drawn mesh. The identity of a new vertex has the scope zero.
+    void stage_reshape(const render::Item& item, const ObjectRecord& mesh, std::span<const MeshVertex> vertices,
+                       std::span<const std::array<MeshVertexId, 3>> triangles);
     std::function<void(const QString&, QWidget*, std::function<void()>, std::function<void()>)> uv_opener_;
     std::function<void(const QStringList&, Vector2)> images_dropped_;
     void draw_image_trace(double unit);
@@ -671,6 +688,8 @@ class Viewport final : public QWindow {
     void draw_mesh_edit();
     /// The outline and the thin dashes of the triangles inside.
     void draw_mesh_lines(const render::Item& item, double unit);
+    struct MeshLine { Vector2 from, to; bool border; };
+    void draw_mesh_lines(std::span<const MeshLine> lines, double unit);
     /// Points and Edges need a clear view of the triangles.
     [[nodiscard]] bool shaping_mesh() const;
     /// Adds artwork that starts at `first` in the scene, with the ghost images behind the ghosted character.

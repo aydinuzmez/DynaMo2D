@@ -180,8 +180,8 @@ or the centralized `InputRouter` input model.
 - Bones are faint in the whole tab. The outline of the selected mesh has the same color with and without a tool.
 - While a point tool is on, only the open mesh answers. Escape clears the points, then leaves the tool and keeps the mesh,
   then clears the selection. Another mesh chosen in the hierarchy keeps the tool on and shows its points at once.
-- The buttons follow the selected artwork. An image offers **Make mesh** and **Trace**, and a mesh offers **Points** and
-  **Edges**. With nothing selected there are no buttons and the status bar says to click an image.
+- The buttons follow the selected artwork. An image offers **Make mesh** and **Trace**, and a mesh offers **Points**,
+  **Edges** and **Fill**. With nothing selected there are no buttons and the status bar says to click an image.
 - **Make mesh** gives the image a mesh with four corners and starts **Points**.
 - The Inspector of a warp has **Edit grid on the character**. The **Deform** section of a mesh has the same button for its
   warp and FFD stages, or **Add a warp grid**.
@@ -260,14 +260,22 @@ or the centralized `InputRouter` input model.
 
 - Select an image, or the slot that shows it, in Mesh and choose **Trace**. A bar opens below the viewport, the new mesh is
   drawn on the character above other artwork, and the pointer and camera keep working.
-- **Trace** follows the outline of the artwork with a small margin, keeps holes and separate parts open, and puts
-  even triangles inside so that the image can bend. **Hull** in the bar draws one outline around everything.
+- **Trace** follows the outline of the artwork with a small margin and keeps holes and separate parts open. It adds no
+  points inside. **Hull** in the action search draws one outline around everything.
 - **Alpha** leaves out pixels that are more transparent. **Detail** follows the outline more closely and adds points. It
   starts low, and the mesh covers every visible pixel at any value. The mesh changes while a slider is dragged. The bar shows the counts and the affected rig, or why no mesh can be made.
 - Focus starts in the Alpha number. **Apply**, or Enter in the bar, creates the mesh as one undo step and selects it.
   **Cancel**, Escape in the bar or viewport, or another tab drops it.
 - Selecting another image previews that one with the same settings. After any other edit, Apply shows the new result
   first instead of writing it.
+
+### Fill a mesh with points
+
+- Select a mesh in Mesh and choose **Fill**. The bar opens in the same place, and the new points and lines are drawn on the
+  mesh. **Detail** sets how close the points are, and the bar shows how many are added.
+- The points that are there stay, with their weights and keys. The new ones share the weights and setup offsets around
+  them, and keep a distance to the outline and to other points.
+- **Apply** or Enter adds them in one undo step. **Cancel**, Escape, another tab or another selection drops the preview.
 
 ### Move mesh points in Animate
 
