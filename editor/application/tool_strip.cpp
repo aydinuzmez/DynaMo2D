@@ -186,6 +186,11 @@ QIcon tool_icon(const QString& id, qreal scale) {
             painter.drawEllipse(dot, 1.3, 1.3);
         painter.setBrush(QColor("#6eb8eb"));
         painter.drawEllipse(QPointF(8, 5.4), 2.4, 2.4);
+    } else if (id == "editor.options.show_bones") {
+        // A bone as the viewport draws it: a joint and a long tip.
+        painter.drawPolygon(QPolygonF{{5.2, 10.8}, {5.2, 6.6}, {14.2, 1.8}, {9.4, 10.8}});
+        painter.setBrush(QColor("#6eb8eb"));
+        painter.drawEllipse(QPointF(4, 12), 2.3, 2.3);
     } else if (id == "animation.ghosting") {
         // A figure with its fainter earlier pose behind it.
         const auto figure = [&](double x) {
@@ -462,8 +467,8 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
     const int toggle_width = std::max(row_height, toggle_->sizeHint().width());
     const int view_width = view_button_->sizeHint().width();
     int switches_width = 0;
-    if (tab_ == input::EditorTab::animate)
-        for (const auto* button : view_switches_) switches_width += button->sizeHint().width() + cell_gap;
+    const auto switches = view_switches();
+    for (const auto* button : switches) switches_width += button->sizeHint().width() + cell_gap;
     const int trailing = toggle_width + cell_gap + view_width + switches_width + group_gap;
     struct Row {
         std::vector<std::pair<const Cell*, int>> cells;
@@ -524,8 +529,8 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
     toggle_->setGeometry(width - margin - toggle_width, margin, toggle_width, row_height);
     view_button_->setGeometry(width - margin - toggle_width - cell_gap - view_width, margin, view_width, row_height);
     int left = view_button_->x() - switches_width;
-    for (auto* button : view_switches_) {
-        button->setVisible(tab_ == input::EditorTab::animate);
+    for (auto* button : view_switches_) button->setVisible(std::ranges::contains(switches, button));
+    for (auto* button : switches) {
         button->setGeometry(left, margin, button->sizeHint().width(), row_height);
         left += button->width() + cell_gap;
     }
@@ -671,6 +676,17 @@ QToolButton* ToolStrip::button(const QString& id) const {
     return nullptr;
 }
 
+std::vector<QToolButton*> ToolStrip::view_switches() const {
+    std::vector<QToolButton*> result;
+    for (auto* button : view_switches_) {
+        const auto id = button->property("actionId").toString();
+        if (std::ranges::any_of(input::view_switches, [&](const auto& item) {
+                return id == QLatin1String(item.id) && item.shown(tab_, input::ToolContext::always);
+            })) result.push_back(button);
+    }
+    return result;
+}
+
 std::vector<QWidget*> ToolStrip::focus_order() const {
     std::vector<QWidget*> result;
     const auto current = context();
@@ -679,7 +695,8 @@ std::vector<QWidget*> ToolStrip::focus_order() const {
         for (auto* target : focus_targets(cell.widget))
             if (target->isEnabled()) result.push_back(target);
     }
-    if (tab_ == input::EditorTab::animate) result.insert(result.end(), view_switches_.begin(), view_switches_.end());
+    const auto switches = view_switches();
+    result.insert(result.end(), switches.begin(), switches.end());
     result.push_back(view_button_);
     result.push_back(toggle_);
     return result;
@@ -692,11 +709,10 @@ bool ToolStrip::fits() const {
     };
     std::vector<QRect> used{view_button_->geometry(), toggle_->geometry()};
     if (!inside(*view_button_) || !inside(*toggle_)) return false;
-    if (tab_ == input::EditorTab::animate)
-        for (const auto* button : view_switches_) {
-            if (!inside(*button) || button->geometry().intersects(view_button_->geometry())) return false;
-            used.push_back(button->geometry());
-        }
+    for (const auto* button : view_switches()) {
+        if (!inside(*button) || button->geometry().intersects(view_button_->geometry())) return false;
+        used.push_back(button->geometry());
+    }
     for (const auto& cell : cells_) {
         if (!shown(cell, current)) continue;
         if (!inside(*cell.widget) ||

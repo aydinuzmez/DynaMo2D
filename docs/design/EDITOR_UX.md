@@ -333,7 +333,8 @@ or the centralized `InputRouter` input model.
   next start. A clip of more than 1,200 frames has fewer dots with
   straight lines between them. With physics the path ends after ten minutes, where the
   character cannot be posed either.
-- Two icons beside the View button show whether the motion path and the ghosts are on, and switch them in Animate.
+- Icons beside the View button show whether the motion path, the ghosts and the bones are on, and switch them. The bones
+  have theirs in every tab.
 - `M` switches the motion path and `O` the ghosts, in Animate, from the viewport, the Dopesheet and the Graph. The keys do
   nothing while text is typed and can be changed in Shortcut Settings.
 - **Preview Animation Mix** opens a bar with up to two layers of other clips of the rig. It follows the playhead. The pose

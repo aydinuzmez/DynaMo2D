@@ -968,13 +968,13 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
                 }
             }
         }
-        // The switches beside View follow their commands and belong to Animate.
-        if (strip_->view_switches().size() != std::size(input::view_switches)) return fail(__LINE__);
-        for (auto* button : strip_->view_switches()) {
+        // The switches beside View follow their commands. Animate has two of its own.
+        const auto switches = strip_->view_switches();
+        if (switches.size() != (animate ? 3U : 1U) ||
+            switches.back()->property("actionId").toString() != "editor.options.show_bones") return fail(__LINE__);
+        for (auto* button : switches) {
             const auto id = button->property("actionId").toString();
-            if (button->isVisible() != animate || button->icon().isNull() || button->accessibleName().isEmpty())
-                return fail(__LINE__);
-            if (!animate) continue;
+            if (!button->isVisible() || button->icon().isNull() || button->accessibleName().isEmpty()) return fail(__LINE__);
             const auto& command = actions.actions().at(id);
             const bool before = command.checked();
             button->click();

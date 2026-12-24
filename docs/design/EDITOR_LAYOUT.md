@@ -263,10 +263,11 @@ the viewport and never covers the artwork.
   only in its tab: the motion path and the ghosts at the top in Animate, the reference image in Rig, and the mesh checks in
   Mesh and with the point and warp tools of Animate. The rows of every tab keep their order. A row that is only
   unavailable for the moment, such as Frame Selection, stays visible. Each row shows its shortcut.
-- In Animate two icon buttons stand at the left of **View**: **Motion Path** and **Ghost Skeleton Poses**. They are filled
-  while the display is on and stay when the tools are hidden. A right click on the ghosts opens Ghost Skeleton Options.
-  They are the only viewport buttons without a text label, by owner decision on 2026-12-24, and no other display switch
-  gets a button. They are not on the image, where they would cover the character and take its clicks.
+- Icon buttons stand at the left of **View**: **Show Bones** in every tab, and before it **Motion Path** and **Ghost
+  Skeleton Poses** in Animate. They are filled while the display is on and stay when the tools are hidden. A right click on
+  the ghosts opens Ghost Skeleton Options. They are the only viewport buttons without a text label, by owner decision on
+  2026-12-24. A tab has at most three, so another one replaces one of them. They are not on the image, where they would
+  cover the character and take its clicks.
 
 ## Animation panel
 
