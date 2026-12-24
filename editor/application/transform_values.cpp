@@ -105,17 +105,25 @@ void TransformValues::show_tool(const QString& action) {
     else if (action == "tool.rotate") next = {TransformField::rotation};
     else if (action == "tool.scale") next = {TransformField::scale_x, TransformField::scale_y};
     else if (action == "tool.shear") next = {TransformField::shear};
-    if (next.empty() || next == fields_) return;
+    if (next.empty()) return;
+    tool_fields_ = std::move(next);
+    show_fields();
+}
+
+void TransformValues::show_fields() {
+    const auto next = state_.position_only ? std::vector{TransformField::x, TransformField::y} : tool_fields_;
+    if (next == fields_) return;
     // Finish typing for the tool it was typed for.
     for (auto* input : inputs_)
         if (input->hasFocus()) input->clearFocus();
-    fields_ = std::move(next);
+    fields_ = next;
     refresh();
 }
 
 void TransformValues::show_state(const TransformState& state) {
     if (state == state_) return;
     state_ = state;
+    show_fields();
     refresh();
 }
 

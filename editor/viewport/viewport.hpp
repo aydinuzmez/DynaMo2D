@@ -108,6 +108,19 @@ class Viewport final : public QWindow {
         const auto entry = std::ranges::find(scene_.targets, id, &ViewportScene::TargetOverlay::id);
         return entry == scene_.targets.end() ? std::nullopt : std::optional{*entry};
     }
+    /// World position of a constraint target that can be moved now. Its bones and other kinds have none of their own.
+    [[nodiscard]] std::optional<Vector2> movable_target(ObjectId id) const {
+        const auto entry = inspect_constraint_overlay(id);
+        return entry && scene_.target_movable(id) ? std::optional{entry->position} : std::nullopt;
+    }
+    /// Moves a target like a drag does: a setup edit, a value at the playhead or a part of the tested pose.
+    void move_target(ObjectId id, Vector2 position) {
+        if (!scene_.target_movable(id)) return;
+        scene_.begin_target(id);
+        scene_.preview_target(position);
+        scene_.finish_target(true);
+        schedule_draw();
+    }
     [[nodiscard]] ObjectId external_inspector_bone() const {
         for (const auto& bone : scene_.bones)
             if (scene_.external_inspector_record(bone.id)) return bone.id;
@@ -298,6 +311,8 @@ class Viewport final : public QWindow {
     void benchmark_animation(std::size_t count) { animation_bench_count_ = count; }
     void benchmark_rig() noexcept { rig_benchmark_ = true; }
     [[nodiscard]] bool exercise_capture_teardown();
+    /// Points at and clicks a target ring or link mark. It must light up, show its name and be selected only when shown.
+    [[nodiscard]] bool exercise_target_handle(ObjectId id, bool shown);
     [[nodiscard]] bool exercise_rig();
     /// Test support: the drawn bone, and a left drag along world points.
     [[nodiscard]] std::optional<ViewportScene::BoneOverlay> exercise_bone(ObjectId bone);
@@ -364,7 +379,7 @@ class Viewport final : public QWindow {
     /// Highlights bones and outlines images as if the pointer were on them. The hierarchy uses it for the row under the pointer.
     void point_at(std::vector<ObjectId> ids);
     [[nodiscard]] const std::vector<ObjectId>& pointed_at() const noexcept { return pointed_; }
-    /// The bone or image under the pointer that a click would select, or an empty ID.
+    /// The target, bone or image under the pointer that a click would select, or an empty ID.
     [[nodiscard]] ObjectId hovered_object() const;
     [[nodiscard]] const std::set<ObjectId>& put_away_roots() const noexcept { return scene_.put_away_roots(); }
     [[nodiscard]] const std::set<ObjectId>& put_away_parts() const { return scene_.put_away_parts(); }
@@ -861,6 +876,15 @@ class Viewport final : public QWindow {
     Qt::MouseButton pressed_button_ = Qt::NoButton;
     input::GestureBinding pointer_mode_ = input::GestureBinding::none;
     bool command_drag_ = false, subtract_drag_ = false, pan_key_ = false, zoom_key_ = false, moved_ = false;
+    /// Rings of the targets are in Rig, in Animate without a point tool, and in Weights while a pose is tested.
+    [[nodiscard]] bool shows_targets() const;
+    [[nodiscard]] ObjectId pick_target(Vector2 world) const;
+    /// A Transform constraint shows a link mark while it or its bone is selected.
+    [[nodiscard]] bool shows_link(const ViewportScene::TargetOverlay& target) const;
+    [[nodiscard]] ObjectId pick_link(Vector2 world) const;
+    [[nodiscard]] ObjectId hovered_target() const;
+    /// Frames the picture while a pose is tested, because nothing done to it is stored.
+    void draw_pose_frame(double unit);
     void append_bone_names(double unit);
     void draw_bones(double unit);
     [[nodiscard]] bool exercise_bone_hover();
@@ -883,6 +907,8 @@ class Viewport final : public QWindow {
     ObjectId hovered_label_;
     std::vector<double> bone_name_widths_;
     QStringList bone_name_lines_;
+    std::shared_ptr<render::Image> pose_label_;
+    double pose_label_dpr_ = 0;
     double bone_name_dpr_ = 0;
     std::shared_ptr<const render::Image> bone_name_atlas_;
     struct BoneCreation {

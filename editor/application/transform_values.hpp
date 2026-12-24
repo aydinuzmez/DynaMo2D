@@ -30,6 +30,8 @@ struct TransformState {
     std::array<TransformValue, transform_field_count> values{};
     /// X and Y are the position in the world instead of the position in the parent.
     bool world = false;
+    /// The selection has only a position, such as a constraint target, so every tool shows X and Y.
+    bool position_only = false;
     bool operator==(const TransformState&) const = default;
 };
 
@@ -51,7 +53,8 @@ class TransformValues final : public QWidget {
     class Field;
     void refresh();
     TransformState state_;
-    std::vector<TransformField> fields_;
+    void show_fields();
+    std::vector<TransformField> fields_, tool_fields_;
     std::array<QLabel*, 2> labels_{};
     std::array<Field*, 2> inputs_{};
     QToolButton* key_{};

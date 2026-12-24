@@ -995,7 +995,9 @@ void ViewportScene::evaluate_rigs() {
                 const auto diagnostics = rig.pose->diagnostics();
                 const auto diagnostic = std::ranges::find(diagnostics, c.id, &RigDiagnostic::constraint);
                 targets.push_back({c.id, target, world[static_cast<std::size_t>(bone - definitions.begin())].translation,
-                                   elbow, diagnostic == diagnostics.end() ? QString{} : QString::fromUtf8(diagnostic->code)});
+                                   elbow, diagnostic == diagnostics.end() ? QString{} : QString::fromUtf8(diagnostic->code),
+                                   constraint.kind == ConstraintKind::transform,
+                                   !animation_ || animation_->clip().rig == rig.definition->skeleton()});
             }
         }
         const auto columns =
@@ -1532,19 +1534,19 @@ const render::Item* ViewportScene::pick_attachment(Vector2 position, ObjectId pr
         if (rig_of(item->id) == rig) return item;
     return top;
 }
+bool ViewportScene::target_movable(ObjectId id) const {
+    if (aside_ || target_drag_ || (animation_ ? clip_preview_ || !animation_target : character_ && !pose_mode_)) return false;
+    const auto owner = owners_.find(id);
+    if (owner == owners_.end() || !std::ranges::contains(targets, id, &TargetOverlay::id)) return false;
+    if (animation_ && rigs_.at(owner->second).definition->skeleton() != animation_->clip().rig) return false;
+    const auto record = project_->object(id);
+    const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+    return constraint && constraint->kind != ConstraintKind::transform && (!constraint->target || pose_mode_);
+}
 ObjectId ViewportScene::pick_target(Vector2 position, double tolerance) const {
-    if (aside_ || (animation_ ? clip_preview_ || !animation_target : character_ && !pose_mode_))
-        return {};
     for (const auto& target : targets) {
-        if (animation_ && rigs_.at(owners_.at(target.id)).definition->skeleton() != animation_->clip().rig) continue;
         const auto p = target.position - position;
-        const auto record = project_->object(target.id);
-        if (record) {
-            const auto& c = std::get<ConstraintDefinition>(record->rig);
-            if (c.kind != ConstraintKind::transform && (!c.target || pose_mode_) &&
-                std::hypot(p.x, p.y) <= tolerance)
-                return target.id;
-        }
+        if (std::hypot(p.x, p.y) <= tolerance && target_movable(target.id)) return target.id;
     }
     return {};
 }

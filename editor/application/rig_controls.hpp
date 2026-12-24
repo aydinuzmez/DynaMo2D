@@ -1410,9 +1410,65 @@ class RigControls {
         if (!actions_.invoke("history.undo") || !actions_.invoke("history.undo") || !tracks().empty()) return fail(__LINE__);
         select({bone});
         if (key->text() != QStringLiteral("◇") || !near(pose->value(), 7)) return fail(__LINE__);
+        // A constraint target is a handle: X and Y are its world position with every tool, and it can be typed and keyed.
+        const auto held = project.execute(std::array<ProjectCommand, 4>{
+            CreateObject{"Aimed", owner, {{}, {-60, -60}}, {}, BoneDefinition{}},
+            CreateObject{"Strip aim", owner, {}, {}, ConstraintDefinition{.kind = ConstraintKind::aim,
+                .bone = rig_transaction_ref(0), .position = {-90, 70}}},
+            CreateObject{"Copied", owner, {{}, {10, 120}}, {}, BoneDefinition{}},
+            CreateObject{"Strip copy", owner, {}, {}, ConstraintDefinition{.kind = ConstraintKind::transform,
+                .bone = rig_transaction_ref(2), .target = peer, .mix = 0}}});
+        if (!held) return fail(__LINE__);
+        const auto aim = held->created_objects[1], copied = held->created_objects[2], copy = held->created_objects[3];
+        const auto point = [&] { return std::get<ConstraintDefinition>(project.object(aim)->rig).position; };
+        const auto shown = [&] { return viewport_.inspect_constraint_overlay(aim)->position; };
+        select({});
+        if (!viewport_.exercise_target_handle(aim, true) || !viewport_.exercise_target_handle(copy, false)) return fail(__LINE__);
+        select({copied});
+        if (!viewport_.exercise_target_handle(copy, true)) return fail(__LINE__);
+        select({copy});
+        if (viewport_.movable_target(copy)) return fail(__LINE__);
+        if (!tool("tool.rotate")) return fail(__LINE__);
+        select({aim});
+        pose = field(1, 0);
+        if (strip(1)->fields().size() != 2 || !close(pose->value(), -90) || !close(field(1, 1)->value(), 70) ||
+            pose->accessibleName() != "World X" || key->text() != QStringLiteral("◇")) return fail(__LINE__);
+        const auto placed_point = point();
+        auto stored = project.revision();
+        type(*pose, "-80");
+        if (project.revision() != stored || point() != placed_point || !close(shown().x, -80) || !close(shown().y, 70) ||
+            !close(pose->value(), -80)) return fail(__LINE__);
+        key->click();
+        refresh();
+        if (project.revision() != stored + 1 || point() != placed_point || !keyed_here_(aim, AnimationChannel::constraint_x) ||
+            !keyed_here_(aim, AnimationChannel::constraint_y) || key->text() != QStringLiteral("◆") ||
+            !close(shown().x, -80) || !actions_.invoke("history.undo") || !tracks().empty()) return fail(__LINE__);
         if (auto_key && !tool("animation.auto_key")) return fail(__LINE__);
         if (!tool("workspace.rigging")) return fail(__LINE__);
+        select({aim});
+        x = field(0, 0);
+        y = field(0, 1);
+        if (strip(0)->fields().size() != 2 || !close(x->value(), -90)) return fail(__LINE__);
+        stored = project.revision();
+        type(*y, "65");
+        if (project.revision() != stored + 1 || point() != Vector2{-90, 65} || !close(y->value(), 65) ||
+            !actions_.invoke("history.undo") || point() != placed_point) return fail(__LINE__);
+        select({aim});
+        if (!close(y->value(), 70) || !tool("character.pose_mode")) return fail(__LINE__);
+        select({aim});
+        stored = project.revision();
+        type(*x, "-70");
+        if (project.revision() != stored || point() != placed_point || !close(shown().x, -70) || !close(x->value(), -70))
+            return fail(__LINE__);
+        // The rings are away where they would be in the way.
+        if (!tool("workspace.weight_painting") || !viewport_.exercise_target_handle(aim, true) || !tool("character.pose_mode") ||
+            !viewport_.exercise_target_handle(aim, false) || !tool("workspace.mesh_editing") ||
+            !viewport_.exercise_target_handle(aim, false) || !tool("workspace.rigging") ||
+            !viewport_.exercise_target_handle(aim, true)) return fail(__LINE__);
+        select({bone});
+        if (strip(0)->fields().size() != 1 || !tool("tool.translate")) return fail(__LINE__);
         qInfo("Tool strip transform values verified typing, stepping, precision, mixed values, refusal, posing, keys and history");
+        qInfo("Constraint targets verified as handles with names, typed positions, keys, Test pose and the tabs that hide them");
         return true;
     }
 
@@ -2678,6 +2734,13 @@ class RigControls {
     }
     /// Edits one transform value of the tool strip. X and Y are world positions while the strip shows them.
     void edit_transform_value(TransformField field, double value) {
+        if (auto target = displayed_target()) {
+            if (field != TransformField::x && field != TransformField::y) return;
+            (field == TransformField::x ? target->x : target->y) = value;
+            viewport_.move_target(inspected_objects_.front(), *target);
+            inspected_revision_ = 0;
+            return refresh();
+        }
         if (field == TransformField::x || field == TransformField::y)
             if (const auto world = displayed_world_positions(); !world.empty())
                 return edit_world_position(field, value, world);
@@ -2695,9 +2758,11 @@ class RigControls {
     void key_transform_values(std::span<const TransformField> fields) {
         if (!animating_() || !property_animation_) return;
         std::vector<std::pair<ObjectId, AnimationChannel>> channels;
+        const bool target = displayed_target().has_value();
         for (const auto id : viewport_.selected_objects())
             for (const auto field : fields)
-                channels.emplace_back(id, transform_channels[transform_numeric(field)]);
+                if (target) channels.emplace_back(id, target_channel(field));
+                else channels.emplace_back(id, transform_channels[transform_numeric(field)]);
         if (channels.empty()) return;
         static_cast<void>(property_animation_->key_channels(channels));
         inspected_revision_ = 0;
@@ -9659,7 +9724,8 @@ class RigControls {
             channel == inspector_channel_ && (!animate || inspected_tick_ == tick)) {
             follow_displayed_transform();
             // The World switch, a posed parent and playback change the world position without a local change.
-            if (displayed_world_positions() != published_positions_) publish_transform_state();
+            if (displayed_world_positions() != published_positions_ || displayed_target() != published_target_)
+                publish_transform_state();
             // The frame that shows an edit is drawn after the edit refreshed this panel.
             if (!world_values_->isHidden()) refresh_world_values();
             follow_mesh_vertex();
@@ -12240,6 +12306,13 @@ class RigControls {
         const auto index = static_cast<std::size_t>(field);
         return index < 2 ? index : index + 3;
     }
+    static constexpr AnimationChannel target_channel(TransformField field) {
+        return field == TransformField::y ? AnimationChannel::constraint_y : AnimationChannel::constraint_x;
+    }
+    /// The world position of the one inspected constraint target, when it can be moved.
+    std::optional<Vector2> displayed_target() const {
+        return inspected_objects_.size() == 1 ? viewport_.movable_target(inspected_objects_.front()) : std::nullopt;
+    }
     struct WorldPosition {
         ObjectId object;
         Transform2D parent, local;
@@ -12297,6 +12370,20 @@ class RigControls {
         if (!transform_state_changed_) return;
         const bool animate = animating_();
         TransformState state;
+        published_target_ = displayed_target();
+        if (published_target_) {
+            published_positions_.clear();
+            state.world = state.position_only = true;
+            for (const auto field : {TransformField::x, TransformField::y}) {
+                auto& value = state.values[static_cast<std::size_t>(field)];
+                value.enabled = true;
+                value.value = field == TransformField::x ? published_target_->x : published_target_->y;
+                if (animate && keyed_here_(inspected_objects_.front(), target_channel(field)))
+                    value.keys = TransformValue::Keys::all;
+            }
+            transform_state_changed_(state);
+            return;
+        }
         published_positions_ = displayed_world_positions();
         state.world = !published_positions_.empty();
         for (std::size_t i = 0; i < transform_field_count; ++i) {
@@ -16130,6 +16217,7 @@ class RigControls {
     std::function<void(const QString&)> authoring_context_changed_;
     std::function<void(const TransformState&)> transform_state_changed_;
     std::vector<WorldPosition> published_positions_;
+    std::optional<Vector2> published_target_;
     QLabel *inspector_ = nullptr, *inspector_context_ = nullptr, *inspector_edit_scope_ = nullptr;
     QGroupBox *transform_group_{}, *property_group_{};
     QFormLayout *transform_fields_{}, *property_fields_{};

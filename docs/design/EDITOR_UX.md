@@ -82,7 +82,14 @@ or the centralized `InputRouter` input model.
 - Rotate a bone that an IK or aim constraint turns, and its target follows. The first bone of an IK chain turns the
   whole chain, the second turns alone and stops when the joint is straight. Escape cancels and one Undo reverts it.
   In Animate the change goes to Target X and Target Y, so the hand moves in a line between two keys.
-- The target can also be dragged, in Setup and in Animate.
+- The target is a handle. Drag its ring in Setup, in Animate and in a Test pose. Under the pointer the ring lights up and
+  shows its name. While it is selected, X and Y in the tool strip show its world position with every tool. Typing there
+  does what a drag does, and in Animate the key button keys both values.
+- Rings show in Rig, in Animate while no point tool is on, and in Weights while **Test pose** is on and Paint is off.
+  Mesh has none. A hidden ring cannot be clicked. In Animate the rings of other rigs fade with their bones.
+- A Transform constraint follows a bone, so it has no ring. While it or its bone is selected, a link mark lies in the
+  middle of the line between the two bones. Click the mark to select the constraint. A bone under the mark wins.
+- While a pose is tested, a frame with the words **Test pose** surrounds the picture.
 - The target stays in place when it is a bone, when Mix is below 1, when Softness, Stretch or Compress is used, when
   another constraint changes the same bones, in a character pose and while **Don't move** or an Adjust of selected
   rotation keys is active. The status bar says whether the target follows.
