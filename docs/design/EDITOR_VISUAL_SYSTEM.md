@@ -104,8 +104,8 @@ come from `editor/input/tool_layout.hpp`, which command search and the generated
 
 ## View button
 
-The View button at the end of the strip holds camera commands, display switches, ghosting, mesh and deformation
-overlays and image reload. **Restore Defaults** resets the display preferences. The strip, shortcuts and
+The View button at the end of the strip holds camera commands, display switches, ghost options, mesh and deformation
+overlays and image reload. A command with a visible button is not repeated in the menu. **Restore Defaults** resets the display preferences. The strip, shortcuts and
 Viewport Preferences share `Viewport` as the only state owner and write the same settings.
 
 ## Status bar

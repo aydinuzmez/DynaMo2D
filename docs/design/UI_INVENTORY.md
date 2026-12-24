@@ -71,8 +71,6 @@ Context limits a group to the element being edited: bones, mesh points or warp g
 
 | Action | Label |
 |---|---|
-| `viewport.motion_path` | Show Motion Path |
-| `animation.ghosting` |  |
 | `animation.ghost_options` |  |
 | `viewport.frame_all` | Zoom To Fit |
 | `viewport.frame_selection` | Frame Selection |
@@ -82,10 +80,8 @@ Context limits a group to the element being edited: bones, mesh points or warp g
 | `selection.bring_back_all` | Bring All Back |
 | `viewport.grid` | Show Grid |
 | `viewport.overlays` | Show Selection Overlays |
-| `editor.options.show_bones` | Show Bones |
 | `editor.options.bone_names` | Show Bone Names |
 | `viewport.wireframe` | Show Wireframe |
-| `viewport.world_axes` | Use World Axes |
 | `viewport.filter` | Use Nearest-Neighbor Filtering |
 | `viewport.background` | Use Lighter Background |
 | `rig.reference_visibility` |  |
@@ -93,6 +89,8 @@ Context limits a group to the element being edited: bones, mesh points or warp g
 | `mesh.stack_preview` |  |
 | `ffd.foldover_overlay` |  |
 | `viewport.reload_images` | Reload Images |
+
+Icons beside the View button, which the menu does not repeat: `viewport.motion_path` (Motion Path), `animation.ghosting` (Ghost Skeleton Poses), `editor.options.show_bones` (Show Bones).
 
 ## Grouped menus
 
@@ -176,13 +174,13 @@ Pre-built nested submenu **Animation Dock Width** (`dynamo.workspace-menu.animat
 
 ### Views
 
-3 submenus, 18 actions in sections.
+3 submenus, 17 actions in sections.
 
 | Submenu | Object name | Entries |
 |---|---|---|
 | Docks | `dynamo.views.docks` | `view.tree` `view.inspector` `view.tools` `view.viewport_display` `view.rig_controls` `view.agent` `diagnostics.panel` |
 | Panels | `dynamo.views.panels` | `mesh.show_tools` `mesh.show_weights` `rig.skin_select` `view.slot_color` `character.preview` |
-| Animation | `dynamo.views.animation` | `view.animations` `view.playback` `animation.ghosting` — `animation.show_dopesheet` `animation.show_timeline` `animation.show_graph` |
+| Animation | `dynamo.views.animation` | `view.animations` `view.playback` — `animation.show_dopesheet` `animation.show_timeline` `animation.show_graph` |
 
 ## Existing action homes
 
@@ -582,7 +580,7 @@ Total: **370** registered actions across **10** menus or groups.
 | `viewport.pan_drag` | Pan Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4610` | menu |
 | `viewport.reload_images` | Reload Images | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4608` | view-button |
 | `viewport.wireframe` | Toggle Wireframe | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4587` | view-button |
-| `viewport.world_axes` | Toggle World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:4600` | view-button |
+| `viewport.world_axes` | Toggle World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:4600` | menu |
 | `viewport.zoom_100` | Zoom To 100% | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:4567` | view-button |
 | `viewport.zoom_drag` | Zoom Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:4612` | menu |
 | `warp.clear_offsets` | Clear Selected Warp Offsets | existing | yes | yes | Deformation | Setup |  | `editor/viewport/viewport.cpp:4321` | viewport-tools |

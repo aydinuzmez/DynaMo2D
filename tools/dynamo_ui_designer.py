@@ -85,12 +85,13 @@ def tool_layout() -> dict:
     declared = re.search(r"std::array<ToolGroup, (\d+)> tool_groups", text)
     if not declared or int(declared.group(1)) != len(groups):
         raise RuntimeError(f"{TOOL_LAYOUT}: tool groups could not be read")
-    return {"tabs": list(tabs.values()), "groups": groups, "view": items["view_items"]}
+    return {"tabs": list(tabs.values()), "groups": groups, "view": items["view_items"],
+            "switches": items["view_switches"]}
 
 
 _LAYOUT = tool_layout()
 TOOL_IDS = tuple(dict.fromkeys(i["id"] for g in _LAYOUT["groups"] for i in g["buttons"] + g["menu"]))
-VIEW_IDS = tuple(i["id"] for i in _LAYOUT["view"])
+VIEW_IDS = tuple(i["id"] for i in _LAYOUT["view"] + _LAYOUT["switches"])
 # Actions with a persistent control outside the viewport and no menu item.
 PANEL_CONTROLS = {"animation.mode": "project-bar", "animation.play_forward": "animation-panel"}
 
@@ -271,7 +272,7 @@ MENU_GROUPS = {
         ("Panels", "dynamo.views.panels", (
             "mesh.show_tools", "mesh.show_weights", "rig.skin_select", "view.slot_color", "character.preview")),
         ("Animation", "dynamo.views.animation", (
-            "view.animations", "view.playback", "animation.ghosting", None, "animation.show_dopesheet",
+            "view.animations", "view.playback", None, "animation.show_dopesheet",
             "animation.show_timeline", "animation.show_graph")),
     ),
 }
@@ -1083,6 +1084,7 @@ def inventory_snapshot() -> dict:
         ] for home, sections in MENU_PREBUILT.items()},
         "tool_groups": _LAYOUT["groups"],
         "view_button": _LAYOUT["view"],
+        "view_switches": _LAYOUT["switches"],
         "docks": [{"id": i, "title": t, "purpose": p} for i, t, p in DOCKS],
         "layout_facts": list(LAYOUT_FACTS),
     }
@@ -1139,6 +1141,8 @@ def render_markdown(snapshot: dict) -> str:
                      f"{', '.join(entry(i) for i in g['buttons'])} | {menu} |")
     lines += ["", "## View button", "", "| Action | Label |", "|---|---|"]
     lines += [f"| `{v['id']}` | {v['label'] or ''} |" for v in snapshot["view_button"]]
+    lines += ["", "Icons beside the View button, which the menu does not repeat: " +
+              ", ".join(f"`{v['id']}` ({v['label']})" for v in snapshot["view_switches"]) + "."]
     if snapshot.get("menu_groups"):
         lines += ["", "## Grouped menus", "",
                   "Menus with many one-shot commands open submenus by task. Submenu object names and order are",

@@ -820,10 +820,9 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     auto* graph = item("animation.show_graph");
     auto* dopesheet = item("animation.show_dopesheet");
     auto* animations = item("view.animations");
-    auto* ghosting = item("animation.ghosting");
     const auto* animation_browser = window_.findChild<QDockWidget*>("animations");
     auto* tabs = docks_[2]->findChild<QTabWidget*>();
-    if (!tree || !graph || !dopesheet || !animations || !ghosting || !animation_browser || !tabs)
+    if (!tree || !graph || !dopesheet || !animations || item("animation.ghosting") || !animation_browser || !tabs)
         return fail(__LINE__);
     const auto* colors = item("view.slot_color");
     const auto* weights = item("mesh.show_weights");
@@ -1143,7 +1142,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         for (const auto& item : input::view_items)
             if (item.id && ui::find_menu_action(view, QString::fromLatin1(item.id))->isVisible() !=
                     item.shown(tab.tab, strip_->context())) return fail(__LINE__);
-        if (ui::find_menu_action(view, "viewport.motion_path")->isVisible() != (tab.tab == input::EditorTab::animate) ||
+        if (ui::find_menu_action(view, "animation.ghost_options")->isVisible() != (tab.tab == input::EditorTab::animate) ||
             !ui::find_menu_action(view, "viewport.frame_selection")->isVisible()) return fail(__LINE__);
     }
     strip_->show_tab(open_tab);
@@ -1296,9 +1295,9 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !in_section("dynamo.workspace-menu", "Custom", "workspace.reset"))
         return fail(__LINE__);
 #ifdef FOUNDATION_PYTHON
-    const std::vector<int> views_counts{8, 5, 6};
+    const std::vector<int> views_counts{8, 5, 5};
 #else
-    const std::vector<int> views_counts{7, 5, 6};
+    const std::vector<int> views_counts{7, 5, 5};
 #endif
     if (!check_menu_structure("dynamo.views", {}, {"Docks", "Panels", "Animation"}, views_counts) ||
         !in_section("dynamo.views", "Docks", "view.viewport_display") ||
@@ -1345,8 +1344,13 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         key_action(Qt::Key_F6, Qt::NoModifier) != "workspace.mesh_editing" ||
         key_action(Qt::Key_F7, Qt::NoModifier) != "workspace.weight_painting" ||
         key_action(Qt::Key_F8, Qt::NoModifier) != "workspace.animation") return fail(__LINE__);
-    if (!ui::find_menu_action(view, "viewport.motion_path")->text().endsWith("\tM") ||
-        !ui::find_menu_action(view, "animation.ghosting")->text().endsWith("\tO")) return fail(__LINE__);
+    // The icons beside View name their key. Their commands have no second place in the menu.
+    for (const auto& [id, key] : {std::pair{"viewport.motion_path", "M"}, {"animation.ghosting", "O"},
+                                  {"editor.options.show_bones", ""}}) {
+        const auto* button = window_.findChild<QToolButton*>(QStringLiteral("dynamo.view-switch.") + QLatin1String(id));
+        if (!button || ui::find_menu_action(view, QString::fromLatin1(id)) ||
+            (*key && !button->toolTip().contains(QStringLiteral(" · ") + QLatin1String(key)))) return fail(__LINE__);
+    }
     auto custom_profile = input::ShortcutProfile::import_text("--- Tools ---\nTranslate Tool: shift + V\n");
     if (!custom_profile.diagnostics.empty()) return fail(__LINE__);
     input::ShortcutManager custom_shortcuts(actions, custom_profile);

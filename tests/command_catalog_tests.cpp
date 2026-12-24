@@ -65,6 +65,14 @@ TEST(CommandCatalog, ToolTablesUseTheirHomes) {
         EXPECT_EQ(command_home(item.id), CommandHome::view) << item.id;
         EXPECT_TRUE(seen.insert(item.id).second) << item.id;
     }
+    // A command with a visible button has no second place in the View menu.
+    for (const auto& item : view_switches) {
+        EXPECT_FALSE(seen.contains(item.id)) << item.id;
+        EXPECT_EQ(command_location(item.id), "Icon beside View") << item.id;
+    }
+    for (const auto& group : tool_groups)
+        for (const auto& item : group.buttons) EXPECT_FALSE(seen.contains(item.id)) << item.id;
+    EXPECT_FALSE(seen.contains("viewport.world_axes")); // Local and World are the buttons of this switch.
     for (std::size_t index = 0; index < editor_tabs.size(); ++index) {
         EXPECT_EQ(static_cast<std::size_t>(editor_tabs[index].tab), index);
         EXPECT_EQ(command_home(editor_tabs[index].action), CommandHome::project_bar);
@@ -78,13 +86,13 @@ TEST(CommandCatalog, ViewMenuFollowsTheTab) {
             if (item.id && item.shown(tab, context)) result.emplace_back(item.id);
         return result;
     };
-    const std::vector<std::string> motion{"viewport.motion_path", "animation.ghosting", "animation.ghost_options"};
+    const std::vector<std::string> motion{"animation.ghost_options"};
     const auto animate = rows(EditorTab::animate, ToolContext::bones);
     ASSERT_GT(animate.size(), motion.size());
     EXPECT_TRUE(std::equal(motion.begin(), motion.end(), animate.begin()));
-    EXPECT_EQ(animate[3], "viewport.frame_all");
+    EXPECT_EQ(animate[1], "viewport.frame_all");
     // Animate has no other rows of its own, and the rest keeps its order in every tab.
-    const std::vector common(animate.begin() + 3, animate.end());
+    const std::vector common(animate.begin() + 1, animate.end());
     for (const auto& tab : editor_tabs) {
         auto shown = rows(tab.tab, ToolContext::bones);
         if (tab.tab != EditorTab::animate) EXPECT_EQ(shown.front(), "viewport.frame_all") << tab.title;

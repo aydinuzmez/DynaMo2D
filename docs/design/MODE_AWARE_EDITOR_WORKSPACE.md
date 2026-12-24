@@ -18,7 +18,7 @@ The ActionRegistry checks mode and context for bound menus, toolbars, hierarchy 
 | Outline and Selection Overlays | Toggle viewport overlays. | Same. | `viewport.overlays`. |
 | Mesh Tools, Weights | Require a selected local mesh or mesh attachment. | Mesh Tools opens the viewport FFD tool. Weights is disabled. | `mesh.show_tools` (Option+E), `mesh.show_weights` (Option+W). |
 | Dopesheet, Timeline, Graph and Curves | Open the selected tab on request. Dopesheet and Timeline share one tab. Graph and Curves share the other. | Same tabs, with working controls determined by clip and selection. | `animation.show_dopesheet` (Option+D), `animation.show_timeline` (Option+L), `animation.show_graph` (Option+G). |
-| Animations, Playback Controls, Ghosting | Animate-only entries are hidden. | Animations toggles the Animation dock, Playback Controls focuses Play, and Ghosting toggles skeleton ghosting. | `view.animations`, `view.playback`, `animation.ghosting`. |
+| Animations, Playback Controls | Animate-only entries are hidden. | Animations toggles the Animation dock and Playback Controls focuses Play. The ghosts have an icon beside View. | `view.animations`, `view.playback`. |
 | Audio | Unavailable. | Unavailable. | No Audio view. |
 
 Native macOS evidence covers view checkmarks, empty and populated documents, Slot Color availability, Graph shortcut dispatch, and floating or hidden dock restoration. The action column gives shortcuts only where the bundled profile assigns them. [Views verification](../development/PHASE_07_VERIFICATION.md#mode-aware-views)

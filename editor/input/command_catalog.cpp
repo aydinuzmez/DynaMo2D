@@ -227,7 +227,7 @@ constexpr Row homes[] = {
     {"viewport.overlays", CommandHome::view},
     {"viewport.reload_images", CommandHome::view},
     {"viewport.wireframe", CommandHome::view},
-    {"viewport.world_axes", CommandHome::view},
+    {"viewport.world_axes", CommandHome::shortcut},
     {"viewport.zoom_100", CommandHome::view},
     // animation
     {"animation.add_property", CommandHome::animation},
@@ -432,7 +432,9 @@ QString command_location(const QString& id) {
     case CommandHome::application: return QStringLiteral("Application menu");
     case CommandHome::shortcut: return QStringLiteral("Shortcut");
     case CommandHome::viewport_tools: return QStringLiteral("Viewport tools, %1").arg(tool_tab(id));
-    case CommandHome::view: return QStringLiteral("View button");
+    case CommandHome::view:
+        return std::ranges::any_of(view_switches, [&](const ViewItem& item) { return id == QLatin1String(item.id); })
+            ? QStringLiteral("Icon beside View") : QStringLiteral("View button");
     case CommandHome::properties:
     case CommandHome::controls:
     case CommandHome::animation: return QStringLiteral("More Commands");

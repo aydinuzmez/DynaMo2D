@@ -81,7 +81,8 @@ class SurfaceInventoryTests(unittest.TestCase):
         self.assertEqual(len(snapshot["tool_groups"]), 15)
         self.assertEqual([g["tab"] for g in snapshot["tool_groups"]],
                          ["Rig"] * 3 + ["Mesh"] * 4 + ["Weights"] * 3 + ["Animate"] * 5)
-        self.assertEqual(len(snapshot["view_button"]), 22)
+        self.assertEqual(len(snapshot["view_button"]), 18)
+        self.assertEqual(len(snapshot["view_switches"]), 3)
         homes = set(snapshot["menus"])
         self.assertEqual(homes, {a["home"] for a in actions})
         for action in actions:
@@ -188,7 +189,7 @@ class SurfaceInventoryTests(unittest.TestCase):
             "Workspace": ["Presets", "Custom"],
             "Views": ["Docks", "Panels", "Animation"],
         }
-        counts = {"Animation": 82, "File": 13, "View": 61, "Rig": 62, "Mesh": 35, "Workspace": 10, "Views": 18}
+        counts = {"Animation": 82, "File": 13, "View": 61, "Rig": 62, "Mesh": 35, "Workspace": 10, "Views": 17}
         self.assertEqual(list(snapshot["menu_groups"]), list(expected))
         object_names = []
         for home, titles in expected.items():

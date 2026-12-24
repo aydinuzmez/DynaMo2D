@@ -3208,7 +3208,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         static constexpr const char* panels[] = {"mesh.show_tools", "mesh.show_weights", "rig.skin_select",
             "view.slot_color", "character.preview"};
         static constexpr const char* animation_views[] = {"view.animations", "view.playback",
-            "animation.ghosting", nullptr, "animation.show_dopesheet", "animation.show_timeline",
+            nullptr, "animation.show_dopesheet", "animation.show_timeline",
             "animation.show_graph"};
         const std::array view_sections{
             foundation::ui::MenuSection{"Docks", "dynamo.views.docks", docks},

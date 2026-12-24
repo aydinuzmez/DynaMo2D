@@ -325,7 +325,7 @@ or the centralized `InputRouter` input model.
 - With images, the ghosts lie behind their character, which keeps its own colors. Artwork behind the character stays
   behind the ghosts too. The pose next to the current one has the chosen opacity and poses further away are fainter.
   Without images, the ghosts are thin bone lines over the character, because its body would hide them.
-- **Motion Path** in the View button shows the way of the active selected part through the clip, in Animate. A bone shows
+- **Motion Path** shows the way of the active selected part through the clip, in Animate. A bone shows
   the way of its tip, an image that of its bone, and a constraint that of the end of its limb. There is one dot per frame,
   so wide gaps are fast. Where the dots would touch, only the line stays, and zooming in brings them back. Large dots are
   keys of the part or of the IK target that moves it. The white ring is the playhead, and the two colors are those of the

@@ -132,17 +132,15 @@ inline constexpr ViewItem view_switches[] = {
     {"animation.ghosting", "Ghost Skeleton Poses", only(EditorTab::animate)},
     {"editor.options.show_bones", "Show Bones"}};
 
-/// Display switches and camera commands in the View menu. The rows of Animate come first. The rows of every tab keep
-/// their order, and a row that is only unavailable for the moment stays visible.
+/// Display switches and camera commands in the View menu that have no button of their own. The row of Animate comes
+/// first. The rows of every tab keep their order, and a row that is only unavailable for the moment stays visible.
 inline constexpr ViewItem view_items[] = {
-    {"viewport.motion_path", "Show Motion Path", only(EditorTab::animate)},
-    {"animation.ghosting", nullptr, only(EditorTab::animate)}, {"animation.ghost_options", nullptr, only(EditorTab::animate)}, {nullptr},
+    {"animation.ghost_options", nullptr, only(EditorTab::animate)}, {nullptr},
     {"viewport.frame_all", "Zoom To Fit"}, {"viewport.frame_selection", "Frame Selection"},
     {"viewport.zoom_100", "Zoom To 100%"}, {"viewport.flip_horizontal", "Flip Horizontally"},
     {"workspace.maximize_viewport", "Focus View"}, {"selection.bring_back_all", "Bring All Back"}, {nullptr},
     {"viewport.grid", "Show Grid"}, {"viewport.overlays", "Show Selection Overlays"},
-    {"editor.options.show_bones", "Show Bones"}, {"editor.options.bone_names", "Show Bone Names"},
-    {"viewport.wireframe", "Show Wireframe"}, {"viewport.world_axes", "Use World Axes"},
+    {"editor.options.bone_names", "Show Bone Names"}, {"viewport.wireframe", "Show Wireframe"},
     {"viewport.filter", "Use Nearest-Neighbor Filtering"}, {"viewport.background", "Use Lighter Background"}, {nullptr},
     {"rig.reference_visibility", nullptr, only(EditorTab::rig)},
     {"mesh.viewport_bind_overlay", nullptr, only(EditorTab::mesh) | only(EditorTab::weights), true},

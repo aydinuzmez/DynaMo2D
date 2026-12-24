@@ -5249,7 +5249,7 @@
    "availability": false,
    "source": "editor/viewport/viewport.cpp:4600",
    "registered_through": "helper add",
-   "ui_owner": "view-button",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Viewport"
   },
@@ -7131,10 +7131,6 @@
       "separator": false
      },
      {
-      "action": "animation.ghosting",
-      "separator": false
-     },
-     {
       "action": null,
       "separator": true
      },
@@ -7667,14 +7663,6 @@
  ],
  "view_button": [
   {
-   "id": "viewport.motion_path",
-   "label": "Show Motion Path"
-  },
-  {
-   "id": "animation.ghosting",
-   "label": null
-  },
-  {
    "id": "animation.ghost_options",
    "label": null
   },
@@ -7711,20 +7699,12 @@
    "label": "Show Selection Overlays"
   },
   {
-   "id": "editor.options.show_bones",
-   "label": "Show Bones"
-  },
-  {
    "id": "editor.options.bone_names",
    "label": "Show Bone Names"
   },
   {
    "id": "viewport.wireframe",
    "label": "Show Wireframe"
-  },
-  {
-   "id": "viewport.world_axes",
-   "label": "Use World Axes"
   },
   {
    "id": "viewport.filter",
@@ -7753,6 +7733,20 @@
   {
    "id": "viewport.reload_images",
    "label": "Reload Images"
+  }
+ ],
+ "view_switches": [
+  {
+   "id": "viewport.motion_path",
+   "label": "Motion Path"
+  },
+  {
+   "id": "animation.ghosting",
+   "label": "Ghost Skeleton Poses"
+  },
+  {
+   "id": "editor.options.show_bones",
+   "label": "Show Bones"
   }
  ],
  "docks": [

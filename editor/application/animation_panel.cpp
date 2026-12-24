@@ -6702,23 +6702,20 @@ void AnimationPanel::register_views(QMenu& menu, input::ActionRegistry& registry
             show();
             widget()->findChild<QToolButton*>("dynamo.play")->setFocus();
         }, {}, EditorMode::animate});
-    auto* ghost = bind("animation.ghosting", "Ghosting");
-    for (auto* item : {animations, dopesheet, timeline, graph, ghost}) item->setCheckable(true);
-    const auto sync = [this, &s, tabs, animations, dopesheet, timeline, graph, ghost, playback] {
+    for (auto* item : {animations, dopesheet, timeline, graph}) item->setCheckable(true);
+    const auto sync = [this, &s, tabs, animations, dopesheet, timeline, graph, playback] {
         animations->setVisible(s.animating());
         playback->setVisible(s.animating());
-        ghost->setVisible(s.animating());
         animations->setChecked(!s.animations_panel->isHidden());
         dopesheet->setChecked(!isHidden() && tabs->currentIndex() == 0);
         timeline->setChecked(dopesheet->isChecked());
         graph->setChecked(!isHidden() && tabs->currentIndex() == 1);
-        ghost->setChecked(s.ghosting);
     };
     connect(&menu, &QMenu::aboutToShow, this, sync);
     connect(this, &QDockWidget::visibilityChanged, &menu, sync);
     connect(s.animations_panel, &QDockWidget::visibilityChanged, &menu, sync);
     connect(tabs, &QTabWidget::currentChanged, &menu, sync);
-    for (auto* item : {animations, dopesheet, timeline, graph, ghost}) connect(item, &QAction::triggered, &menu, sync);
+    for (auto* item : {animations, dopesheet, timeline, graph}) connect(item, &QAction::triggered, &menu, sync);
     sync();
 }
 
