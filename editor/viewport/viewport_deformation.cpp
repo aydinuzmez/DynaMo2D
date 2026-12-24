@@ -6285,9 +6285,29 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             selected_object() == chosen && !transforms_enabled();
         const bool cleared = input_actions_->invoke("selection.clear") && selected_.empty();
         select_object(chosen);
+        // Escape also leaves a point tool that has no open mesh.
+        const bool again = input_actions_->invoke("mesh.viewport_vertices");
+        select_object({});
+        const bool ended = again && !mesh_item() && input_actions_->invoke("selection.clear") && mesh_tool_ == MeshTool::none;
+        // With a point tool on, a mesh that was just made opens with the next frame.
+        select_object(chosen);
+        const bool restarted = input_actions_->invoke("mesh.viewport_vertices");
+        select_object({});
+        const bool removed = document().undo().has_value();
+        scene_.prepare();
+        const bool made = removed && document().redo().has_value();
+        select_object(chosen);
+        const bool waits = made && !mesh_attachment_ && mesh_tool_ == MeshTool::vertex;
+        schedule_draw();
+        QElapsedTimer drawn_by;
+        drawn_by.start();
+        while (!mesh_attachment_ && drawn_by.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        const bool opened = mesh_item() && mesh_attachment_ == attachment;
+        select_tool(mode_ == 'n' ? 'g' : mode_);
         tab_ = kept;
-        if (!started || !left || !followed || !escaped || !cleared) {
-            qWarning() << "Mesh tab tool check" << started << left << followed << escaped << cleared;
+        if (!started || !left || !followed || !escaped || !cleared || !ended || !restarted || !waits || !opened) {
+            qWarning() << "Mesh tab tool check" << started << left << followed << escaped << cleared << ended << restarted
+                       << waits << opened;
             return fail(__LINE__);
         }
     }

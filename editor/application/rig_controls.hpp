@@ -5467,9 +5467,9 @@ class RigControls {
         if (!viewport_.exercise_name_clicks({16, 0}, true)) return fail(__LINE__);
         // The light shows what a drag moves: the image in Setup, and the selected bone in a Test pose and in Animate.
         if (!viewport_.exercise_image_drag(first[1], first[6], false)) return fail(__LINE__);
-        if (!viewport_.exercise_images_first()) return fail(__LINE__);
+        if (!viewport_.exercise_images_first() || !viewport_.exercise_held_image(first[6])) return fail(__LINE__);
         viewport_.set_pose_mode(true);
-        const bool posed = viewport_.exercise_image_drag(first[1], first[6], true);
+        const bool posed = viewport_.exercise_image_drag(first[1], first[6], true) && viewport_.exercise_posed_image(first[6]);
         viewport_.set_pose_mode(false);
         if (!posed) return fail(__LINE__);
         // A bent mesh follows an arrow and lands where the drag showed it.

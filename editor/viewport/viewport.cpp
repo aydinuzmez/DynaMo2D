@@ -1402,6 +1402,64 @@ bool Viewport::exercise_images_first() {
     qInfo() << "Mesh tab clicks choose the image over the bone on" << checked;
     return true;
 }
+bool Viewport::exercise_held_image(ObjectId image) {
+    const auto fail = [](int line) { qWarning() << "Held image check failed" << line; return false; };
+    select_object(image);
+    scene_.prepare();
+    const auto item = std::ranges::find(scene_.items, image, &render::Item::id);
+    if (item == scene_.items.end()) return fail(__LINE__);
+    const auto saved_mode = std::exchange(mode_, 'r');
+    const auto saved_pointer = outline_pointer_;
+    const auto restore = qScopeGuard([&] {
+        mode_ = saved_mode;
+        outline_pointer_ = saved_pointer;
+        cancel_input();
+    });
+    const auto origin = camera_.screen(item->transform.translation);
+    int other_parts = 0;
+    for (int y = -40; y <= 40; y += 4)
+        for (int x = -40; x <= 40; x += 4) {
+            const Vector2 at{origin.x + x, origin.y + y};
+            const auto world = camera_.world(at);
+            if (std::hypot(x, y) > 40 || gizmo_part(at) != GizmoPart::none || pick_target(world)) continue;
+            const auto* below = scene_.pick_attachment(world, picked_rig());
+            if (!pick_bone(world) && (!below || below->id == image)) continue;
+            // Another part lies here, but a press takes the selected image, and the light says so.
+            outline_pointer_ = at;
+            const auto lit = hovered_object();
+            press_at_ = at;
+            command_drag_ = false;
+            pressed_object_ = pressed_target_ = {};
+            pressed_below_.reset();
+            press_below({at.x, at.y}, world);
+            const auto pressed = pressed_object_;
+            cancel_input();
+            if (lit != pressed || pressed != image) return fail(__LINE__);
+            ++other_parts;
+        }
+    return other_parts > 0 || fail(__LINE__);
+}
+bool Viewport::exercise_posed_image(ObjectId image) {
+    const auto fail = [](int line) { qWarning() << "Posed image check failed" << line; return false; };
+    select_object(image);
+    scene_.prepare();
+    const auto item = std::ranges::find(scene_.items, image, &render::Item::id);
+    if (item == scene_.items.end()) return fail(__LINE__);
+    const auto saved_mode = std::exchange(mode_, 'g');
+    const auto before = item->transform;
+    const auto revision = document().revision();
+    clear_notice();
+    const auto from = item->transform.translation;
+    const std::array path{from, from + Vector2{20 / camera_.zoom, 0}, from + Vector2{40 / camera_.zoom, 0}};
+    exercise_drag(path);
+    mode_ = saved_mode;
+    scene_.prepare();
+    const auto after = std::ranges::find(scene_.items, image, &render::Item::id);
+    if (after == scene_.items.end() || after->transform != before || document().revision() != revision) return fail(__LINE__);
+    if (!notice_.startsWith(QStringLiteral("An image moves with its bone."))) return fail(__LINE__);
+    clear_notice();
+    return true;
+}
 bool Viewport::exercise_handle_click(std::size_t selected) {
     scene_.prepare();
     const auto saved = std::exchange(mode_, 'r');
