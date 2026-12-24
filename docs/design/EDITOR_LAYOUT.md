@@ -84,7 +84,7 @@ Hierarchy, edited in Properties or the viewport, and keyed in Animation when it 
 | Feature | Find in Hierarchy | Edit | Key |
 |---|---|---|---|
 | IK, Aim, Transform, Path and Physics constraints | Constraints folder. The constrained bone's Properties links to it. | Properties | Mix, IK bend, target, transform influences, path values, physics values |
-| FFD | Under its image | Animate, Edit: Mesh points | Offset X and Y |
+| Mesh points (FFD) | In the **Mesh points** folder of their mesh | Animate, Edit: Mesh points | One key per mesh holds its whole shape |
 | Warp grid | Under its image | Setup grid in Mesh. Motion in Animate, Edit: Warp grid. | Strength and grid points |
 | Deformation order | Image Properties, Deform | FFD, warp and affine stages can be ordered. Weights always run last. | Stage strength |
 | Mesh | Under its slot | Mesh tab | Through FFD and warp |
@@ -270,6 +270,8 @@ the viewport and never covers the artwork.
 - Dragging a numeric row right raises its value and dragging left lowers it. The pointer shows this over the row.
 - X and Y of one property share a group row in the Dopesheet when both have a track. Its button covers both. Graph
   keeps one row per curve with the same controls. A narrow channel list hides the values first.
+- All points of a mesh share one **Mesh points** row in the Dopesheet. One diamond stands for the whole shape. Graph lists
+  the curve of each point.
 - Every second row has a slightly lighter background that runs from the channel list through the keys. The active
   channel keeps its own color.
 - The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier between keys. It also holds zoom,

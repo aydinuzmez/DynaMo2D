@@ -205,11 +205,8 @@ void Viewport::edit_stack_viewport_controls() {
     if (kind == DeformerKind::ffd) {
         if (!deformation_animation_ || !deformation_animation_->is_animating())
             return reject("Switch to Animate to edit FFD offsets in the viewport");
-        const auto controls = project.children(record->id);
-        if (std::ranges::none_of(controls, [&](ObjectId id) {
-                return deformation_animation_->can_edit_inspector_channel(id, AnimationChannel::ffd_x);
-            }))
-            return reject("Select a compatible clip and add FFD bindings before editing this stage");
+        if (!deformation_animation_->can_edit_mesh_shape(record->id))
+            return reject("Open a clip of this rig before editing this stage");
     }
 
     scene_.prepare();
@@ -2525,6 +2522,16 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                 if (const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr)
                     channels.emplace(binding->vertex, std::pair{id, ffd_offset(id, *binding)});
             }
+        // The first drag in Animate adds the missing FFD bindings, so every point can move.
+        if (mesh_gesture_->animate) {
+            if (!deformation_animation_->can_edit_mesh_shape(mesh->id)) {
+                mesh_gesture_.reset();
+                show_notice(QStringLiteral("Open a clip of this rig to move its mesh points"));
+                return true;
+            }
+            for (const auto& vertex : authored->vertices) channels.try_emplace(vertex.id);
+        }
+        const auto editable_point = [this](ObjectId binding) { return !binding || can_edit_ffd(binding); };
         for (const auto index : indices) {
             if (index >= authored->vertices.size())
                 continue;
@@ -2541,7 +2548,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
             gesture.transform = ffd_transform_;
             const bool soft = ffd_soft_selection_ && ffd_soft_radius_ > 0;
             if (!soft && gesture.transform != FfdTransform::translate &&
-                !std::ranges::all_of(gesture.vertices, [&](const auto& vertex) { return can_edit_ffd(vertex.ffd); })) {
+                !std::ranges::all_of(gesture.vertices, [&](const auto& vertex) { return editable_point(vertex.ffd); })) {
                 gesture.vertices.clear();
                 mesh_edit_message_ = QStringLiteral("The current animation cannot edit the selected FFD bindings");
                 return true;
@@ -2555,7 +2562,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                     const auto& vertex = authored->vertices[index];
                     topology_indices.emplace(vertex.id, index);
                     const auto binding = channels.find(vertex.id);
-                    const bool editable = binding != channels.end() && can_edit_ffd(binding->second.first);
+                    const bool editable = binding != channels.end() && editable_point(binding->second.first);
                     sources.push_back({vertex.position, indices.contains(static_cast<std::uint32_t>(index)), editable});
                 }
                 std::vector<std::array<std::size_t, 3>> triangles;
@@ -2626,8 +2633,11 @@ void Viewport::copy_ffd_pose() {
             return row.front() < mesh.vertices.size() && mesh.vertices[row.front()].id == binding->vertex;
         });
         if (selected)
-            copy.rows.emplace(binding->vertex, std::pair{id, ffd_offset(id, *binding)});
+            copy.rows.emplace(binding->vertex, ffd_offset(id, *binding));
     }
+    if (deformation_animation_->is_animating() && deformation_animation_->can_edit_mesh_shape(record->id))
+        for (const auto& row : mesh_selection_)
+            if (row.front() < mesh.vertices.size()) copy.rows.try_emplace(mesh.vertices[row.front()].id);
     if (copy.rows.empty())
         mesh_edit_message_ = QStringLiteral("The selection has no editable FFD bindings.");
     else {
@@ -2649,34 +2659,45 @@ void Viewport::paste_ffd_pose() {
         copy->topology != std::get<MeshDefinition>(record->rig).topology_revision)
         return reject();
     const bool setup = !deformation_animation_->is_animating();
-    std::vector<AnimationPreviewValue> values;
-    std::vector<ProjectCommand> commands;
-    for (const auto& [vertex, row] : copy->rows) {
-        const auto& [id, offset] = row;
+    if (!setup && !deformation_animation_->can_edit_mesh_shape(record->id)) return reject();
+    std::map<MeshVertexId, std::pair<ObjectId, Vector2>> current;
+    for (const auto id : document().children(record->id)) {
         const auto child = document().object(id);
-        const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr;
-        if (!binding || child->parent != record->id || binding->vertex != vertex ||
-            !std::isfinite(offset.x) || !std::isfinite(offset.y) || !can_edit_ffd(id))
+        if (const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr)
+            current.emplace(binding->vertex, std::pair{id, ffd_offset(id, *binding)});
+    }
+    RigPose::RestPositions moved;
+    std::vector<ProjectCommand> commands;
+    for (const auto& [vertex, offset] : copy->rows) {
+        const auto found = current.find(vertex);
+        if (!std::isfinite(offset.x) || !std::isfinite(offset.y) ||
+            (setup && (found == current.end() || !can_edit_ffd(found->second.first))))
             return reject();
-        const auto current = ffd_offset(id, *binding);
-        if (setup) {
-            if (current != offset) commands.emplace_back(UpdateRig{id, FfdVertexDefinition{vertex, offset}});
-            continue;
-        }
-        if (current.x != offset.x) values.push_back({id, AnimationChannel::ffd_x, offset.x});
-        if (current.y != offset.y) values.push_back({id, AnimationChannel::ffd_y, offset.y});
+        if ((found == current.end() ? Vector2{} : found->second.second) == offset) continue;
+        if (setup) commands.emplace_back(UpdateRig{found->second.first, FfdVertexDefinition{vertex, offset}});
+        else moved.emplace(vertex, offset);
     }
     if (!commands.empty()) {
         mesh_edit_message_ = QStringLiteral("FFD pose target · %1").arg(ffd_rig_scope(record->parent));
         if (const auto result = document().execute(commands, {document().id(), document().revision()}); !result)
             mesh_edit_message_ = QString::fromStdString(result.error().detail);
-    } else if (values.empty()) {
+    } else if (moved.empty()) {
         mesh_edit_message_ = QStringLiteral("The FFD pose already matches.");
     } else {
-        mesh_edit_message_ = QStringLiteral("FFD pose target · %1").arg(ffd_rig_scope(record->parent));
-        deformation_animation_->stage_deformation(values, true);
+        pose_mesh_points(record->id, moved);
     }
     schedule_draw();
+}
+
+void Viewport::pose_mesh_points(ObjectId mesh, const RigPose::RestPositions& offsets, bool whole) {
+    const auto before = document().children(mesh).size();
+    if (!deformation_animation_->stage_mesh_shape(mesh, offsets, whole)) return;
+    mesh_edit_message_.clear();
+    const auto record = document().object(mesh);
+    const auto linked = record && record->parent ? document().rig_dependents(record->parent).size() : 0;
+    if (linked && document().children(mesh).size() != before)
+        show_notice(QStringLiteral("These points also move in %1 linked character%2").arg(linked)
+            .arg(linked == 1 ? QString{} : QStringLiteral("s")));
 }
 
 void Viewport::reset_selected_ffd(bool animate) {
@@ -2688,9 +2709,23 @@ void Viewport::reset_selected_ffd(bool animate) {
         schedule_draw();
     };
     if (!mesh || !target || target->id != mesh_attachment_ || mesh_tool_ != MeshTool::vertex ||
-        mesh_gesture_ || mesh_selection_.empty() || mesh_selection_topology_ != mesh->topology_revision ||
-        !deformation_animation_ || animate != deformation_animation_->is_animating())
+        mesh_gesture_ || !deformation_animation_ || animate != deformation_animation_->is_animating())
         return reject();
+    if (animate) {
+        // One key holds the shape of the whole mesh, so Reset brings back all of it.
+        if (!deformation_animation_->can_edit_mesh_shape(mesh_record->id)) return reject();
+        RigPose::RestPositions rest;
+        for (const auto& vertex : mesh->vertices) rest.try_emplace(vertex.id);
+        for (const auto id : document().children(mesh_record->id)) {
+            const auto child = document().object(id);
+            if (const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr)
+                rest.insert_or_assign(binding->vertex, binding->offset);
+        }
+        pose_mesh_points(mesh_record->id, rest, true);
+        schedule_draw();
+        return;
+    }
+    if (mesh_selection_.empty() || mesh_selection_topology_ != mesh->topology_revision) return reject();
 
     auto& project = document();
     const EditContext context{project.id(), project.revision()};
@@ -2700,29 +2735,17 @@ void Viewport::reset_selected_ffd(bool animate) {
         selected.insert(mesh->vertices[row.front()].id);
     }
     std::vector<ProjectCommand> setup_edits;
-    std::vector<AnimationPreviewValue> animation_edits;
     for (const auto id : project.children(mesh_record->id)) {
         const auto record = project.object(id);
         const auto* binding = record ? std::get_if<FfdVertexDefinition>(&record->rig) : nullptr;
         if (!binding || !selected.contains(binding->vertex)) continue;
-        if (!animate) {
-            if (binding->offset != Vector2{})
-                setup_edits.emplace_back(UpdateRig{id, FfdVertexDefinition{binding->vertex, {}}});
-            continue;
-        }
-        for (const auto& [channel, setup] : {std::pair{AnimationChannel::ffd_x, binding->offset.x},
-                                             std::pair{AnimationChannel::ffd_y, binding->offset.y}}) {
-            if (!deformation_animation_->can_edit_inspector_channel(id, channel)) return reject();
-            if (deformation_animation_->deformation_value(id, channel, setup) != setup)
-                animation_edits.push_back({id, channel, setup});
-        }
+        if (binding->offset != Vector2{})
+            setup_edits.emplace_back(UpdateRig{id, FfdVertexDefinition{binding->vertex, {}}});
     }
     mesh_edit_message_ = QStringLiteral("FFD reset target · %1").arg(ffd_rig_scope(mesh_record->parent));
     if (!setup_edits.empty()) {
         if (const auto result = project.execute(setup_edits, context); !result)
             mesh_edit_message_ = QString::fromStdString(result.error().detail);
-    } else if (!animation_edits.empty()) {
-        deformation_animation_->stage_deformation(animation_edits, true);
     } else {
         mesh_edit_message_ = QStringLiteral("Selected FFD offsets already match or have no editable bindings.");
     }
@@ -2751,6 +2774,7 @@ bool Viewport::ffd_transform_available() const {
     const auto record = viewport_mesh_record();
     const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
     if (!mesh) return false;
+    if (deformation_animation_->is_animating()) return deformation_animation_->can_edit_mesh_shape(record->id);
     return std::ranges::any_of(scene_.document()->children(record->id), [&](ObjectId binding_id) {
         const auto binding_record = scene_.document()->object(binding_id);
         const auto* binding = binding_record ? std::get_if<FfdVertexDefinition>(&binding_record->rig) : nullptr;
@@ -2767,10 +2791,13 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
     const auto display = [&](const RigPose::RestPositions& input) {
         if (gesture.ffd) {
             std::map<ObjectId, Vector2> ffd;
+            RigPose::RestPositions loose;
             for (const auto& vertex : gesture.vertices)
-                if (const auto found = input.find(vertex.id); found != input.end())
-                    ffd.emplace(vertex.ffd, found->second);
-            scene_.preview_ffd_points(std::move(ffd));
+                if (const auto found = input.find(vertex.id); found != input.end()) {
+                    if (vertex.ffd) ffd.emplace(vertex.ffd, found->second);
+                    else loose.emplace(vertex.id, found->second);
+                }
+            scene_.preview_ffd_points(std::move(ffd), loose.empty() ? ObjectId{} : gesture.mesh, std::move(loose));
         } else {
             scene_.preview_mesh_rest(input.empty() ? ObjectId{} : gesture.mesh, input);
         }
@@ -2997,16 +3024,12 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
     if (!mesh || !attachment || mesh->topology_revision != gesture->topology)
         return;
     if (gesture->animate) {
-        std::vector<AnimationPreviewValue> values;
+        RigPose::RestPositions moved;
         for (const auto& vertex : gesture->vertices)
-            if (const auto next = gesture->staged_positions.find(vertex.id); next != gesture->staged_positions.end()) {
-                if (next->second.x != vertex.input.x)
-                    values.push_back({vertex.ffd, AnimationChannel::ffd_x, next->second.x});
-                if (next->second.y != vertex.input.y)
-                    values.push_back({vertex.ffd, AnimationChannel::ffd_y, next->second.y});
-            }
-        if (!values.empty())
-            deformation_animation_->stage_deformation(values, gesture->soft || gesture->transform != FfdTransform::translate);
+            if (const auto next = gesture->staged_positions.find(vertex.id);
+                next != gesture->staged_positions.end() && next->second != vertex.input)
+                moved.insert(*next);
+        if (!moved.empty()) pose_mesh_points(gesture->mesh, moved);
         return;
     }
     if (gesture->ffd) {
@@ -3429,7 +3452,7 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
     if (cold) {
         if (project_path() != path) return fail(__LINE__);
         for (const std::string_view name : {"FFD Rig", "Bone", "Slot", "Mesh", "Attachment", "Skin",
-                "First FFD", "Second FFD", "FFD Clip", "Unrelated Clip", "FFD Actor", "FFD Peer"}) {
+                "First FFD", "Second FFD", "FFD Clip", "Unrelated Clip", "FFD Actor", "FFD Peer", "Third FFD"}) {
             ObjectId found{};
             for (const auto id : document().traversal()) {
                 const auto record = document().object(id);
@@ -3470,7 +3493,8 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             CreateObject{"Unrelated Clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 48000, 24, {},
                 {{bone, AnimationChannel::translation_y, {{1, 0, 5.0}, {2, 48000, 8.0}}}}}},
             CreateObject{"FFD Actor", {}, {}, {}, CharacterDefinition{.skeleton = rig_transaction_ref(0)}},
-            CreateObject{"FFD Peer", {}, {}, {}, CharacterDefinition{.skeleton = rig_transaction_ref(0)}}});
+            CreateObject{"FFD Peer", {}, {}, {}, CharacterDefinition{.skeleton = rig_transaction_ref(0)}},
+            CreateObject{"Third FFD", rig_transaction_ref(3), {}, {}, FfdVertexDefinition{{2, 3}, {}}}});
         if (!created) return fail(__LINE__);
         ids = created->created_objects;
         if (!ProjectFormat::save(project, std::filesystem::path(std::u8string(bytes.constBegin(), bytes.constEnd()))) ||
@@ -3601,12 +3625,13 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
                 ? document().object(ids[3]) == original_mesh
                 : document().object(ids[3]) != original_mesh) && matches(!cancel);
     };
-    const auto evaluate = [&](const std::array<Vector2, 2>& offsets) {
+    const auto evaluate = [&](const std::array<Vector2, 2>& offsets, Vector2 third = {}) {
         scene_.prepare();
         const auto* item = mesh_item();
         if (!item || item->mesh->vertices.size() != 3) return fail(__LINE__);
         const std::array expected{Vector2{10 - 2 * offsets[0].x, 20 + 3 * offsets[0].y},
-                                  Vector2{-6 - 2 * offsets[1].x, 20 + 3 * offsets[1].y}, Vector2{10, 44}};
+                                  Vector2{-6 - 2 * offsets[1].x, 20 + 3 * offsets[1].y},
+                                  Vector2{10 - 2 * third.x, 44 + 3 * third.y}};
         for (std::uint32_t i = 0; i < expected.size(); ++i) {
             const auto actual = mesh_world(*item, i);
             if (cold)
@@ -3707,6 +3732,8 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             soft_scale ? std::array{Vector2{6, -0.5}, Vector2{5.5, -1.75}} :
             soft_artifact ? std::array{Vector2{5, -5.0 / 6}, Vector2{3.5, -5.0 / 3}} :
             std::array{Vector2{6, -0.5}, Vector2{4, -1.5}};
+        const Vector2 third_offset = soft_rotate ? Vector2{10.25, -6.5 / 3} : soft_scale ? Vector2{-3.5, 4.5} :
+            soft_artifact ? Vector2{-1, -1.0 / 3} : Vector2{};
         preview_character(ids[10]);
         if (previewed_character() != ids[10]) return fail(__LINE__);
         scene_.prepare();
@@ -3715,9 +3742,9 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             !deformation_animation_->exercise_ffd_reopened_clip(ids[8], 24000) ||
             !evaluate({Vector2{5, 0}, Vector2{3, -1}}) ||
             !deformation_animation_->exercise_ffd_reopened_clip(ids[8], 36000) ||
-            !evaluate(midpoint) ||
+            !evaluate(midpoint, third_offset * 0.5) ||
             !deformation_animation_->exercise_ffd_reopened_clip(ids[8]) ||
-            !evaluate(end_offsets))
+            !evaluate(end_offsets, third_offset))
             return fail(__LINE__);
         if (soft_artifact) {
             const auto hard_source = ProjectFormat::load(fixture_path(QFileInfo(path).absoluteDir().filePath("ffd.dynamo")));
@@ -3729,7 +3756,7 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             if (gpu_deformation_) {
                 const std::array expected{soft_rotate || soft_scale ? Vector2{-4, 17} : Vector2{0, 15},
                     soft_rotate ? Vector2{-8.5, 9.5} : soft_scale ? Vector2{-22, 12.5} : Vector2{-14, 13},
-                    Vector2{10, 44}};
+                    soft_rotate ? Vector2{-10.5, 37.5} : soft_scale ? Vector2{17, 57.5} : Vector2{12, 43}};
                 const auto gpu = renderer_ ? renderer_->verify_skin_positions(*item) : std::nullopt;
                 if (!gpu || gpu->size() != expected.size()) return fail(__LINE__);
                 for (std::size_t index = 0; index < expected.size(); ++index) {
@@ -4534,13 +4561,14 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
     if (!input_actions_->invoke("ffd.translate")) return fail(__LINE__);
     qInfo("Native FFD hard-selection world targets and invalid release verified");
     // Rest-space distance between the two bound vertices is 8. With radius
-    // 16 and linear falloff only the second bound vertex gets half influence.
+    // 16 and linear falloff the other two vertices get half influence.
     enum class SoftRelease { regular, identity, invalid_scale, rank_one_neighbor, sheared_stack };
     struct SoftTransformCase {
         const char* action;
         const char* artifact_name;
         Vector2 pointer_arm;
         Vector2 neighbor;
+        Vector2 third;
     };
     const auto soft_translate = [&](bool manual, const std::function<bool()>& interrupt = {},
                                     SoftRelease release = SoftRelease::regular, bool replace_context = false,
@@ -4627,16 +4655,17 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             !send(QEvent::MouseButtonPress, press, Qt::LeftButton, Qt::LeftButton) ||
             (transform_case && !send(QEvent::MouseMove, start + Vector2{2, 1}, Qt::NoButton, Qt::LeftButton)) ||
             !send(QEvent::MouseMove, target, Qt::NoButton, Qt::LeftButton) ||
-            !mesh_gesture_ || !mesh_gesture_->soft || mesh_gesture_->vertices.size() != 2 ||
+            !mesh_gesture_ || !mesh_gesture_->soft || mesh_gesture_->vertices.size() != 3 ||
             mesh_selection_.size() != 1 || mesh_gesture_->vertices[0].influence != 1 ||
-            mesh_gesture_->vertices[1].influence != 0.5 || document().revision() != rev ||
+            mesh_gesture_->vertices[1].influence != 0.5 || mesh_gesture_->vertices[2].influence != 0.5 || document().revision() != rev ||
             (transform_case && std::hypot(mesh_gesture_->pivot.x - start.x, mesh_gesture_->pivot.y - start.y) > 0.002))
             return fail(__LINE__);
         if (sheared) {
                 const std::array expected{transform_case ? start : Vector2{-6.5, 17},
-                    transform_case ? transform_case->neighbor : Vector2{-18, 14}, Vector2{14, 44}};
+                    transform_case ? transform_case->neighbor : Vector2{-18, 14},
+                    transform_case ? transform_case->third : Vector2{13, 44}};
                 const auto* preview = mesh_item();
-                if (!preview || mesh_gesture_->staged_positions.size() != 2 || !scene_.has_mesh_preview())
+                if (!preview || mesh_gesture_->staged_positions.size() != 3 || !scene_.has_mesh_preview())
                     return fail(__LINE__);
                 const auto mesh_record = document().object(ids[3]);
                 if (!mesh_record) return fail(__LINE__);
@@ -4658,7 +4687,7 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
                 return fail(__LINE__);
             }
             if ((release == SoftRelease::identity || release == SoftRelease::invalid_scale) &&
-                (mesh_gesture_->staged_positions.size() != 2 || !scene_.has_mesh_preview()))
+                (mesh_gesture_->staged_positions.size() != 3 || !scene_.has_mesh_preview()))
                 return fail(__LINE__);
             const Vector2 destination = release == SoftRelease::identity ? (transform_case ? press : start) :
                 release == SoftRelease::invalid_scale ? mesh_gesture_->pivot : target;
@@ -4688,7 +4717,8 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
                 input_actions_->invoke("ffd.soft.toggle");
         }
         const std::array positions{transform_case ? start : Vector2{0, 15},
-            transform_case ? transform_case->neighbor : Vector2{-14, 13}, Vector2{10, 44}};
+            transform_case ? transform_case->neighbor : Vector2{-14, 13},
+            transform_case ? transform_case->third : Vector2{12, 43}};
         const auto matches = [&] {
             scene_.prepare();
             const auto* item = mesh_item();
@@ -4718,7 +4748,8 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             std::size_t count = 0;
             for (const auto& vertex : geometry_.vertices) {
                 if (vertex.color != marker) continue;
-                const auto distance = std::hypot(vertex.x - positions[1].x, vertex.y - positions[1].y);
+                const auto distance = std::min(std::hypot(vertex.x - positions[1].x, vertex.y - positions[1].y),
+                                               std::hypot(vertex.x - positions[2].x, vertex.y - positions[2].y));
                 if (distance < 3.4 / camera_.zoom || distance > 5.6 / camera_.zoom) {
                     geometry_ = std::move(frame);
                     return fail(__LINE__);
@@ -4835,15 +4866,17 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             if (!clip_before || !committed_clip) return fail(__LINE__);
             auto authored_clip = std::get<AnimationDefinition>(committed_clip->rig);
             const auto& previous_clip = std::get<AnimationDefinition>(clip_before->rig);
-            for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y}) {
-                const auto matching = [&](const auto& track) { return track.target == ids[7] && track.channel == channel; };
+            for (const auto& [point, channel, expected] : std::array{
+                     std::tuple{ids[7], AnimationChannel::ffd_x, (-6 - positions[1].x) / 2},
+                     std::tuple{ids[7], AnimationChannel::ffd_y, (positions[1].y - 20) / 3},
+                     std::tuple{ids[12], AnimationChannel::ffd_x, (10 - positions[2].x) / 2},
+                     std::tuple{ids[12], AnimationChannel::ffd_y, (positions[2].y - 44) / 3}}) {
+                const auto matching = [&](const auto& track) { return track.target == point && track.channel == channel; };
                 const auto track = std::ranges::find_if(authored_clip.tracks, matching);
                 const auto old_track = std::ranges::find_if(previous_clip.tracks, matching);
                 if (track == authored_clip.tracks.end() || old_track == previous_clip.tracks.end()) return fail(__LINE__);
                 const auto key = std::ranges::find(track->keys, 48000, &AnimationKey::time);
                 const auto old_key = std::ranges::find(old_track->keys, 48000, &AnimationKey::time);
-                const double expected = channel == AnimationChannel::ffd_x ?
-                    (-6 - positions[1].x) / 2 : (positions[1].y - 20) / 3;
                 if (key == track->keys.end() || old_key == old_track->keys.end() ||
                     std::abs(std::get<double>(key->value) - expected) > 0.002) return fail(__LINE__);
                 key->value = old_key->value;
@@ -4993,10 +5026,10 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
         !check_step(soft_translate(false), "soft translate weighted viewport Auto Key and Undo") ||
         !check_step(soft_translate(true), "soft translate manual pending channels and Key Edited") ||
         !open_project(path) || !restore_transform_context()) return fail(__LINE__);
-    constexpr SoftTransformCase rotate{"ffd.rotate", "ffd-soft-rotate.dynamo", {0, 3}, {-8.5, 9.5}};
-    constexpr SoftTransformCase reverse{"ffd.rotate", nullptr, {0, -3}, {-11.5, 21.5}};
-    constexpr SoftTransformCase scale{"ffd.scale", "ffd-soft-scale.dynamo", {6, 0}, {-22, 12.5}};
-    constexpr SoftTransformCase shrink{"ffd.scale", nullptr, {1.5, 0}, {-13, 14.75}};
+    constexpr SoftTransformCase rotate{"ffd.rotate", "ffd-soft-rotate.dynamo", {0, 3}, {-8.5, 9.5}, {-10.5, 37.5}};
+    constexpr SoftTransformCase reverse{"ffd.rotate", nullptr, {0, -3}, {-11.5, 21.5}, {16.5, 23.5}};
+    constexpr SoftTransformCase scale{"ffd.scale", "ffd-soft-scale.dynamo", {6, 0}, {-22, 12.5}, {17, 57.5}};
+    constexpr SoftTransformCase shrink{"ffd.scale", nullptr, {1.5, 0}, {-13, 14.75}, {6.5, 37.25}};
     // The seed uses identity skinning. The neighbor mixes identity and
     // reflection equally, eliminating only its world-space Y displacement.
     const auto reflection = document().execute(CreateObject{
@@ -5032,7 +5065,7 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
     if (!document().execute(plateau_commands) || !deformation_animation_->exercise_wait_for_document_revision())
         return fail(__LINE__);
     scene_.prepare();
-    constexpr SoftTransformCase sheared_rotate{"ffd.rotate", nullptr, {0, 3}, {-9.25, 9.25}};
+    constexpr SoftTransformCase sheared_rotate{"ffd.rotate", nullptr, {0, 3}, {-9.25, 9.25}, {-8.75, 39.75}};
     if (!check_step(soft_translate(false, {}, SoftRelease::sheared_stack),
                     "soft translate sheared stack preview and Escape") ||
         !check_step(soft_translate(false, {}, SoftRelease::sheared_stack, false, true, 13, &sheared_rotate),
@@ -5048,8 +5081,8 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
                                        transform_case), transform_case->action) ||
             !open_project(path) || !restore_transform_context()) return fail(__LINE__);
     }
-    constexpr SoftTransformCase scale_x{"ffd.scale_x", nullptr, {6, 0}, {-22, 14}};
-    constexpr SoftTransformCase scale_y{"ffd.scale_y", nullptr, {0, 6}, {-16, 12.5}};
+    constexpr SoftTransformCase scale_x{"ffd.scale_x", nullptr, {6, 0}, {-22, 14}, {17, 44}};
+    constexpr SoftTransformCase scale_y{"ffd.scale_y", nullptr, {0, 6}, {-16, 12.5}, {10, 57.5}};
     for (const auto* axis_case : {&scale_x, &scale_y}) {
         if (!check_step(soft_translate(false, {}, SoftRelease::regular, false, true, 26, axis_case),
                         axis_case->action) ||
@@ -5105,9 +5138,6 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
         !open_project(path) || !restore_transform_context() ||
         !input_actions_->invoke("ffd.translate") || !input_actions_->invoke("ffd.soft.toggle")) return fail(__LINE__);
     const auto multi_seed_rotate = [&] {
-        const auto third = document().execute(CreateObject{"Third FFD fixture", ids[3], {}, {},
-            FfdVertexDefinition{{2, 3}, {0, 0}}});
-        if (!third || !deformation_animation_->exercise_wait_for_document_revision()) return false;
         scene_.prepare();
         camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
         camera_.center = {3, 30.5};
@@ -5225,16 +5255,16 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
                 history.undo_entries == baseline_history.undo_entries && history.redo_entries == baseline_history.redo_entries;
         };
         constexpr std::array setup{Vector2{1, 2}, Vector2{-1, 1}};
-        const auto baseline_pending = deformation_animation_->exercise_pending_snapshot();
-        if (!mesh_selection_.empty() || !input_actions_->invoke("ffd.reset_to_setup") || !unchanged() ||
-            deformation_animation_->exercise_pending_snapshot() != baseline_pending)
-            return fail(__LINE__);
+        if (!mesh_selection_.empty() || !unchanged()) return fail(__LINE__);
         if (!drag({-4, -3}, true) || !status().contains(QStringLiteral("FFD Actor")) ||
             !status().contains(QStringLiteral("FFD Peer")) || !input_actions_->invoke("animation.auto_key"))
             return fail(__LINE__);
         deformation_animation_->stage_inspector_values(pending_bone);
         const auto pending = deformation_animation_->exercise_pending_snapshot();
+        // Reset brings back the whole mesh, so it needs no selected point.
+        mesh_selection_.clear();
         if (!input_actions_->invoke("ffd.reset_to_setup") || !unchanged() ||
+            !deformation_animation_->exercise_ffd_pending(ids[12], AnimationChannel::ffd_x, 0) ||
             !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_x, 1) ||
             !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_y, 2) ||
             !deformation_animation_->exercise_ffd_pending(ids[7], AnimationChannel::ffd_x, -1) ||
@@ -5288,7 +5318,7 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
         deformation_animation_->stage_deformation(one_axis, true);
         if (!input_actions_->invoke("ffd.reset_to_setup") || document().revision() != revision + 1 ||
             !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_x, 1) ||
-            deformation_animation_->exercise_pending_snapshot().second.size() != pending.second.size() + 1)
+            deformation_animation_->exercise_pending_snapshot().second.size() != pending.second.size() + 6)
             return fail(__LINE__);
         // The two unkeyed changes are newer than the Auto Key edit, so Undo takes them back first.
         for (int step = 0; step < 2; ++step)
@@ -8927,6 +8957,35 @@ bool Viewport::exercise_nested_warp_viewport() {
         return true;
     }
     return fail(__LINE__);
+}
+
+bool Viewport::exercise_animated_points(ObjectId mesh, ObjectId attachment) {
+    const auto send = [this](QEvent::Type type, QPointF at, bool down) {
+        QMouseEvent event(type, at, at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          down ? Qt::LeftButton : Qt::NoButton, {});
+        QApplication::sendEvent(this, &event);
+    };
+    // Moves one point with the pointer, like the first drag on a mesh that was never animated.
+    return deformation_animation_->exercise_mesh_shape(mesh, [&](std::uint32_t row, QPointF by) {
+        scene_.prepare();
+        select_object(attachment);
+        if (!vertex_tool_active() && !input_actions_->invoke("mesh.viewport_vertices")) return false;
+        const auto* item = mesh_item();
+        if (!item) return false;
+        const auto before = mesh_world(*item, row);
+        const auto from = camera_.screen(before);
+        const QPointF start(from.x, from.y);
+        mesh_selection_.clear();
+        send(QEvent::MouseButtonPress, start, true);
+        send(QEvent::MouseMove, start + by, true);
+        if (!mesh_gesture_ || !mesh_gesture_->ffd || !scene_.has_mesh_preview()) return false;
+        const auto shown = camera_.screen(mesh_world(*mesh_item(), row));
+        send(QEvent::MouseButtonRelease, start + by, false);
+        scene_.prepare();
+        const auto kept = camera_.screen(mesh_world(*mesh_item(), row));
+        const auto close = [&](Vector2 at) { return std::hypot(at.x - from.x - by.x(), at.y - from.y - by.y()) < 0.5; };
+        return close(shown) && close(kept);
+    });
 }
 
 bool Viewport::exercise_setup_vertex_tools(ObjectId mesh_id) {

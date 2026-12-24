@@ -5802,6 +5802,9 @@ class RigControls {
         show(art);
         if (!viewport_.exercise_setup_vertex_tools(shape)) return fail(__LINE__);
         show(art);
+        if (!viewport_.exercise_animated_points(shape, art)) return fail(__LINE__);
+        show(art);
+        vertex_index_->setValue(1);
         if (viewport_.vertex_tool_active() && !actions_.invoke("tool.translate")) return fail(__LINE__);
         // Each stage reports where it leaves the vertex.
         const auto results = viewport_.inspect_mesh_stages(art);
@@ -5811,13 +5814,16 @@ class RigControls {
                 .arg(results->back().positions[0].x, 0, 'g', 8).arg(results->back().positions[0].y, 0, 'g', 8)))
             return fail(__LINE__);
         // A bound vertex leads to its FFD point. Another vertex gets one.
-        if (vertex_ffd_->text() != "Select FFD point" || !press(*vertex_ffd_)() || viewport_.selected_object() != corner)
+        if (vertex_ffd_->text() != "Select mesh point" || !press(*vertex_ffd_)() || viewport_.selected_object() != corner)
             return fail(__LINE__);
         show(art);
         vertex_index_->setValue(2);
         const auto points = project.children(shape).size();
-        if (vertex_ffd_->text() != "Add FFD point" || !press(*vertex_ffd_)() || project.children(shape).size() != points + 1 ||
+        if (vertex_ffd_->text() != "Add mesh point" || !press(*vertex_ffd_)() || project.children(shape).size() != points + 1 ||
             std::get<FfdVertexDefinition>(project.object(viewport_.selected_object())->rig).vertex != MeshVertexId{2, 2} ||
+            // The points of a mesh stay together in one folder.
+            !is_folder(*items_.at(corner)->parent()) || items_.at(corner)->parent()->text(0) != "Mesh points (2)" ||
+            logical_parent(*items_.at(corner)) != shape ||
             !actions_.invoke("history.undo") || project.children(shape).size() != points) return fail(__LINE__);
         show(art);
         // A stage gets one animatable strength.
@@ -10180,7 +10186,7 @@ class RigControls {
         };
         vertex_position_ = point("dynamo.inspector.mesh.vertex.position", "Vertex", false);
         vertex_uv_ = point("dynamo.inspector.mesh.vertex.uv", "Texture", true);
-        vertex_ffd_ = new QPushButton("Add FFD point");
+        vertex_ffd_ = new QPushButton("Add mesh point");
         vertex_ffd_->setObjectName("dynamo.inspector.mesh.vertex.ffd");
         vertex_ffd_->setFocusPolicy(Qt::StrongFocus);
         form->addRow(vertex_ffd_);
@@ -10245,11 +10251,11 @@ class RigControls {
         vertex_position_->setEnabled(setup);
         vertex_uv_->setEnabled(setup);
         const bool bound = static_cast<bool>(ffd_point_at(mesh->id, found->id));
-        vertex_ffd_->setText(bound || !setup ? "Select FFD point" : "Add FFD point");
+        vertex_ffd_->setText(bound || !setup ? "Select mesh point" : "Add mesh point");
         vertex_ffd_->setEnabled(bound || setup);
         vertex_ffd_->setToolTip(bound ? "Selects the point that moves this vertex."
             : setup ? "Adds a point that moves this vertex and can be animated."
-                    : "This vertex has no FFD point. Add points in the Mesh tab.");
+                    : "This vertex has not moved yet. Drag it on the character to move it.");
         show_vertex_stages();
     }
     /// Follows a vertex picked in the viewport and the current pose.
@@ -13549,7 +13555,8 @@ class RigControls {
     static constexpr std::size_t no_kind = std::numeric_limits<std::size_t>::max();
     static constexpr std::array folder_types{Folder{"Constraints", {6, 6}}, Folder{"Controls", {14, 15}},
                                              Folder{"Skins", {5, 5}}, Folder{"Meshes", {9, 9}},
-                                             Folder{"Animations", {8, 8}}, Folder{"Images", {no_kind, no_kind}}};
+                                             Folder{"Animations", {8, 8}}, Folder{"Mesh points", {11, 11}},
+                                             Folder{"Images", {no_kind, no_kind}}};
     /// The images of the project are assets and not objects, so no object belongs to their folder.
     static constexpr int images_type = static_cast<int>(folder_types.size()) - 1;
     /// A row and, for folders, the index of its type. Object rows use no_folder.
@@ -13579,7 +13586,9 @@ class RigControls {
         const auto found = items_.find(record.parent);
         auto* parent = found == items_.end() ? nullptr : found->second;
         const auto type = folder_type(record.rig);
-        if (type == no_folder || (parent && parent->text(1) != QLatin1String("Skeleton"))) return parent;
+        if (type == no_folder) return parent;
+        const auto owner = std::holds_alternative<FfdVertexDefinition>(record.rig) ? QLatin1String("Mesh") : QLatin1String("Skeleton");
+        if (parent && parent->text(1) != owner) return parent;
         auto& folder = folders_[{parent ? record.parent : ObjectId{}, type}];
         if (!folder) {
             folder = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);

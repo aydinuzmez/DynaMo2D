@@ -203,10 +203,10 @@ or the centralized `InputRouter` input model.
 
 - Select a mesh and open **Vertex**. It starts closed. **Vertex** chooses a vertex by number and follows the one picked
   with the vertex or weight tool.
-- **X, Y** and **U, V** are editable in Setup. **Add FFD point** binds the vertex and moves to its offset. The button reads
-  **Select FFD point** when the vertex already has one.
+- **X, Y** and **U, V** are editable in Setup. **Add mesh point** makes the vertex movable in clips and shows its offset. The
+  button reads **Select mesh point** when the vertex already has one.
 - **After each stage** lists where every deformation stage leaves the vertex in the current pose, also while animating.
-- **Mesh Tools** (`Option + E`) opens this section in Setup and the viewport FFD tool in Animate.
+- **Mesh Tools** (`Option + E`) opens this section in Setup and **Mesh points** in Animate.
 - A new mesh follows one bone. **Bind bones** in Weights adds more: click them on the character, then press **Apply**.
   **Auto weights** spreads the weights over the bound bones, with **Blend** for the width of the bend.
 - Faces, edges and outlines are edited with the Mesh tools, and weights with the brush, Fix weights or the Weights panel.
@@ -222,7 +222,22 @@ or the centralized `InputRouter` input model.
 - Selecting another image previews that one with the same settings. After any other edit, Apply shows the new result
   first instead of writing it.
 
-### Edit FFD points and texture coordinates in Setup
+### Move mesh points in Animate
+
+- **Mesh points** shows the points of the selected mesh. Drag one, or several selected ones, on the character. Every point
+  can move at once, no preparation in Setup is needed. The first drag adds what the mesh needs.
+- With Auto Key the drag is one key at the playhead. Without it the shape stays unkeyed, like the pose of a bone, until
+  **Key**. One Undo takes back the drag and everything that it added.
+- One key holds the shape of the whole mesh. A point that never moved keeps its setup place at the other keys, so a new
+  point does not bend the rest of the clip. Before its first key the mesh rests, and after its last one it keeps the shape.
+- **Reset** returns the whole mesh to its setup shape at this frame, whatever is selected, and keys that with Auto Key.
+- The Animation panel has one **Mesh points** row per mesh. Its keys are selected, moved, copied and deleted like other
+  keys, and its key button adds or removes the whole shape. The first key scrolls the list to the row. Graph has a curve
+  for every point.
+- In the hierarchy the points of a mesh stay in a closed **Mesh points** folder.
+- When linked characters use the rig, the status line names them while points are selected.
+
+### Edit mesh points and texture coordinates in Setup
 
 - With **Vertices** active, a drag moves the mesh. **More > Edit FFD Offsets in Viewport** makes drags move the FFD points
   of the selected vertices instead, with Rotate, Scale, soft selection, copy and paste. A check mark shows that it is on.

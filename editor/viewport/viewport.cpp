@@ -2680,17 +2680,21 @@ QString Viewport::status() const {
     const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope
         : gesture_scope_.isEmpty() ? edit_scope_status_ : gesture_scope_;
     auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
+    // Points of a rig that several characters use move in all of them.
+    const auto shared_points = [this](ObjectId rig) {
+        return scene_.document()->rig_dependents(rig).empty() ? QString{} :
+            QStringLiteral("Mesh points · %1  •  ").arg(ffd_rig_scope(rig));
+    };
     if (ffd_pose_clipboard_ && ffd_pose_clipboard_->session == project_session() && input_actions_ &&
         input_actions_->mode() == input::EditorMode::animate && mesh_tool_ == MeshTool::vertex) {
         const auto target = viewport_mesh_record();
         if (target && target->id == ffd_pose_clipboard_->mesh &&
             std::get<MeshDefinition>(target->rig).topology_revision == ffd_pose_clipboard_->topology)
-            return scope + QStringLiteral("FFD pose target · %1").arg(ffd_rig_scope(target->parent)) +
-                (mesh_edit_message_.isEmpty() ? QString{} : QStringLiteral("  •  ") + mesh_edit_message_);
+            return scope + shared_points(target->parent) + mesh_edit_message_;
     }
     if (mesh_tool_ == MeshTool::vertex && !mesh_selection_.empty()) {
         if (const auto target = viewport_mesh_record())
-            scope += QStringLiteral("FFD edit target · %1  •  ").arg(ffd_rig_scope(target->parent));
+            scope += shared_points(target->parent);
     }
     if (stack_preview_current()) {
         const auto& stage = stack_preview_->stage;
@@ -2923,7 +2927,7 @@ void Viewport::enter_animate_mode() {
 void Viewport::cancel_animated_mesh_gesture() {
     if (mesh_gesture_ && mesh_gesture_->animate && !mesh_gesture_->marquee &&
         (mesh_tool_ == MeshTool::warp ||
-         std::ranges::any_of(mesh_gesture_->vertices, [](const auto& vertex) { return bool(vertex.ffd); })))
+         std::ranges::any_of(mesh_gesture_->vertices, [this](const auto&) { return mesh_gesture_->ffd; })))
         cancel_input();
 }
 
@@ -3632,7 +3636,9 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             false, false, [this, redo](Trigger) {
                 cancel_input();
                 // An unkeyed pose is newer than the setup below it, so it goes first.
-                if (deformation_animation_ && deformation_animation_->step_pose(redo)) return;
+                // Points that the pose added to the mesh go and return with it.
+                const bool with_points = !redo && deformation_animation_ && deformation_animation_->pose_added_points(false);
+                if (deformation_animation_ && deformation_animation_->step_pose(redo) && !with_points) return;
                 clear_notice();
                 const auto usage = document().history_usage();
                 if (!(redo ? usage.redo_entries : usage.undo_entries))
@@ -3641,6 +3647,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                 scene_.history(redo);
                 if (deformation_animation_ && document().revision() != revision)
                     deformation_animation_->follow_history(revision);
+                if (redo && deformation_animation_ && deformation_animation_->pose_added_points(true))
+                    deformation_animation_->step_pose(true);
                 schedule_draw();
             }});
         if (action) QObject::connect(&view_menu, &QMenu::aboutToShow, action, [this, action, redo] {
@@ -3727,7 +3735,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, {}, pose_copy_context);
     add("ffd.clear_offsets", "Clear Selected FFD Offsets", {}, {}, [this] { reset_selected_ffd(false); },
         InputContext::viewport, EditorMode::setup, pose_clipboard_context);
-    add("ffd.reset_to_setup", "Reset Selected FFD to Setup", {}, {}, [this] { reset_selected_ffd(true); },
+    add("ffd.reset_to_setup", "Reset Mesh Points to Setup", {}, {}, [this] { reset_selected_ffd(true); },
         InputContext::viewport, EditorMode::animate, pose_clipboard_context);
     const auto soft_context = [this] { return ffd_tool_active(); };
     add("ffd.soft.toggle", "Toggle FFD Soft Selection", {}, {}, [this] {

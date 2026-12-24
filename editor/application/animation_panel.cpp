@@ -865,6 +865,8 @@ struct AnimationCanvas final : QWidget {
         int row;
         std::vector<AnimationTick> times;
         std::map<AnimationTick, std::vector<std::uint64_t>> keys{};
+        /// The keys have no rows of their own, so a selection box takes them here.
+        bool alone{};
     };
     std::vector<BoneKeys> bone_keys;
     /// Rows of the selected objects, counted from the first row.
@@ -1289,8 +1291,9 @@ struct AnimationCanvas final : QWidget {
                         std::ranges::all_of(group->second, [this](auto id) { return leaving.contains(id); });
                     painter.setBrush(key_color(marked, QColor(103, 149, 186), leaves));
                     const auto px = x(tick + (marked ? drag_delta : 0));
-                    painter.drawPolygon(QPolygonF{{px - 3, center + 0.0}, {px, center - 3.0},
-                                                  {px + 3, center + 0.0}, {px, center + 3.0}});
+                    const double size = bone.alone ? 4 : 3;
+                    painter.drawPolygon(QPolygonF{{px - size, center + 0.0}, {px, center - size},
+                                                  {px + size, center + 0.0}, {px, center + size}});
                 }
             }
             if (event_row >= 0) {
@@ -1688,9 +1691,20 @@ struct AnimationCanvas final : QWidget {
                 }
             };
             if (graph && track) select_track(*track, 0);
-            else if (!graph)
+            else if (!graph) {
                 for (std::size_t i = 0; i < lanes.size(); ++i)
                     select_track(*lanes[i].track, lane_center(i));
+                for (const auto& row : bone_keys) {
+                    if (!row.alone) continue;
+                    const auto center = header_height() + row.row * TimelineLayout::row_height + TimelineLayout::row_height / 2;
+                    for (const auto& [tick, keys] : row.keys)
+                        if (area.contains(QPointF(x(tick), center)))
+                            for (const auto key : keys) {
+                                if (remove) selected.erase(key);
+                                else selected.insert(key);
+                            }
+                }
+            }
             if (bounds.width() >= 12 && (scale_overview || (!selected.empty() && !remove))) {
                 scale_box = bounds.adjusted(0, -4, 0, 4);
                 scale_selection = selected;
@@ -1865,6 +1879,9 @@ struct AnimationPanel::State {
     std::vector<ObjectId> inspected_selection;
     /// Every row of an object: its group, or its channels where the list has no groups. Rebuilt with the list.
     std::map<ObjectId, std::vector<QTreeWidgetItem*>> object_rows;
+    /// The "Mesh points" rows with the tracks of all points of their mesh.
+    struct ShapeRow { ObjectId mesh; std::vector<std::size_t> tracks; };
+    std::map<const QTreeWidgetItem*, ShapeRow> shape_rows;
     /// The open clip that last scrolled to the selection. Empty outside Animate.
     ObjectId followed_clip{};
     QLabel* status{};
@@ -1974,6 +1991,8 @@ struct AnimationPanel::State {
         decltype(pending) values;
         std::vector<ViewportScene::PosedBone> bones;
         std::uint64_t project_edits{};
+        /// The project edit below this step added the points that it moves.
+        bool added_points{};
     };
     /// A row value that follows the pointer. It becomes one change when the button is released.
     struct ValueDrag {
@@ -2908,7 +2927,10 @@ struct AnimationPanel::State {
     [[nodiscard]] std::vector<QTreeWidgetItem*> rows_of(ObjectId object) const {
         std::vector<QTreeWidgetItem*> rows;
         for (auto record = viewport.document().object(object); record; record = viewport.document().object(record->parent)) {
-            if (const auto found = object_rows.find(record->id); found != object_rows.end()) rows = found->second;
+            auto found = object_rows.find(record->id);
+            if (const auto* attachment = std::get_if<MeshAttachmentDefinition>(&record->rig); attachment && found == object_rows.end())
+                found = object_rows.find(attachment->mesh);
+            if (found != object_rows.end()) rows = found->second;
             for (auto*& row : rows)
                 for (auto* parent = row->parent(); parent; parent = parent->parent())
                     if (!parent->isExpanded()) row = parent;
@@ -3116,6 +3138,9 @@ struct AnimationPanel::State {
         for (const int role : {ChannelRole::track, ChannelRole::pair_x, ChannelRole::pair_y})
             if (const auto index = item.data(0, role); index.isValid() && index.toUInt() < data->tracks.size())
                 tracks.push_back(&data->tracks[index.toUInt()]);
+        if (const auto shape = shape_rows.find(&item); shape != shape_rows.end())
+            for (const auto index : shape->second.tracks)
+                if (index < data->tracks.size()) tracks.push_back(&data->tracks[index]);
         return tracks;
     }
     [[nodiscard]] bool unkeyed_here(const TrackId& channel) const {
@@ -3334,6 +3359,20 @@ struct AnimationPanel::State {
         const auto next = current - rows.begin() + step;
         if (next >= 0 && next < std::ssize(rows)) begin_value_edit(rows[static_cast<std::size_t>(next)]);
     }
+    static bool shape_channel(AnimationChannel channel) {
+        return channel == AnimationChannel::ffd_x || channel == AnimationChannel::ffd_y;
+    }
+    /// The meshes among these objects, including the meshes that selected artwork shows.
+    [[nodiscard]] std::set<ObjectId> shape_meshes(std::span<const ObjectId> objects) const {
+        std::set<ObjectId> meshes;
+        for (const auto object : objects) {
+            const auto record = viewport.document().object(object);
+            if (!record) continue;
+            if (std::holds_alternative<MeshDefinition>(record->rig)) meshes.insert(object);
+            if (const auto* attachment = std::get_if<MeshAttachmentDefinition>(&record->rig)) meshes.insert(attachment->mesh);
+        }
+        return meshes;
+    }
     void refresh_channels() {
         finish_value_edit(false);
         finish_value_drag(false, false);
@@ -3353,6 +3392,7 @@ struct AnimationPanel::State {
         hierarchy->selectionModel()->clear();
         const QSignalBlocker block_selection(hierarchy->selectionModel());
         object_rows.clear();
+        shape_rows.clear();
         hierarchy->clear();
         if (!data) {
             timeline->setMinimumHeight(140);
@@ -3363,14 +3403,18 @@ struct AnimationPanel::State {
         std::map<QTreeWidgetItem*, int> direct_tracks;
         struct GroupTick { unsigned count{}; std::vector<std::uint64_t> visible; };
         std::map<QTreeWidgetItem*, std::map<AnimationTick, GroupTick>> bone_counts;
+        std::map<ObjectId, QTreeWidgetItem*> shapes;
+        const std::span<const ObjectId> channel_selection = locked_channels
+            ? std::span<const ObjectId>(*locked_channels) : viewport.selected_objects();
+        const auto shape_selection = shape_meshes(channel_selection);
         for (std::size_t i = 0; i < data->tracks.size(); ++i) {
             const auto& track = data->tracks[i];
-            const std::span<const ObjectId> channel_selection = locked_channels
-                ? std::span<const ObjectId>(*locked_channels) : viewport.selected_objects();
             const auto identity = track_id(track);
+            const bool point = shape_channel(track.channel);
             const bool reveal = locked_channels && revealed_properties.contains(identity) && selected_tracks.contains(identity);
             if ((selected_only->isChecked() && !reveal &&
-                 std::ranges::find(channel_selection, track.target) == channel_selection.end()) ||
+                 std::ranges::find(channel_selection, track.target) == channel_selection.end() &&
+                 !(point && shape_selection.contains(viewport.document().object(track.target)->parent))) ||
                 (animated_only->isChecked() && track.keys.empty()))
                 continue;
             QString channel = QString::fromLatin1(animation_channel_info(track.channel).label);
@@ -3382,6 +3426,13 @@ struct AnimationPanel::State {
                  object = viewport.document().object(object->parent)) {
                 label.prepend(QString::fromStdString(object->name) + QStringLiteral(" / "));
                 ancestors.push_back(*object);
+            }
+            const bool shape = point && !graph_channels;
+            if (shape) {
+                // All points of a mesh share one row.
+                label = QStringLiteral("Mesh points");
+                ancestors.erase(ancestors.begin());
+                for (const auto& object : ancestors) label.prepend(QString::fromStdString(object.name) + QStringLiteral(" / "));
             }
             if (!label.contains(filter->text(), Qt::CaseInsensitive))
                 continue;
@@ -3406,7 +3457,7 @@ struct AnimationPanel::State {
                     object_rows[object.id].push_back(item);
                 }
                 parent = position->second;
-                if (std::holds_alternative<BoneDefinition>(object.rig)) {
+                if (std::holds_alternative<BoneDefinition>(object.rig) || (shape && collapsed.contains(object.id))) {
                     auto& counts = bone_counts[parent];
                     const bool hidden = hidden_tracks.contains(identity);
                     for (const auto& key : track.keys) {
@@ -3415,6 +3466,27 @@ struct AnimationPanel::State {
                         if (!hidden) entry.visible.push_back(key.id);
                     }
                 }
+            }
+            if (shape) {
+                auto& row = shapes[ancestors.front().id];
+                if (!row) {
+                    row = new ChannelRow;
+                    row->setText(0, QStringLiteral("Mesh points"));
+                    row->setToolTip(0, label + QStringLiteral("\nEach key holds the shape of the whole mesh."));
+                    row->setSizeHint(0, QSize(0, TimelineLayout::row_height));
+                    parent->addChild(row);
+                    shape_rows[row].mesh = ancestors.front().id;
+                }
+                shape_rows[row].tracks.push_back(i);
+                object_rows[track.target].push_back(row);
+                auto& counts = bone_counts[row];
+                const bool hidden = hidden_tracks.contains(identity);
+                for (const auto& key : track.keys) {
+                    auto& entry = counts[key.time];
+                    ++entry.count;
+                    if (!hidden) entry.visible.push_back(key.id);
+                }
+                continue;
             }
             auto* item = new ChannelRow;
             if (parent) parent->insertChild(direct_tracks[parent]++, item);
@@ -3440,6 +3512,8 @@ struct AnimationPanel::State {
             });
         for (const auto& [item, index] : track_rows)
             item->setSelected(selected_tracks.contains(track_id(data->tracks[static_cast<std::size_t>(index)])));
+        for (const auto& [mesh, row] : shapes)
+            row->setSelected(std::ranges::all_of(row_tracks(*row), [&](const auto* track) { return selected_tracks.contains(track_id(*track)); }));
         if (overview) overview->setText(timeline->summary_tracks.size() < data->tracks.size() ? "Filtered Keys" : "All Keys");
         for (const auto& [group_id, item] : groups)
             item->setExpanded(!collapsed.contains(group_id));
@@ -3458,7 +3532,7 @@ struct AnimationPanel::State {
             if (const auto bone = bone_counts.find(item); bone != bone_counts.end()) {
                 const ObjectId bone_id{item->data(0, Qt::UserRole).toULongLong(),
                                        item->data(0, Qt::UserRole + 1).toULongLong()};
-                auto& aggregate = timeline->bone_keys.emplace_back(AnimationCanvas::BoneKeys{bone_id, row, {}});
+                auto& aggregate = timeline->bone_keys.emplace_back(AnimationCanvas::BoneKeys{bone_id, row, {}, {}, shape_rows.contains(item)});
                 for (const auto& [tick, entry] : bone->second)
                     if (!item->isExpanded() || show_expanded_group_keys || entry.count > 1) {
                         aggregate.times.push_back(tick);
@@ -4172,6 +4246,71 @@ struct AnimationPanel::State {
         draw();
         edit_keys();
     }
+    /// Creates an FFD binding for every vertex of the mesh that has none. The bindings come first in the transaction.
+    std::map<MeshVertexId, ObjectId> add_missing_points(ObjectId mesh, std::vector<ProjectCommand>& commands) const {
+        const auto& project = viewport.document();
+        std::map<MeshVertexId, ObjectId> points;
+        for (const auto child : project.children(mesh)) {
+            const auto record = project.object(child);
+            if (const auto* binding = std::get_if<FfdVertexDefinition>(&record->rig)) points.emplace(binding->vertex, child);
+        }
+        const auto geometry = project.object(mesh);
+        for (const auto& vertex : std::get<MeshDefinition>(geometry->rig).vertices)
+            if (!points.contains(vertex.id)) {
+                points.emplace(vertex.id, rig_transaction_ref(commands.size()));
+                commands.emplace_back(CreateObject{"FFD Vertex", mesh, {}, {}, FfdVertexDefinition{vertex.id, {}}});
+            }
+        return points;
+    }
+    /// Keys all points of a mesh at the playhead. Points without `offsets` keep their shown place. A point that was never
+    /// keyed gets its setup place at the other keys of the shape, so it does not bend the rest of the clip.
+    std::vector<TrackId> shape_keys(ObjectId mesh, const std::map<MeshVertexId, Vector2>& offsets,
+                                    std::vector<ProjectCommand>& commands, EditAnimationKeys& edits,
+                                    std::uint64_t& watermark) const {
+        const auto points = add_missing_points(mesh, commands);
+        std::map<TrackId, const AnimationTrack*> tracks;
+        for (const auto& track : data->tracks)
+            if (shape_channel(track.channel))
+                tracks.emplace(track_id(track), &track);
+        std::set<AnimationTick> times;
+        for (const auto& [vertex, point] : points)
+            for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y})
+                if (const auto track = tracks.find({point, channel}); track != tracks.end())
+                    for (const auto& key : track->second->keys) times.insert(key.time);
+        times.erase(playback.time());
+        std::vector<TrackId> keyed;
+        for (const auto& [vertex, point] : points) {
+            const auto record = viewport.document().object(point);
+            const auto setup = record ? std::get<FfdVertexDefinition>(record->rig).offset : Vector2{};
+            const auto moved = offsets.find(vertex);
+            for (const bool x : {true, false}) {
+                const auto channel = x ? AnimationChannel::ffd_x : AnimationChannel::ffd_y;
+                const auto neutral = x ? setup.x : setup.y;
+                const auto value = moved != offsets.end() ? (x ? moved->second.x : moved->second.y)
+                                                          : panel.deformation_value(point, channel, neutral);
+                const auto found = tracks.find({point, channel});
+                const auto* track = found == tracks.end() ? nullptr : found->second;
+                keyed.emplace_back(point, channel);
+                if (!track || track->keys.empty())
+                    for (const auto time : times) {
+                        ++watermark;
+                        edits.edits.push_back({point, channel, watermark, AnimationKey{watermark, time, neutral}});
+                    }
+                const auto existing = track ? std::ranges::find(track->keys, playback.time(), &AnimationKey::time)
+                                            : std::vector<AnimationKey>::const_iterator{};
+                if (track && existing != track->keys.end()) {
+                    if (existing->value == std::variant<double, std::string>{value}) continue;
+                    auto key = *existing;
+                    key.value = value;
+                    edits.edits.push_back({point, channel, key.id, std::move(key)});
+                } else {
+                    ++watermark;
+                    edits.edits.push_back({point, channel, watermark, AnimationKey{watermark, playback.time(), value}});
+                }
+            }
+        }
+        return keyed;
+    }
     bool key_pending(std::span<const AnimationPreviewValue> only = {}) {
         if (!animating() || !data || pending.empty())
             return false;
@@ -4179,11 +4318,16 @@ struct AnimationPanel::State {
         auto watermark = viewport.document().animation_key_watermark(id);
         if (pending.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
             return false;
+        std::set<ObjectId> shapes;
         for (const auto& [target, value] : pending) {
             const auto [bone, channel] = target;
             if (!only.empty() && !std::ranges::any_of(only, [&](const auto& entry) {
                     return entry.target == bone && entry.channel == channel;
                 })) continue;
+            if (shape_channel(channel)) {
+                shapes.insert(viewport.document().object(bone)->parent);
+                continue;
+            }
             const auto track = std::ranges::find_if(
                 data->tracks, [&](const auto& row) { return row.target == bone && row.channel == channel; });
             const auto existing = track == data->tracks.end() ? nullptr : [&]() -> const AnimationKey* {
@@ -4205,7 +4349,12 @@ struct AnimationPanel::State {
             edits.edits.push_back({bone, channel, key.id, std::move(key)});
         }
         auto& project = viewport.document();
-        const auto result = project.execute(edits, {project.id(), project.revision()});
+        std::vector<ProjectCommand> commands;
+        std::vector<TrackId> shape_channels;
+        for (const auto mesh : shapes) shape_channels.append_range(shape_keys(mesh, {}, commands, edits, watermark));
+        if (edits.edits.empty()) return false;
+        commands.emplace_back(std::move(edits));
+        const auto result = project.execute(commands, {project.id(), project.revision()});
         if (!result) {
             tell(QString::fromStdString(result.error().detail));
             return false;
@@ -4219,6 +4368,7 @@ struct AnimationPanel::State {
         else {
             std::set<std::pair<ObjectId, AnimationChannel>> keyed;
             for (const auto& value : only) keyed.emplace(value.target, value.channel);
+            keyed.insert(shape_channels.begin(), shape_channels.end());
             forget_pending(keyed);
         }
         viewport.clear_animation_edits();
@@ -4582,7 +4732,20 @@ struct AnimationPanel::State {
             return;
         auto watermark = viewport.document().animation_key_watermark(id);
         EditAnimationKeys batch{id, {}};
+        std::set<ObjectId> shapes;
+        const auto selected_meshes = shape_meshes(viewport.selected_objects());
+        for (const auto& [row, shape] : shape_rows) {
+            const auto tracks = row_tracks(*row);
+            if (scope == 0   ? hierarchy->currentItem() == row
+                : scope == 1 ? selected_meshes.contains(shape.mesh)
+                : scope == 2 ? timeline->isVisible() && std::ranges::any_of(tracks, [&](const auto* track) {
+                                   return !hidden_tracks.contains(track_id(*track)); })
+                             : std::ranges::all_of(tracks, [&](const auto* track) {
+                                   return selected_tracks.contains(track_id(*track)); }))
+                shapes.insert(shape.mesh);
+        }
         for (int shown = 0; shown < channels->count(); ++shown) {
+            if (scope == 0 && !shapes.empty()) break;
             if (scope == 0 && shown != channels->currentIndex())
                 continue;
             const auto index = static_cast<std::size_t>(channels->itemData(shown).toInt());
@@ -4600,6 +4763,10 @@ struct AnimationPanel::State {
                 !QString::fromStdString(viewport.document().object(track.target)->name + " / " +
                     std::string(animation_channel_info(track.channel).label))
                     .contains(filter->text(), Qt::CaseInsensitive))) continue;
+            if (shape_channel(track.channel)) {
+                shapes.insert(viewport.document().object(track.target)->parent);
+                continue;
+            }
             const auto existing = std::ranges::find(track.keys, playback.time(), &AnimationKey::time);
             if (existing != track.keys.end())
                 continue;
@@ -4610,10 +4777,23 @@ struct AnimationPanel::State {
             auto key = sample_key(track, *record, ++watermark);
             batch.edits.push_back({track.target, track.channel, key.id, std::move(key)});
         }
+        std::vector<ProjectCommand> commands;
+        std::vector<TrackId> keyed;
+        for (const auto mesh : shapes) keyed.append_range(shape_keys(mesh, {}, commands, batch, watermark));
         if (batch.edits.empty())
             reject_timing("Nothing new to key at this frame. Edit a property or add a channel first.");
-        else
+        else if (keyed.empty())
             edit(std::move(batch));
+        else {
+            commands.emplace_back(std::move(batch));
+            auto& project = viewport.document();
+            if (const auto result = project.execute(commands, {project.id(), project.revision()}); !result)
+                return reject_timing(QString::fromStdString(result.error().detail));
+            forget_pending(keyed);
+            viewport.clear_animation_edits();
+            panel.refresh();
+            draw();
+        }
     }
     /// The rig for a new clip: the selection first, then the open clip, then the only rig.
     std::optional<ObjectId> new_clip_rig() const {
@@ -6607,11 +6787,16 @@ bool AnimationPanel::key_channels(std::span<const std::pair<ObjectId, AnimationC
     EditAnimationKeys batch{s.id, {}};
     auto identity = project.animation_key_watermark(s.id);
     const bool staged = s.pending_time == s.playback.time();
+    std::set<ObjectId> shapes;
     for (const auto& [target, channel] : channels) {
         const auto record = project.object(target);
         if (!record || !can_edit_inspector_channel(target, channel)) {
             s.reject_timing("Key rejected: a selected object does not belong to the open clip.");
             return false;
+        }
+        if (State::shape_channel(channel)) {
+            shapes.insert(record->parent);
+            continue;
         }
         const auto edit = s.pending.find({target, channel});
         const bool edited = staged && edit != s.pending.end();
@@ -6633,17 +6818,21 @@ bool AnimationPanel::key_channels(std::span<const std::pair<ObjectId, AnimationC
                                                  : s.sample_key(*track, *record, ++identity, true);
         batch.edits.push_back({target, channel, key.id, std::move(key)});
     }
+    std::vector<ProjectCommand> commands;
+    std::vector<std::pair<ObjectId, AnimationChannel>> keyed(channels.begin(), channels.end());
+    for (const auto mesh : shapes) keyed.append_range(s.shape_keys(mesh, {}, commands, batch, identity));
     if (batch.edits.empty()) {
         s.reject_timing("The shown values already have a key at this frame.");
         return false;
     }
-    const auto result = project.execute(batch, {project.id(), project.revision()});
+    commands.emplace_back(std::move(batch));
+    const auto result = project.execute(commands, {project.id(), project.revision()});
     if (!result) {
         s.reject_timing(QString::fromStdString(result.error().detail));
         return false;
     }
     if (staged)
-        s.forget_pending(channels);
+        s.forget_pending(keyed);
     s.viewport.clear_animation_edits();
     refresh();
     s.draw();
@@ -6663,6 +6852,13 @@ bool AnimationPanel::can_step_pose(bool redo) const {
     return redo ? edits >= steps.back().project_edits : edits <= steps.back().project_edits;
 }
 
+bool AnimationPanel::pose_added_points(bool redo) const {
+    const auto& s = *state_;
+    if (!can_step_pose(redo) || (!redo && s.can_restore_pose())) return false;
+    const auto& step = (redo ? s.pose_redo : s.pose_undo).back();
+    return step.added_points && step.project_edits == s.viewport.document().history_usage().position;
+}
+
 bool AnimationPanel::step_pose(bool redo) {
     if (!can_step_pose(redo)) return false;
     auto& s = *state_;
@@ -6674,7 +6870,7 @@ bool AnimationPanel::step_pose(bool redo) {
     auto& to = redo ? s.pose_undo : s.pose_redo;
     auto step = std::move(from.back());
     from.pop_back();
-    to.push_back({std::move(s.pending), std::move(s.posed_bones), step.project_edits});
+    to.push_back({std::move(s.pending), std::move(s.posed_bones), step.project_edits, step.added_points});
     s.pending = std::move(step.values);
     s.posed_bones = std::move(step.bones);
     s.pose_redo_revision = s.viewport.document().revision();
@@ -6709,6 +6905,86 @@ void AnimationPanel::stage_deformation(std::span<const AnimationPreviewValue> va
     if (std::ranges::any_of(values, [](const auto& value) { return value.channel < AnimationChannel::ffd_x; }))
         return;
     stage_authoring_values(values, isolate_auto_key);
+}
+
+bool AnimationPanel::can_edit_mesh_shape(ObjectId mesh) const {
+    const auto& s = *state_;
+    if (!s.animating() || !s.data || !s.compiled) return false;
+    const auto record = s.viewport.document().object(mesh);
+    return record && std::holds_alternative<MeshDefinition>(record->rig) && record->parent == s.data->rig;
+}
+
+bool AnimationPanel::stage_mesh_shape(ObjectId mesh, const std::map<MeshVertexId, Vector2>& offsets, bool whole) {
+    auto& s = *state_;
+    if (!can_edit_mesh_shape(mesh) || offsets.empty() || std::ranges::any_of(offsets, [](const auto& entry) {
+            return !std::isfinite(entry.second.x) || !std::isfinite(entry.second.y);
+        })) return false;
+    if (const auto problem = s.pose_blocker(); !problem.isEmpty()) {
+        s.reject_timing(problem);
+        return false;
+    }
+    auto& project = s.viewport.document();
+    if (s.pending_time != s.playback.time()) s.drop_pending();
+    std::vector<ProjectCommand> commands;
+    if (s.auto_key) {
+        EditAnimationKeys edits{s.id, {}};
+        auto watermark = project.animation_key_watermark(s.id);
+        const auto keyed = s.shape_keys(mesh, offsets, commands, edits, watermark);
+        if (edits.edits.empty()) {
+            s.reject_timing(QStringLiteral("This shape has a key at this frame already."));
+            return false;
+        }
+        commands.emplace_back(std::move(edits));
+        const auto result = project.execute(commands, {project.id(), project.revision(), "Key Mesh Shape"});
+        if (!result) {
+            s.tell(QString::fromStdString(result.error().detail));
+            return false;
+        }
+        s.forget_pending(keyed);
+        s.viewport.clear_animation_edits();
+        const auto listed = [&] {
+            return std::ranges::any_of(s.shape_rows, [&](const auto& row) { return row.second.mesh == mesh; });
+        };
+        const bool known = listed();
+        refresh();
+        s.draw();
+        // The first key of a mesh adds a row that can be far below. The list grows first, so the row can come into view.
+        if (!known && listed())
+            QTimer::singleShot(0, s.hierarchy, [&s] {
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+                s.show_selection();
+            });
+        return true;
+    }
+    s.add_missing_points(mesh, commands);
+    const bool added = !commands.empty();
+    if (added) {
+        const auto kept = s.pending;
+        if (const auto result = project.execute(commands, {project.id(), project.revision(), "Add Mesh Points"}); !result) {
+            s.tell(QString::fromStdString(result.error().detail));
+            return false;
+        }
+        refresh();
+        s.pending = kept;
+    }
+    std::vector<std::pair<std::pair<ObjectId, AnimationChannel>, double>> values;
+    for (const auto child : project.children(mesh)) {
+        const auto record = project.object(child);
+        const auto* binding = std::get_if<FfdVertexDefinition>(&record->rig);
+        const auto offset = binding ? offsets.find(binding->vertex) : offsets.end();
+        if (offset == offsets.end()) continue;
+        for (const auto& [channel, value, setup] : {std::tuple{AnimationChannel::ffd_x, offset->second.x, binding->offset.x},
+                                                    std::tuple{AnimationChannel::ffd_y, offset->second.y, binding->offset.y}})
+            if (whole ? !s.unkeyed_here({child, channel}) || s.pending.at({child, channel}) != std::variant<double, std::string>{value}
+                      : deformation_value(child, channel, setup) != value)
+                values.push_back({{child, channel}, value});
+    }
+    if (values.empty()) return added;
+    s.begin_pose_step();
+    s.pose_undo.back().added_points = added;
+    for (const auto& [channel, value] : values) s.pending.insert_or_assign(channel, value);
+    s.draw();
+    return true;
 }
 
 void AnimationPanel::stage_inspector_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key) {
@@ -7988,22 +8264,14 @@ bool AnimationPanel::exercise_ffd_keys(ObjectId clip, const std::array<ObjectId,
             const auto track = std::ranges::find_if(expected.tracks, [&](const auto& row) {
                 return row.target == binding && row.channel == channel;
             });
-            const auto lane = std::ranges::find_if(s.timeline->lanes, [&](const auto& row) {
-                return row.track && row.track->target == binding && row.track->channel == channel;
+            // The points share the row of their mesh.
+            const auto listed = std::ranges::count_if(s.shape_rows, [&](const auto& row) {
+                return std::ranges::any_of(row.second.tracks, [&](std::size_t index) {
+                    return s.data->tracks[index].target == binding && s.data->tracks[index].channel == channel &&
+                        (track == expected.tracks.end() || s.data->tracks[index] == *track);
+                });
             });
-            if (track == expected.tracks.end()) {
-                if (lane != s.timeline->lanes.end()) return fail(__LINE__);
-                continue;
-            }
-            if (lane == s.timeline->lanes.end() || *lane->track != *track) return fail(__LINE__);
-            const auto index = std::ranges::find_if(s.data->tracks, [&](const auto& row) {
-                return row.target == binding && row.channel == channel;
-            });
-            if (index == s.data->tracks.end()) return fail(__LINE__);
-            const auto combo = s.channels->findData(static_cast<int>(index - s.data->tracks.begin()));
-            if (combo < 0) return fail(__LINE__);
-            s.channels->setCurrentIndex(combo);
-            if (!s.curve->track || *s.curve->track != *track) return fail(__LINE__);
+            if (listed != (track == expected.tracks.end() ? 0 : 1) || s.shape_rows.size() > 1) return fail(__LINE__);
         }
         return true;
     };
@@ -8045,14 +8313,18 @@ bool AnimationPanel::exercise_ffd_keys(ObjectId clip, const std::array<ObjectId,
             }
         }
         const auto affected = [&](const AnimationTrack& track) {
-            return std::ranges::find(bindings, track.target) != bindings.end() &&
-                (track.channel == AnimationChannel::ffd_x || track.channel == AnimationChannel::ffd_y);
+            return State::shape_channel(track.channel);
         };
         auto previous_other = previous;
         std::erase_if(other_tracks.tracks, affected);
         std::erase_if(previous_other.tracks, affected);
         other_tracks.last_identity = previous_other.last_identity;
         const auto& authored = std::get<AnimationDefinition>(current->rig);
+        // One key holds the shape of the whole mesh, so every point has a key here.
+        const auto points = std::ranges::count_if(authored.tracks, [&](const AnimationTrack& track) {
+            return affected(track) && std::ranges::contains(track.keys, s.playback.time(), &AnimationKey::time);
+        });
+        if (points != 6) return fail(__LINE__);
         if (other_tracks != previous_other) {
             qWarning() << "FFD key diagnostic: unrelated animation data changed";
             return false;
@@ -8194,6 +8466,131 @@ bool AnimationPanel::exercise_ffd_keys(ObjectId clip, const std::array<ObjectId,
     s.viewport.observe_outline_frames({});
     pause_deformation_playback();
     return playing && delivered && project.object(clip) == final && project.revision() == final_revision;
+}
+
+bool AnimationPanel::exercise_mesh_shape(ObjectId mesh, const std::function<bool(std::uint32_t, QPointF)>& drag) {
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    const auto fail = [&](int line) {
+        qWarning() << "Mesh shape keys failed" << line << s.status->text() << s.viewport.status();
+        return false;
+    };
+    const auto depth = [&] { return project.history_usage().undo_entries; };
+    const auto start = depth();
+    const auto shape = project.object(mesh);
+    if (!shape || !project.execute(CreateObject{"Shape clip", {}, {}, {}, AnimationDefinition{shape->parent, 96000, 24}})) return fail(__LINE__);
+    const auto clip = project.children().back();
+    refresh();
+    const auto vertices = std::get<MeshDefinition>(shape->rig).vertices.size();
+    const auto bound = project.children(mesh);
+    const auto points = [&] {
+        std::map<MeshVertexId, ObjectId> result;
+        for (const auto child : project.children(mesh)) {
+            const auto record = project.object(child);
+            if (const auto* binding = std::get_if<FfdVertexDefinition>(&record->rig)) result.emplace(binding->vertex, child);
+        }
+        return result;
+    };
+    const auto tracks = [&] { return std::get<AnimationDefinition>(project.object(clip)->rig).tracks; };
+    // Every point has both channels, with keys at these times only.
+    const auto keyed = [&](std::vector<AnimationTick> times) {
+        const auto all = tracks();
+        return all.size() == 2 * vertices && points().size() == vertices && std::ranges::all_of(all, [&](const auto& track) {
+            return State::shape_channel(track.channel) && std::ranges::equal(track.keys, times, {}, &AnimationKey::time);
+        });
+    };
+    const auto value = [&](std::size_t row, AnimationTick time) {
+        const auto point = points().at(std::get<MeshDefinition>(project.object(mesh)->rig).vertices[row].id);
+        Vector2 result;
+        for (const auto& track : tracks())
+            if (track.target == point)
+                (track.channel == AnimationChannel::ffd_x ? result.x : result.y) = sample_animation_number(track, time).value_or(0);
+        return result;
+    };
+    const auto setup = [&](std::size_t row) {
+        const auto point = points().at(std::get<MeshDefinition>(project.object(mesh)->rig).vertices[row].id);
+        return std::get<FfdVertexDefinition>(project.object(point)->rig).offset;
+    };
+    const bool auto_key = s.auto_key;
+    if (vertices < 3 || points().size() == vertices || !exercise_ffd_reopened_clip(clip, 24000)) return fail(__LINE__);
+    // Without Auto Key the shape stays unkeyed. One Undo takes back the pose with the points that the drag added.
+    s.auto_key = false;
+    if (!drag(1, {24, 12}) || s.pending.size() != 2 || !tracks().empty() || points().size() != vertices ||
+        depth() != start + 2) return fail(__LINE__);
+    const auto pose = s.pending;
+    const auto added = project.children(mesh);
+    if (!s.actions.invoke("history.undo") || !s.pending.empty() || project.children(mesh) != bound || depth() != start + 1)
+        return fail(__LINE__);
+    refresh();
+    if (!s.actions.invoke("history.redo") || s.pending != pose || project.children(mesh) != added || depth() != start + 2)
+        return fail(__LINE__);
+    // The next drag adds no points, so its Undo leaves them.
+    if (!drag(2, {10, 16}) || s.pending.size() != 4 || depth() != start + 2 || !s.actions.invoke("history.undo") ||
+        s.pending != pose || project.children(mesh) != added || !s.actions.invoke("history.undo") ||
+        project.children(mesh) != bound || !s.pending.empty()) return fail(__LINE__);
+    refresh();
+    // With Auto Key one drag is one step, and its key holds the whole mesh.
+    s.auto_key = true;
+    if (!drag(1, {24, 12}) || depth() != start + 2 || !keyed({24000}) || !s.actions.invoke("history.undo") ||
+        project.children(mesh) != bound || !tracks().empty() || !s.actions.invoke("history.redo") || !keyed({24000})) return fail(__LINE__);
+    refresh();
+    // The mesh rests before its first key and keeps the shape after its last one.
+    if (value(1, 0) != setup(1) || value(1, 24000) == setup(1) || value(1, 96000) != value(1, 24000) || value(0, 24000) != setup(0))
+        return fail(__LINE__);
+    s.seek(0);
+    s.draw();
+    if (!s.actions.invoke("ffd.reset_to_setup") || !keyed({0, 24000}) || value(1, 0) != setup(1)) return fail(__LINE__);
+    s.seek(48000);
+    s.draw();
+    const auto first = value(1, 24000);
+    if (!drag(2, {10, 16}) || !keyed({0, 24000, 48000}) || value(1, 48000) != first || value(2, 24000) != setup(2) ||
+        value(2, 48000) == setup(2) || value(2, 0) != setup(2)) return fail(__LINE__);
+    // A clip that was keyed point by point keeps its other frames when a new point moves.
+    const auto complete = project.object(clip);
+    auto partial = std::get<AnimationDefinition>(complete->rig);
+    const auto third = points().at(std::get<MeshDefinition>(project.object(mesh)->rig).vertices[2].id);
+    std::erase_if(partial.tracks, [&](const auto& track) { return track.target == third; });
+    if (!project.execute(UpdateRig{clip, partial}) || !exercise_ffd_reopened_clip(clip, 72000) || !drag(2, {-12, 14}) ||
+        !keyed({0, 24000, 48000, 72000}) || value(2, 48000) != setup(2) || value(2, 72000) == setup(2) || value(1, 24000) != first)
+        return fail(__LINE__);
+    refresh();
+    // The mesh has one row. Its keys are picked, copied, moved and deleted together.
+    if (s.shape_rows.size() != 1 || !s.timeline->lanes.empty()) return fail(__LINE__);
+    const auto* row = s.shape_rows.begin()->first;
+    if (row->text(0) != "Mesh points" || row->childCount() != 0 || s.row_state(*row).key != ChannelRowState::Key::all ||
+        s.rows_of(mesh).empty() || s.rows_of(third) != std::vector<QTreeWidgetItem*>(2, const_cast<QTreeWidgetItem*>(row)))
+        return fail(__LINE__);
+    const auto marks = std::ranges::find(s.timeline->bone_keys, true, &AnimationCanvas::BoneKeys::alone);
+    if (marks == s.timeline->bone_keys.end() || marks->times != std::vector<AnimationTick>{0, 24000, 48000, 72000} ||
+        marks->keys.at(24000).size() != 2 * vertices) return fail(__LINE__);
+    const auto held = marks->keys.at(24000);
+    s.selected_keys = {held.begin(), held.end()};
+    if (!s.actions.invoke("animation.copy_keys")) return fail(__LINE__);
+    s.seek(36000);
+    s.draw();
+    if (!s.actions.invoke("animation.paste_keys") || !keyed({0, 24000, 36000, 48000, 72000}) || value(1, 36000) != first ||
+        !s.actions.invoke("history.undo")) return fail(__LINE__);
+    refresh();
+    s.selected_keys = {held.begin(), held.end()};
+    s.delete_keys();
+    if (!keyed({0, 48000, 72000}) || !s.actions.invoke("history.undo") || !keyed({0, 24000, 48000, 72000})) return fail(__LINE__);
+    refresh();
+    // The key button of the row keys or clears the whole shape at the playhead.
+    s.seek(12000);
+    s.draw();
+    const auto toggled = depth();
+    s.toggle_row_key(*s.shape_rows.begin()->first);
+    if (!keyed({0, 12000, 24000, 48000, 72000}) || depth() != toggled + 1) return fail(__LINE__);
+    s.toggle_row_key(*s.shape_rows.begin()->first);
+    if (!keyed({0, 24000, 48000, 72000}) || depth() != toggled + 2) return fail(__LINE__);
+    s.auto_key = auto_key;
+    s.selected_keys.clear();
+    if (!s.actions.invoke("animation.mode")) return fail(__LINE__);
+    while (depth() > start)
+        if (!project.undo()) return fail(__LINE__);
+    refresh();
+    qInfo("Mesh points verified the first drag, whole-shape keys, one row, its keys and undo");
+    return project.children(mesh) == bound && !project.object(clip);
 }
 
 bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& direct_edit) {

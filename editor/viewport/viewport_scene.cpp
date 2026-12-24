@@ -800,6 +800,7 @@ void ViewportScene::evaluate_rigs() {
         static_cast<void>(id);
         rig.pose->preview_warp_points(warp_preview_, warp_cell_preview_);
         rig.pose->preview_ffd_points(ffd_preview_);
+        rig.pose->preview_ffd_vertices(ffd_preview_mesh_, ffd_vertex_preview_);
         rig.pose->preview_mesh_rest(rest_preview_mesh_, rest_preview_positions_);
         rig.pose->preview_mesh_placements(mesh_placements_);
         rig.pose->preview_stack(inspector_setup_preview_.stack);
@@ -1214,10 +1215,12 @@ void ViewportScene::preview_inspector_values(std::span<const AnimationPreviewVal
     prepare();
     evaluate_rigs();
 }
-void ViewportScene::preview_ffd_points(std::map<ObjectId, Vector2> points) {
-    if (points == ffd_preview_)
+void ViewportScene::preview_ffd_points(std::map<ObjectId, Vector2> points, ObjectId owner, RigPose::RestPositions vertices) {
+    if (points == ffd_preview_ && owner == ffd_preview_mesh_ && vertices == ffd_vertex_preview_)
         return;
     ffd_preview_ = std::move(points);
+    ffd_preview_mesh_ = owner;
+    ffd_vertex_preview_ = std::move(vertices);
     if (dirty_)
         prepare();
     else

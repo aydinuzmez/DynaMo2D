@@ -54,6 +54,8 @@ class AnimationPanel final : public QDockWidget {
     /// Undoes or redoes the latest unkeyed change of the pose. Returns false when a project edit comes first.
     bool step_pose(bool redo);
     [[nodiscard]] bool can_step_pose(bool redo) const;
+    /// True when the next pose step belongs to a project edit that added points to a mesh.
+    [[nodiscard]] bool pose_added_points(bool redo) const;
     /// Starts with the Auto Key state of the last session and keeps later changes for the next one.
     void remember_auto_key();
     /// Refreshes the panel after the project history moved from `before`.
@@ -70,6 +72,12 @@ class AnimationPanel final : public QDockWidget {
     /// Returns to the remembered clip and playhead. With `pose`, the unkeyed pose returns too and nothing stays remembered.
     void show_held_view(bool pose);
     void stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
+    /// True when the open clip can key the points of this mesh.
+    [[nodiscard]] bool can_edit_mesh_shape(ObjectId mesh) const;
+    /// Moves mesh points at the playhead. Missing FFD bindings are added in the same undo step. With Auto Key one key
+    /// holds the shape of the whole mesh, otherwise the shape stays unkeyed. `whole` also takes values that did not
+    /// change. Returns false when nothing was changed.
+    bool stage_mesh_shape(ObjectId mesh, const std::map<MeshVertexId, Vector2>& offsets, bool whole = false);
     void stage_inspector_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
     [[nodiscard]] bool exercise_ffd_pending(ObjectId target, AnimationChannel channel, double value) const;
     [[nodiscard]] std::pair<AnimationTick,
@@ -94,6 +102,7 @@ class AnimationPanel final : public QDockWidget {
         const std::function<bool(Vector2, bool)>& drag,
         const std::function<bool(const std::function<bool()>&)>& interrupt_drag,
         const std::function<bool(const std::array<Vector2, 2>&)>& evaluate);
+    [[nodiscard]] bool exercise_mesh_shape(ObjectId mesh, const std::function<bool(std::uint32_t, QPointF)>& drag);
     [[nodiscard]] bool exercise_deformation(const std::function<bool(ObjectId)>& direct_edit = {});
     [[nodiscard]] bool measure_timeline();
 

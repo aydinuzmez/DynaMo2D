@@ -62,10 +62,11 @@ class ViewportScene {
     void preview_inspector_values(std::span<const AnimationPreviewValue> values, InspectorPreview setup = {});
     void preview_warp_points(std::map<ObjectId, Vector2> points, RigPose::WarpCellPreview cells = {});
     void preview_mesh_rest(ObjectId mesh = {}, RigPose::RestPositions positions = {});
-    void preview_ffd_points(std::map<ObjectId, Vector2> points);
+    /// `vertices` holds the offsets of points of the mesh `owner` that have no FFD binding yet.
+    void preview_ffd_points(std::map<ObjectId, Vector2> points, ObjectId owner = {}, RigPose::RestPositions vertices = {});
     [[nodiscard]] bool has_mesh_preview() const noexcept {
         return weight_preview_.has_value() || !warp_preview_.empty() || !warp_cell_preview_.empty() ||
-            !ffd_preview_.empty() || !rest_preview_positions_.empty();
+            !ffd_preview_.empty() || !ffd_vertex_preview_.empty() || !rest_preview_positions_.empty();
     }
     [[nodiscard]] std::size_t previewed_weight_vertices() const noexcept { return previewed_weight_vertices_; }
     void begin(ObjectId id, Vector2 world, char mode, bool world_axes);
@@ -282,6 +283,8 @@ class ViewportScene {
     };
     std::optional<WeightPreview> weight_preview_;
     std::map<ObjectId, Vector2> warp_preview_, ffd_preview_;
+    ObjectId ffd_preview_mesh_;
+    RigPose::RestPositions ffd_vertex_preview_;
     RigPose::WarpCellPreview warp_cell_preview_;
     /// Meshes that the current drag moves. The bones still bend them.
     RigPose::AttachmentPlacements mesh_placements_;

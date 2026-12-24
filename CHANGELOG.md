@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Mesh points** can be dragged in Animate without any preparation. One key holds the shape of the whole mesh, the Animation panel shows one row per mesh, one Undo takes back a drag, and **Reset** keys the setup shape of the whole mesh. Points without a binding were red and refused the drag before.
 - **Add point** in the Mesh tab makes a point where you click on the character. It stays on until Escape, a click on a line splits that line, and a new point takes its weights from its corners. The window with four numbers is gone.
 - `mesh_split_face` puts a vertex inside a mesh face, and `mesh_split_edge` takes a `fraction` along the edge. New vertices keep the setup offsets of their corners.
 - The arrows of Move can be dragged along the whole shaft and travel with the part.

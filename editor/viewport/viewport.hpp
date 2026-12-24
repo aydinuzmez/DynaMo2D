@@ -380,6 +380,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_viewport_topology(QWidget& window, const QString& capture_directory);
     /// Drags FFD points and texture coordinates of the selected mesh in Setup.
     [[nodiscard]] bool exercise_setup_vertex_tools(ObjectId mesh);
+    [[nodiscard]] bool exercise_animated_points(ObjectId mesh, ObjectId attachment);
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
     [[nodiscard]] bool exercise_nested_warp_viewport();
@@ -520,12 +521,14 @@ class Viewport final : public QWindow {
         std::uint64_t session;
         ObjectId mesh;
         Revision topology;
-        std::map<MeshVertexId, std::pair<ObjectId, Vector2>> rows;
+        std::map<MeshVertexId, Vector2> rows;
     };
     std::optional<FfdPoseClipboard> ffd_pose_clipboard_;
     void copy_ffd_pose();
     void paste_ffd_pose();
+    /// Clears the selected offsets in Setup. In Animate the whole mesh returns to its setup shape at this frame.
     void reset_selected_ffd(bool animate);
+    void pose_mesh_points(ObjectId mesh, const RigPose::RestPositions& offsets, bool whole = false);
     bool ffd_foldover_overlay_ = false;
     bool ffd_soft_selection_ = false;
     double ffd_soft_radius_ = 10, ffd_soft_exponent_ = 1;

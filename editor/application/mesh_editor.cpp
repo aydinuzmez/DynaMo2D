@@ -1505,7 +1505,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
              std::pair{"ffd.scale", "FFD Uniform Scale"}, std::pair{"ffd.scale_x", "FFD Scale World X"},
              std::pair{"ffd.scale_y", "FFD Scale World Y"},
              std::pair{"ffd.clear_offsets", "Clear Selected FFD Offsets"},
-             std::pair{"ffd.reset_to_setup", "Reset Selected FFD to Setup"},
+             std::pair{"ffd.reset_to_setup", "Reset Mesh Points to Setup"},
              std::pair{"ffd.copy_pose", "Copy FFD Pose"}, std::pair{"ffd.paste_pose", "Paste FFD Pose"},
              std::pair{"ffd.foldover_overlay", "Toggle FFD Foldover Diagnostics"},
              std::pair{"ffd.soft.toggle", "Toggle FFD Soft Selection"},
