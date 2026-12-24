@@ -184,6 +184,12 @@ void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId w
     if (input_actions_) input_actions_->refresh_availability();
 }
 
+void Viewport::start_mesh_points() {
+    if (tab_ != input::EditorTab::mesh || mesh_tool_ == MeshTool::vertex) return;
+    scene_.prepare();
+    if (const auto* target = mesh_tool_target(MeshTool::vertex)) activate_mesh_tool(MeshTool::vertex, target->id, {});
+}
+
 void Viewport::edit_stack_viewport_controls() {
     const auto reject = [this](const char* reason) { mesh_edit_message_ = QString::fromUtf8(reason); };
     if (!stack_selection_) return;
@@ -6418,8 +6424,22 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     }
     const auto before_conversion = document().revision();
     if (!frame("01-region")) return fail(__LINE__);
+    // The buttons of the Mesh tab follow the selected artwork.
+    const auto offers = [this, &window](bool image, bool mesh) {
+        input_actions_->refresh_availability();
+        for (const auto& [id, wanted] : {std::pair{"mesh.from_region", image}, std::pair{"mesh.trace_image", image},
+                                         std::pair{"mesh.viewport_vertices", mesh}, std::pair{"mesh.viewport_edges", mesh}}) {
+            const auto* button = window.findChild<QToolButton*>(QStringLiteral("dynamo.tool.mesh.") + QLatin1String(id));
+            if (!button || button->isHidden() == wanted) return false;
+        }
+        return true;
+    };
+    const bool in_mesh_tab = tab_ == input::EditorTab::mesh;
+    if (in_mesh_tab && !offers(true, false)) return fail(__LINE__);
     if (!menu_action("mesh.from_region") || document().revision() != before_conversion + 1 ||
         document().object(region->id) != region) return fail(__LINE__);
+    if (in_mesh_tab && (!offers(false, true) || mesh_tool_ != MeshTool::vertex || !input_actions_->invoke("mesh.viewport_vertices") ||
+                        mesh_tool_ != MeshTool::none)) return fail(__LINE__);
     const auto mesh_id = selected_object();
     const auto converted = document().object(mesh_id);
     if (!converted || !std::holds_alternative<MeshDefinition>(converted->rig)) return fail(__LINE__);

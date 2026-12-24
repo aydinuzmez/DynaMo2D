@@ -108,21 +108,8 @@ QIcon tool_icon(const QString& id, qreal scale) {
         mesh_outline(painter, true, false, false);
     } else if (id == "mesh.viewport_edges") {
         mesh_outline(painter, false, true, false);
-    } else if (id == "mesh.viewport_faces") {
-        mesh_outline(painter, false, false, true);
-    } else if (id == "mesh.viewport_uv") {
-        painter.drawRect(QRectF(2.5, 2.5, 11, 11));
-        painter.fillRect(QRectF(3, 3, 5, 5), QColor("#6eb8eb"));
-        painter.fillRect(QRectF(8, 8, 5, 5), QColor("#6eb8eb"));
     } else if (id == "mesh.viewport_warp") {
         grid(painter);
-    } else if (id == "mesh.viewport_split") {
-        painter.drawLine(QPointF(2, 13), QPointF(14, 3));
-        painter.setBrush(QColor("#6eb8eb"));
-        painter.drawEllipse(QPointF(8, 8), 2.2, 2.2);
-    } else if (id == "mesh.viewport_delete") {
-        painter.drawLine(QPointF(4, 4), QPointF(12, 12));
-        painter.drawLine(QPointF(12, 4), QPointF(4, 12));
     } else if (id == "mesh.trace_image") {
         QPainterPath path(QPointF(3, 9));
         path.cubicTo(1, 2, 8, 1, 10, 4);
@@ -132,8 +119,6 @@ QIcon tool_icon(const QString& id, qreal scale) {
         pen.setDashPattern({2, 1.6});
         painter.setPen(pen);
         painter.drawPath(path);
-    } else if (id == "mesh.generate_hull") {
-        painter.drawPolygon(QPolygonF{{5, 2}, {12, 3}, {14.5, 9}, {9, 14}, {2, 10}});
     } else if (id == "mesh.from_region") {
         painter.drawRect(QRectF(2, 3, 12, 10));
         painter.drawPolyline(QPolygonF{{2, 11}, {6, 7}, {9, 10}, {11, 8}, {14, 11}});
@@ -332,6 +317,9 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
                 refresh();
             });
             if (action->isCheckable()) connect(action, &QAction::toggled, this, [this] { refresh(); });
+            // The buttons of the Mesh tab follow the selected artwork.
+            if (group.tab == input::EditorTab::mesh && (id == "mesh.from_region" || id == "mesh.viewport_vertices"))
+                connect(action, &QAction::enabledChanged, this, [this] { refresh(); });
             button->setDefaultAction(action);
             if (item.choice)
                 button->setProperty("choice", place == 0 || !group.buttons[place - 1].choice ? "first"
@@ -476,8 +464,19 @@ input::ToolContext ToolStrip::context() const {
 }
 
 bool ToolStrip::shown(const Cell& cell, input::ToolContext context) const {
-    return !collapsed_ && cell.tab == tab_ &&
-           (cell.context == input::ToolContext::always || cell.context == context);
+    if (collapsed_ || cell.tab != tab_) return false;
+    const auto usable = [this](const char* id) {
+        return std::ranges::any_of(cells_, [&](const Cell& peer) {
+            const auto* tool = peer.tab == input::EditorTab::mesh ? qobject_cast<QToolButton*>(peer.widget) : nullptr;
+            return tool && tool->property("actionId").toString() == QLatin1String(id) && tool->defaultAction()->isEnabled();
+        });
+    };
+    switch (cell.context) {
+    case input::ToolContext::always: return true;
+    case input::ToolContext::image: return usable("mesh.from_region") && !usable("mesh.viewport_vertices");
+    case input::ToolContext::mesh: return usable("mesh.viewport_vertices");
+    default: return cell.context == context;
+    }
 }
 
 int ToolStrip::gap_between(const Cell& left, const Cell& right) {
@@ -682,14 +681,14 @@ QString ToolStrip::guidance() const {
         if (in_use("character.pose_mode")) return {};
         return unavailable("tool.create") ? QStringLiteral("Select a skeleton or parent bone to create a bone.") : QString{};
     case input::EditorTab::mesh:
-        if (in_use("mesh.viewport_warp")) return {};
+        if (collapsed_ || context() == input::ToolContext::warp) return {};
         if (in_use("mesh.viewport_vertices"))
             return QStringLiteral("Click adds a point. Double-click removes one.");
-        if (unavailable("mesh.viewport_vertices"))
-            return unavailable("mesh.trace_image") ? QStringLiteral("Click an image to make a mesh.")
-                                                   : QStringLiteral("Trace image makes a mesh.");
-        return unavailable("mesh.viewport_uv") && unavailable("mesh.viewport_split")
-            ? QStringLiteral("UV: select one vertex. Split: select one edge.") : QString{};
+        if (button("mesh.viewport_vertices")) return {};
+        // The Inspector edits a selected warp.
+        if (actions_.available("mesh.viewport_warp")) return {};
+        return button("mesh.from_region") ? QStringLiteral("Make mesh starts with four corners.")
+                                          : QStringLiteral("Click an image to make a mesh.");
     case input::EditorTab::weights:
         if (unavailable("tool.weights")) return QStringLiteral("Select a visible mesh to paint.");
         return in_use("tool.weights") ? QString{} : QStringLiteral("Choose Paint or a kind of brush to paint.");

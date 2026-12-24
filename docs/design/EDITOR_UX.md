@@ -180,7 +180,12 @@ or the centralized `InputRouter` input model.
 - Bones are faint in the whole tab. The outline of the selected mesh has the same color with and without a tool.
 - While a point tool is on, only the open mesh answers. Escape clears the points, then leaves the tool and keeps the mesh,
   then clears the selection. Another mesh chosen in the hierarchy keeps the tool on and shows its points at once.
-- The buttons stay at the same places and are grey while they cannot be used. The status bar says what to do first.
+- The buttons follow the selected artwork. An image offers **Make mesh** and **Trace**, and a mesh offers **Points** and
+  **Edges**. With nothing selected there are no buttons and the status bar says to click an image.
+- **Make mesh** gives the image a mesh with four corners and starts **Points**.
+- The Inspector of a warp has **Edit grid on the character**. The **Deform** section of a mesh has the same button for its
+  warp and FFD stages, or **Add a warp grid**.
+- Faces, splitting, flipping, triangulating and the texture coordinate drags are under **More Commands**.
 - Rig, Mesh and Weights share the widths of the side panels, and the character stays at the same place when the tab
   changes. A changed width applies to all three. Animate and custom layouts keep their own.
 
@@ -253,10 +258,10 @@ or the centralized `InputRouter` input model.
 
 ### Create a mesh from an image
 
-- Select an image, or the slot that shows it, in Mesh and choose **Trace image** or **Simple hull**. A bar opens below the viewport, the new mesh is
+- Select an image, or the slot that shows it, in Mesh and choose **Trace**. A bar opens below the viewport, the new mesh is
   drawn on the character above other artwork, and the pointer and camera keep working.
-- **Trace image** follows the outline of the artwork with a small margin, keeps holes and separate parts open, and puts
-  even triangles inside so that the image can bend. **Simple hull** draws one outline around everything.
+- **Trace** follows the outline of the artwork with a small margin, keeps holes and separate parts open, and puts
+  even triangles inside so that the image can bend. **Hull** in the bar draws one outline around everything.
 - **Alpha** leaves out pixels that are more transparent. **Detail** follows the outline more closely and adds points. It
   starts low, and the mesh covers every visible pixel at any value. The mesh changes while a slider is dragged. The bar shows the counts and the affected rig, or why no mesh can be made.
 - Focus starts in the Alpha number. **Apply**, or Enter in the bar, creates the mesh as one undo step and selects it.
@@ -281,10 +286,10 @@ or the centralized `InputRouter` input model.
 
 ### Edit mesh points and texture coordinates in Setup
 
-- With **Points** active, a drag moves the points of the mesh. **More > Edit FFD Offsets in Viewport** makes drags move the FFD points
+- With **Points** active, a drag moves the points of the mesh. **Edit offsets on the character** in the Inspector makes drags move the FFD points
   of the selected vertices instead, with Rotate, Scale, soft selection, copy and paste. A check mark shows that it is on.
   It turns off when the vertex tool closes. A vertex without an FFD point stays in place and the status line says so.
-- **More > Drag Vertex UV** opens the texture beside the character and shows the vertices over it. Click or box-select
+- **Drag Vertex UV** under **More Commands** opens the texture beside the character and shows the vertices over it. Click or box-select
   them, hold `Shift` to add or remove one, and drag or use the arrow keys. **Apply** or `Enter` writes one undo step.
   **Cancel** or `Escape` discards the change. The panel closes when the project or the selection changes.
 

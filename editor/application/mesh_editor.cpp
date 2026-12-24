@@ -1455,7 +1455,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         registry.bind(*key, "animation.key_edited");
         button->setDefaultAction(key);
     }
-    registry.menu(*menu, {"mesh.from_region", "Create Mesh from Region…", "Mesh", {},
+    registry.menu(*menu, {"mesh.from_region", "Make Mesh from Image", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
             auto& project = viewport.document();
             const auto commands = mesh_from_region(project, viewport.selected_image());
@@ -1468,6 +1468,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 QMessageBox::warning(&window, QStringLiteral("Create Mesh"), QString::fromStdString(created.error().detail));
             else {
                 viewport.select_object(created->created_objects.front());
+                viewport.start_mesh_points();
                 viewport.redraw();
             }
         }, [&viewport] {

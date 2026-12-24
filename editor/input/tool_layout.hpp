@@ -20,8 +20,8 @@ inline constexpr std::array<EditorTabInfo, 4> editor_tabs{{
     {EditorTab::animate, "Animate", "workspace.animation"},
 }};
 
-/// Limits a tool group to the kind of element being edited.
-enum class ToolContext { always, bones, points, warp };
+/// Limits a tool group to the selected artwork, an image or a mesh, or to the kind of element being edited.
+enum class ToolContext { always, image, mesh, bones, points, warp };
 
 /// A registered action. A null label uses the registered label; a null id separates menu runs.
 struct ToolItem {
@@ -49,21 +49,8 @@ inline constexpr ToolItem axes[] = {
     {"editor.tools.local_axes", "Local", true}, {"editor.tools.world_axes", "World", true}};
 inline constexpr ToolItem test_pose[] = {{"character.pose_mode", "Test pose"}};
 inline constexpr ToolItem pose_more[] = {{"character.reset_pose"}, {"character.commit_pose"}};
-inline constexpr ToolItem mesh_edit[] = {
-    {"mesh.viewport_vertices", "Points"}, {"mesh.viewport_edges", "Edges"}, {"mesh.viewport_faces", "Faces"},
-    {"mesh.viewport_uv", "UV"}, {"mesh.viewport_warp", "Warp grid"}};
-inline constexpr ToolItem mesh_change[] = {
-    {"mesh.viewport_split", "Split edge"}, {"mesh.viewport_delete", "Delete"}};
-inline constexpr ToolItem mesh_more[] = {
-    {"mesh.viewport_add_face"}, {"mesh.viewport_flip"}, {"mesh.viewport_triangulate"},
-    {"mesh.viewport_triangulate_outline"}, {"mesh.viewport_select_boundary_loop"}, {nullptr},
-    {"mesh.edit"}, {"mesh.edit_warp_lattice"}, {"mesh.stack_viewport_controls"}, {"mesh.drag_vertex_uv"},
-    {"mesh.drag_attachment_uv"}, {nullptr},
-    {"ffd.edit_offsets"}, {"ffd.translate"}, {"ffd.rotate"}, {"ffd.scale"}, {"ffd.scale_x"}, {"ffd.scale_y"},
-    {"ffd.soft.toggle"}, {"ffd.soft.radius"}, {"ffd.soft.exponent"}, {"ffd.copy_pose"}, {"ffd.paste_pose"},
-    {"ffd.clear_offsets"}};
-inline constexpr ToolItem mesh_create[] = {
-    {"mesh.trace_image", "Trace image"}, {"mesh.generate_hull", "Simple hull"}, {"mesh.from_region", "From image…"}};
+inline constexpr ToolItem mesh_create[] = {{"mesh.from_region", "Make mesh"}, {"mesh.trace_image", "Trace"}};
+inline constexpr ToolItem mesh_shape[] = {{"mesh.viewport_vertices", "Points"}, {"mesh.viewport_edges", "Edges"}};
 inline constexpr ToolItem bind[] = {{"mesh.bind_bones", "Bind bones"}, {"mesh.auto_weights", "Auto weights"}};
 inline constexpr ToolItem brush[] = {
     {"tool.weights", "Paint"}, {"mesh.viewport_weight_add", "Add", true},
@@ -92,13 +79,12 @@ inline constexpr ToolItem warp_shape[] = {
 inline constexpr ToolItem warp_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}};
 } // namespace tool_items
 
-inline constexpr std::array<ToolGroup, 15> tool_groups{{
+inline constexpr std::array<ToolGroup, 14> tool_groups{{
     {EditorTab::rig, "Tools", ToolContext::always, tool_items::rig_tools},
     {EditorTab::rig, "Axes", ToolContext::always, tool_items::axes},
     {EditorTab::rig, "Pose", ToolContext::always, tool_items::test_pose, "Pose", tool_items::pose_more},
-    {EditorTab::mesh, "Edit", ToolContext::always, tool_items::mesh_edit},
-    {EditorTab::mesh, "Change", ToolContext::always, tool_items::mesh_change, "More", tool_items::mesh_more},
-    {EditorTab::mesh, "Create mesh", ToolContext::always, tool_items::mesh_create},
+    {EditorTab::mesh, "Create", ToolContext::image, tool_items::mesh_create},
+    {EditorTab::mesh, "Shape", ToolContext::mesh, tool_items::mesh_shape},
     {EditorTab::mesh, "Warp grid", ToolContext::warp, tool_items::warp_setup, "More", tool_items::warp_setup_more},
     {EditorTab::weights, "Bones", ToolContext::always, tool_items::bind},
     {EditorTab::weights, "Brush", ToolContext::always, tool_items::brush},

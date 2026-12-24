@@ -45,9 +45,9 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
         settings->addWidget(button);
         return button;
     };
-    trace_ = shape(QStringLiteral("Trace image"), "dynamo.image-trace.trace",
+    trace_ = shape(QStringLiteral("Trace"), "dynamo.image-trace.trace",
                    QStringLiteral("Follow the outline of the visible pixels and leave holes open"));
-    hull_ = shape(QStringLiteral("Simple hull"), "dynamo.image-trace.hull",
+    hull_ = shape(QStringLiteral("Hull"), "dynamo.image-trace.hull",
                   QStringLiteral("Draw a simple outline around the visible pixels"));
     trace_->setChecked(true);
     settings->addSpacing(10);

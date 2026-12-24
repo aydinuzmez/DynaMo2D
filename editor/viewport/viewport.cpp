@@ -4241,8 +4241,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             QStringLiteral("tool.translate"), QStringLiteral("tool.rotate"), QStringLiteral("tool.scale"),
             QStringLiteral("tool.shear"), QStringLiteral("tool.create"), QStringLiteral("tool.weights"),
             QStringLiteral("mesh.viewport_vertices"), QStringLiteral("mesh.viewport_edges"),
-            QStringLiteral("mesh.viewport_faces"), QStringLiteral("mesh.viewport_split"),
-            QStringLiteral("mesh.viewport_uv"), QStringLiteral("mesh.viewport_warp"),
+            QStringLiteral("mesh.viewport_warp"), QStringLiteral("mesh.trace_image"),
             QStringLiteral("viewport.grid"), QStringLiteral("viewport.overlays"),
             QStringLiteral("editor.options.show_bones"), QStringLiteral("editor.options.bone_names"),
             QStringLiteral("viewport.wireframe"), QStringLiteral("viewport.filter"),
@@ -4696,10 +4695,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         "editor.tools.nudge_right_10"};
     static constexpr const char* mesh[] = {
         "mesh.stack_viewport_controls", "mesh.stack_preview", nullptr,
-        "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
+        "mesh.viewport_faces", "mesh.viewport_add_face", "mesh.viewport_split", "mesh.viewport_delete", "mesh.viewport_flip",
         "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", nullptr,
         "mesh.viewport_select_boundary_loop", "mesh.viewport_bind_overlay", nullptr,
-        "mesh.drag_vertex_uv", "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull"};
+        "mesh.viewport_uv", "mesh.drag_vertex_uv", "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.generate_hull"};
     static constexpr const char* deformation[] = {
         "ffd.edit_offsets", "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
         "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", nullptr,

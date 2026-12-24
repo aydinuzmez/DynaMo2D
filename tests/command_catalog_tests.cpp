@@ -40,7 +40,8 @@ TEST(CommandCatalog, PlacesCommandsAndReportsUnplacedOnes) {
     EXPECT_FALSE(command_home("rig.not_registered"));
     EXPECT_TRUE(command_location("rig.not_registered").isEmpty());
     EXPECT_EQ(command_location("tool.rotate"), "Viewport tools, Rig");
-    EXPECT_EQ(command_location("mesh.viewport_split"), "Viewport tools, Mesh");
+    EXPECT_EQ(command_location("mesh.viewport_edges"), "Viewport tools, Mesh");
+    EXPECT_EQ(command_location("mesh.viewport_split"), "More Commands");
     EXPECT_EQ(command_location("viewport.grid"), "View button");
     EXPECT_EQ(command_location("rig.ik_create"), "Hierarchy, Add");
 }

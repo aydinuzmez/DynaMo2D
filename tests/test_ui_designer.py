@@ -78,9 +78,9 @@ class SurfaceInventoryTests(unittest.TestCase):
         ids = [a["id"] for a in actions]
         self.assertEqual(len(ids), len(set(ids)), "action ids must be unique")
         self.assertEqual(len(snapshot["docks"]), 7)
-        self.assertEqual(len(snapshot["tool_groups"]), 15)
+        self.assertEqual(len(snapshot["tool_groups"]), 14)
         self.assertEqual([g["tab"] for g in snapshot["tool_groups"]],
-                         ["Rig"] * 3 + ["Mesh"] * 4 + ["Weights"] * 3 + ["Animate"] * 5)
+                         ["Rig"] * 3 + ["Mesh"] * 3 + ["Weights"] * 3 + ["Animate"] * 5)
         self.assertEqual(len(snapshot["view_button"]), 18)
         self.assertEqual(len(snapshot["view_switches"]), 3)
         homes = set(snapshot["menus"])
@@ -94,7 +94,7 @@ class SurfaceInventoryTests(unittest.TestCase):
             self.assertIn(action["ui_owner"], {"viewport-tools", "view-button", "project-bar",
                                                  "animation-panel", "dialog", "menu"})
         without_menu = {a["id"] for a in actions if not a["menu_entry"]}
-        self.assertEqual(len(without_menu), 32)
+        self.assertEqual(len(without_menu), 30)
         self.assertLessEqual(without_menu, set(designer.TOOL_IDS) | set(designer.VIEW_IDS) | set(designer.PANEL_CONTROLS))
 
     def test_every_action_has_one_home(self):
@@ -189,7 +189,7 @@ class SurfaceInventoryTests(unittest.TestCase):
             "Workspace": ["Presets", "Custom"],
             "Views": ["Docks", "Panels", "Animation"],
         }
-        counts = {"Animation": 82, "File": 13, "View": 60, "Rig": 62, "Mesh": 35, "Workspace": 10, "Views": 17}
+        counts = {"Animation": 82, "File": 13, "View": 62, "Rig": 62, "Mesh": 35, "Workspace": 10, "Views": 17}
         self.assertEqual(list(snapshot["menu_groups"]), list(expected))
         object_names = []
         for home, titles in expected.items():

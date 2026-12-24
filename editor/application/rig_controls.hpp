@@ -10206,6 +10206,15 @@ class RigControls {
                 }, nullptr);
             stage_form_->addRow(affine[i], stage_affine_[i]);
         }
+        stage_edit_ = new QPushButton;
+        stage_edit_->setObjectName("dynamo.inspector.deform.edit");
+        stage_edit_->setFocusPolicy(Qt::StrongFocus);
+        stage_form_->addRow(stage_edit_);
+        QObject::connect(stage_edit_, &QPushButton::clicked, &connection_context_, [this] {
+            if (!inspector_current()) return;
+            select_deform_stage();
+            static_cast<void>(actions_.invoke(stage_edit_->property("actionId").toString()));
+        });
         stage_bind_ = new QPushButton("Animate strength");
         stage_bind_->setObjectName("dynamo.inspector.deform.bind");
         stage_bind_->setToolTip("Lets clips key the strength of this stage.");
@@ -10215,7 +10224,7 @@ class RigControls {
         for (QWidget* next : std::initializer_list<QWidget*>{stage_enabled_, stage_strength_,
                  &stage_affine_[0]->field(Axis::x), &stage_affine_[0]->field(Axis::y), &stage_affine_[1]->field(Axis::x),
                  &stage_affine_[1]->field(Axis::y), &stage_affine_[2]->field(Axis::x), &stage_affine_[2]->field(Axis::y),
-                 stage_bind_}) {
+                 stage_edit_, stage_bind_}) {
             QWidget::setTabOrder(last, next);
             last = next;
         }
@@ -10425,6 +10434,13 @@ class RigControls {
             form->addRow(names[i], number);
             QObject::connect(number, &QDoubleSpinBox::valueChanged, &connection_context_, [this] { show_warp_cell(); });
         }
+        auto* grid = new QPushButton("Edit grid on the character");
+        grid->setObjectName("dynamo.inspector.warp.edit");
+        grid->setFocusPolicy(Qt::StrongFocus);
+        column->insertWidget(0, grid);
+        QObject::connect(grid, &QPushButton::clicked, &connection_context_, [this] {
+            if (inspector_current()) static_cast<void>(actions_.invoke("mesh.viewport_warp"));
+        });
         warp_cell_open_ = new QPushButton("Add point");
         warp_cell_open_->setObjectName("dynamo.inspector.warp.cell.open");
         warp_cell_open_->setFocusPolicy(Qt::StrongFocus);
@@ -10621,6 +10637,16 @@ class RigControls {
             stage_affine_[i]->set(values[i]);
             stage_form_->setRowVisible(stage_affine_[i], stage.kind == DeformerKind::affine);
         }
+        const bool warp = stage.kind == DeformerKind::warp;
+        const bool with_warp = warp && std::ranges::any_of(viewport_.document().children(mesh->id), [this](ObjectId id) {
+            const auto child = viewport_.document().object(id);
+            return child && std::holds_alternative<WarpDefinition>(child->rig);
+        });
+        stage_edit_->setProperty("actionId", !warp ? "ffd.edit_offsets" : with_warp ? "mesh.stack_viewport_controls" : "mesh.create_warp");
+        stage_edit_->setText(!warp ? "Edit offsets on the character" : with_warp ? "Edit grid on the character" : "Add a warp grid");
+        const bool drawable = warp || stage.kind == DeformerKind::ffd;
+        if (!drawable && stage_edit_->hasFocus()) deform_stages_->list().setFocus(Qt::OtherFocusReason);
+        stage_form_->setRowVisible(stage_edit_, drawable);
         const bool bindable = editable && !strength_bound(mesh->id, stage.id);
         // Keyboard focus stays in this section when the button goes away.
         if (!bindable && stage_bind_->hasFocus()) deform_stages_->list().setFocus(Qt::OtherFocusReason);
@@ -14872,11 +14898,7 @@ class RigControls {
         if (row && (std::holds_alternative<MeshAttachmentDefinition>(row->rig) ||
                     std::holds_alternative<MeshDefinition>(row->rig))) {
             context.addSeparator();
-            for (const auto* id : {"mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces",
-                                   "mesh.viewport_add_face", "mesh.viewport_delete",
-                                   "mesh.viewport_split", "mesh.viewport_flip", "mesh.viewport_select_boundary_loop", "mesh.viewport_triangulate",
-                                   "mesh.viewport_triangulate_outline",
-                                   "mesh.viewport_uv"})
+            for (const auto* id : {"mesh.viewport_vertices", "mesh.viewport_edges"})
                 add_action(id);
         }
         const auto* link = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
@@ -16175,6 +16197,7 @@ class RigControls {
     double stage_strength_shown_{};
     /// The two basis vectors and the translation of an affine stage.
     std::array<inspector::PointEditor*, 3> stage_affine_{};
+    QPushButton* stage_edit_{};
     QPushButton* stage_bind_{};
     ObjectId shown_mesh_{};
     QWidget* warp_cells_{};
