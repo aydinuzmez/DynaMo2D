@@ -121,6 +121,10 @@ struct ViewItem {
 };
 [[nodiscard]] constexpr unsigned only(EditorTab tab) noexcept { return 1U << static_cast<unsigned>(tab); }
 
+/// Icon buttons beside the View button, in Animate only. They stay when the tools are hidden.
+inline constexpr ToolItem view_switches[] = {
+    {"viewport.motion_path", "Motion Path"}, {"animation.ghosting", "Ghost Skeleton Poses"}};
+
 /// Display switches and camera commands in the View menu. The rows of Animate come first. The rows of every tab keep
 /// their order, and a row that is only unavailable for the moment stays visible.
 inline constexpr ViewItem view_items[] = {

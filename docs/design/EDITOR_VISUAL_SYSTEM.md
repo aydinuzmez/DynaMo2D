@@ -90,7 +90,7 @@ come from `editor/input/tool_layout.hpp`, which command search and the generated
 - The active tab chooses the groups. In Animate the edited element (bones, mesh points or warp grid) chooses the
   Axes or shape group.
 - Whole groups stay on one row when that needs no extra row. Otherwise tools wrap individually. Labels are never
-  removed.
+  removed. The two display switches beside View are icons with a tooltip.
 - In Animate the strip keeps the height of its tallest group, so switching between bones, mesh points and warp grid
   does not resize the viewport. In a narrow window this can leave an empty row.
 - Less frequent commands are in a group's menu button, such as **More** and **Fix weights**.

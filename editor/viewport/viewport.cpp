@@ -3221,6 +3221,8 @@ void Viewport::set_display_preferences(DisplayPreferences preferences) {
     alternate_background_ = preferences.light_background;
     motion_path_ = preferences.motion_path;
     if (display_changed_) display_changed_();
+    // Buttons and menu rows show the new state.
+    if (input_actions_) input_actions_->refresh_availability();
     schedule_draw();
 }
 

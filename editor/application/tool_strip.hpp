@@ -54,6 +54,8 @@ class ToolStrip final : public QWidget {
     [[nodiscard]] const std::array<TransformValues*, 2>& transform_values() const { return transform_values_; }
     /// The visible button for an action in the active tab, or null.
     [[nodiscard]] QToolButton* button(const QString& id) const;
+    /// The icon buttons beside View. They are visible in Animate.
+    [[nodiscard]] const std::vector<QToolButton*>& view_switches() const { return view_switches_; }
     /// Visible controls in keyboard order.
     [[nodiscard]] std::vector<QWidget*> focus_order() const;
     /// True when every visible control lies inside the strip at its full label width.
@@ -84,6 +86,7 @@ class ToolStrip final : public QWidget {
     std::vector<QLine> dividers_;
     QMenu* view_menu_{};
     QToolButton* view_button_{};
+    std::vector<QToolButton*> view_switches_;
     QToolButton* toggle_{};
     QDoubleSpinBox* brush_size_{};
     QDoubleSpinBox* brush_strength_{};

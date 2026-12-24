@@ -6030,6 +6030,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         input::InputContext::global, false, false, [&s](input::Trigger) {
             s.ghosting = !s.ghosting;
             s.viewport.ghosting(s.ghosting);
+            // The key and the options bar switch the ghosts too, and the button beside View shows the state.
+            s.actions.refresh_availability();
         }, {}, input::EditorMode::animate, [&s] { return s.ghosting; }});
     add("animation.ghost_options", "Ghost Skeleton Options", {}, {}, [&s] { s.open_ghost_settings(); },
         input::EditorMode::animate);
@@ -9013,7 +9015,12 @@ bool AnimationPanel::exercise_ghosting() {
     if (!s.viewport.exercise_posing_from_images() || project.revision() != revision || !s.pending.empty())
         return fail("posing from images");
     const auto pose = s.viewport.inspector_bone_tip(bone);
+    // A button that is bound to the command follows its key.
+    QAction bound;
+    s.actions.bind(bound, "animation.ghosting");
+    if (bound.isChecked()) return fail("button off");
     if (!pose || !s.actions.invoke("animation.ghosting")) return fail("enable");
+    if (!bound.isChecked()) return fail("button on");
     // The test leaves the ghost settings of the user as they were.
     struct KeepGhosts {
         State& state;
@@ -9093,7 +9100,10 @@ bool AnimationPanel::exercise_motion_path() {
     const auto same_place = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; };
     s.viewport.select_object(bone);
     if (!s.viewport.motion_path().points.empty()) return fail("off at first");
+    QAction bound;
+    s.actions.bind(bound, "viewport.motion_path");
     if (!s.actions.invoke("viewport.motion_path") || !s.viewport.display_preferences().motion_path) return fail("switch");
+    if (!bound.isChecked()) return fail("button on");
     const auto path = s.viewport.motion_path();
     const auto frames = s.data->duration * s.data->frames_per_second / animation_ticks_per_second;
     if (path.bone != bone || path.points.size() < static_cast<std::size_t>(frames) || path.points.front().time != 0 ||

@@ -178,6 +178,26 @@ QIcon tool_icon(const QString& id, qreal scale) {
     } else if (id == "Hide" || id == "Show") {
         const double tip = id == "Hide" ? 10.5 : 5.5;
         painter.drawPolyline(QPolygonF{{3.5, 16 - tip}, {8, tip}, {12.5, 16 - tip}});
+    } else if (id == "viewport.motion_path") {
+        // Dots along an arc, with the playhead at its top.
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#c7d4e2"));
+        for (const auto dot : {QPointF(1.8, 12.5), QPointF(3.6, 8.4), QPointF(12.4, 8.4), QPointF(14.2, 12.5)})
+            painter.drawEllipse(dot, 1.3, 1.3);
+        painter.setBrush(QColor("#6eb8eb"));
+        painter.drawEllipse(QPointF(8, 5.4), 2.4, 2.4);
+    } else if (id == "animation.ghosting") {
+        // A figure with its fainter earlier pose behind it.
+        const auto figure = [&](double x) {
+            painter.drawEllipse(QPointF(x, 4.6), 2.3, 2.3);
+            QPainterPath body(QPointF(x - 3.6, 13.8));
+            body.cubicTo(x - 3.6, 7.6, x + 3.6, 7.6, x + 3.6, 13.8);
+            painter.drawPath(body);
+        };
+        painter.setOpacity(0.5);
+        figure(5);
+        painter.setOpacity(1);
+        figure(10.8);
     } else if (id == "View") {
         QPainterPath eye(QPointF(1.5, 8));
         eye.quadTo(8, 0.5, 14.5, 8);
@@ -372,6 +392,27 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
     });
     fill_menu(*view_menu_, std::span<const input::ViewItem>{input::view_items}, actions);
 
+    for (const auto& item : input::view_switches) {
+        const auto id = text(item.id);
+        if (!actions.actions().contains(id)) continue;
+        auto* button = new QToolButton(this);
+        button->setObjectName("dynamo.view-switch." + id);
+        button->setProperty("actionId", id);
+        auto* action = new QAction(tool_icon(id, devicePixelRatioF()), text(item.label), button);
+        actions.bind(*action, id);
+        connect(action, &QAction::triggered, this, [this] { actions_.refresh_availability(); });
+        button->setDefaultAction(action);
+        style(*button);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setAccessibleName(text(item.label));
+        if (id == "animation.ghosting") {
+            button->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(button, &QWidget::customContextMenuRequested, this,
+                    [this] { static_cast<void>(actions_.invoke("animation.ghost_options")); });
+        }
+        view_switches_.push_back(button);
+    }
+
     toggle_ = new QToolButton(this);
     toggle_->setObjectName("dynamo.tool-strip.toggle");
     keep_viewport_focus(*toggle_);
@@ -392,6 +433,7 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
         }
     };
     for (const auto& cell : cells_) chain(cell.widget);
+    for (auto* button : view_switches_) chain(button);
     chain(view_button_);
     chain(toggle_);
     refresh();
@@ -419,7 +461,10 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
     for (auto* widget : findChildren<QWidget*>()) widget->ensurePolished();
     const int toggle_width = std::max(row_height, toggle_->sizeHint().width());
     const int view_width = view_button_->sizeHint().width();
-    const int trailing = toggle_width + cell_gap + view_width + group_gap;
+    int switches_width = 0;
+    if (tab_ == input::EditorTab::animate)
+        for (const auto* button : view_switches_) switches_width += button->sizeHint().width() + cell_gap;
+    const int trailing = toggle_width + cell_gap + view_width + switches_width + group_gap;
     struct Row {
         std::vector<std::pair<const Cell*, int>> cells;
         int width = 0;
@@ -478,6 +523,12 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
     }
     toggle_->setGeometry(width - margin - toggle_width, margin, toggle_width, row_height);
     view_button_->setGeometry(width - margin - toggle_width - cell_gap - view_width, margin, view_width, row_height);
+    int left = view_button_->x() - switches_width;
+    for (auto* button : view_switches_) {
+        button->setVisible(tab_ == input::EditorTab::animate);
+        button->setGeometry(left, margin, button->sizeHint().width(), row_height);
+        left += button->width() + cell_gap;
+    }
     update();
     return height;
 }
@@ -555,6 +606,14 @@ void ToolStrip::sync_shortcut_hints(const input::ShortcutManager& shortcuts) {
         button->defaultAction()->setToolTip((hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint) + needs);
         button->setAccessibleDescription(hint.isEmpty() ? label : label + QStringLiteral(". Shortcut: ") + hint);
     }
+    for (auto* button : view_switches_) {
+        const auto id = button->property("actionId").toString();
+        const auto hint = shortcuts.binding_text(id);
+        const auto label = button->accessibleName();
+        const auto more = id == "animation.ghosting" ? QStringLiteral("\nRight-click for options") : QString{};
+        button->defaultAction()->setToolTip((hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint) + more);
+        button->setAccessibleDescription(hint.isEmpty() ? label : label + QStringLiteral(". Shortcut: ") + hint);
+    }
     // A tab puts the shortcut in the right column of the menu.
     for (const auto& item : input::view_items) {
         auto* action = item.id ? ui::find_menu_action(*view_menu_, text(item.id)) : nullptr;
@@ -620,6 +679,7 @@ std::vector<QWidget*> ToolStrip::focus_order() const {
         for (auto* target : focus_targets(cell.widget))
             if (target->isEnabled()) result.push_back(target);
     }
+    if (tab_ == input::EditorTab::animate) result.insert(result.end(), view_switches_.begin(), view_switches_.end());
     result.push_back(view_button_);
     result.push_back(toggle_);
     return result;
@@ -632,6 +692,11 @@ bool ToolStrip::fits() const {
     };
     std::vector<QRect> used{view_button_->geometry(), toggle_->geometry()};
     if (!inside(*view_button_) || !inside(*toggle_)) return false;
+    if (tab_ == input::EditorTab::animate)
+        for (const auto* button : view_switches_) {
+            if (!inside(*button) || button->geometry().intersects(view_button_->geometry())) return false;
+            used.push_back(button->geometry());
+        }
     for (const auto& cell : cells_) {
         if (!shown(cell, current)) continue;
         if (!inside(*cell.widget) ||
