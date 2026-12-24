@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Closing the editor no longer crashes after the hierarchy was linked to the character.
 - A row under the pointer in the hierarchy shows its part on the character, and a part under the pointer lights its row.
 - Animate lists only the bones, constraints and controls of the open clip's rig. Search still finds everything, and the other tabs list the whole project.
 - The hierarchy no longer counts keys in Animate. The Animation panel shows them.

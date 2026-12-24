@@ -91,6 +91,17 @@ class RigControls {
   public:
     /// Asks where to save a project that has no file yet. Returns whether it was saved.
     std::function<bool()> save_first;
+    RigControls(const RigControls&) = delete;
+    RigControls& operator=(const RigControls&) = delete;
+    /// The window closes after this object. Its list still hides, scrolls and paints then, and must not call back.
+    ~RigControls() {
+        if (!listening_tree_) return;
+        point_delay_->stop();
+        QObject::disconnect(scroll_follow_);
+        auto* tree = static_cast<HierarchyTree*>(tree_);
+        tree->hovered = [](const QTreeWidgetItem*) {};
+        tree->painted = [] {};
+    }
     RigControls(QMainWindow& window, Viewport& viewport, input::ActionRegistry& actions,
                 std::function<bool()> animating,
                 std::function<bool(ObjectId, AnimationChannel)> keyed_here)
@@ -275,6 +286,7 @@ class RigControls {
         };
         authoring_tree->leave = [drag_scope] { drag_scope->hide(); };
         tree_ = authoring_tree;
+        listening_tree_ = tree_;
         tree_->setAccessibleName("Project hierarchy");
         tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind"), QString{}});
@@ -334,7 +346,7 @@ class RigControls {
         point_delay_->setInterval(120);
         QObject::connect(point_delay_, &QTimer::timeout, tree_, [this] { viewport_.point_at(parts_of(pointed_row_)); });
         // The rows move under a pointer that stays.
-        QObject::connect(tree_->verticalScrollBar(), &QScrollBar::valueChanged, tree_, [this] { point_at_row(nullptr); });
+        scroll_follow_ = QObject::connect(tree_->verticalScrollBar(), &QScrollBar::valueChanged, tree_, [this] { point_at_row(nullptr); });
         tree_->setIndentation(12);
         tree_->setTextElideMode(Qt::ElideRight);
         const auto reserve_name_column = [tree = tree_] {
@@ -15893,6 +15905,8 @@ class RigControls {
     QLineEdit* search_ = nullptr;
     QLineEdit* name_ = nullptr;
     QTreeWidget* tree_ = nullptr;
+    QPointer<QTreeWidget> listening_tree_;
+    QMetaObject::Connection scroll_follow_;
     QListWidget* controls_list_ = nullptr;
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;

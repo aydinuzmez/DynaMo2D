@@ -71,6 +71,11 @@ if(FOUNDATION_TESTS AND TARGET foundation_format)
         set_tests_properties(editor.project-merge editor.atlas-export editor.psd-import editor.runtime-preview PROPERTIES ENVIRONMENT
             "QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QWindowsIntegrationPlugin>")
     endif()
+    if(APPLE)
+        # Overwrite freed memory, so that a use of deleted objects while the editor closes fails here too.
+        set_tests_properties(editor.project-merge editor.atlas-export editor.psd-import PROPERTIES ENVIRONMENT
+            "MallocScribble=1;MallocPreScribble=1")
+    endif()
     add_test(NAME editor.audio-reference COMMAND foundation_editor --gpu-audio-smoke)
     set_tests_properties(editor.audio-reference PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS "gpu;native")
     add_test(NAME editor.bone-transfer COMMAND foundation_editor --gpu-bone-transfer-smoke)
