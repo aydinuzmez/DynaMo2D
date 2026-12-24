@@ -2232,7 +2232,9 @@ void Viewport::dab_mesh_weights(Vector2 screen) {
                 continue;
             const auto x = cross(world - origin, other) / determinant;
             const auto y = cross(edge, world - origin) / determinant;
-            if (x < 0 || y < 0 || x + y > 1)
+            // A pointer exactly on an edge or corner is inside, whatever the rounding.
+            constexpr double rounding = 1e-9;
+            if (x < -rounding || y < -rounding || x + y > 1 + rounding)
                 continue;
             center = stroke.geometry.vertices[a].position * (1 - x - y) +
                      stroke.geometry.vertices[b].position * x + stroke.geometry.vertices[c].position * y;
@@ -3074,12 +3076,12 @@ void Viewport::draw_shown_mesh(double unit) {
     std::map<std::pair<std::uint32_t, std::uint32_t>, int> uses;
     for (std::size_t i = 0; i < indices.size(); ++i)
         ++uses[std::minmax(indices[i], indices[i % 3 == 2 ? i - 2 : i + 1])];
-    // The colors match the preview of Trace image.
+    // The outline has the color of the outline around a selected image, as with a tool.
     for (const bool border : {false, true})
         for (const auto& [edge, count] : uses) {
             if ((count == 1) != border) continue;
             const auto from = mesh_world(*item, edge.first), to = mesh_world(*item, edge.second);
-            if (border) geometry_.antialiased_line(from, to, 2 * unit, unit * 0.7, {1, 0.75f, 0.25f, 1});
+            if (border) geometry_.antialiased_line(from, to, 2 * unit, unit * 0.7, {0.055f, 0.76f, 0.62f, 1});
             else geometry_.line(from, to, unit, {0.4f, 0.84f, 0.98f, 0.5f});
         }
 }
@@ -4524,8 +4526,9 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
         return fail(__LINE__);
     select_object(ids[1]);
     if (foldover_marks() != std::array<std::size_t, 2>{}) return fail(__LINE__);
+    // The tool stayed on for the mesh that is selected again.
     select_object(ids[4]);
-    if (!input_actions_->invoke("mesh.viewport_vertices") || !fold_at(48000, true) ||
+    if (mesh_tool_ != MeshTool::vertex || mesh_attachment_ != ids[4] || !fold_at(48000, true) ||
         !input_actions_->invoke("history.undo") || document().object(ids[8]) != fold_clip ||
         !open_project(path) || ffd_foldover_overlay_ || !restore_transform_context() ||
         !input_actions_->invoke("ffd.foldover_overlay")) return fail(__LINE__);
@@ -5509,9 +5512,9 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
         << "vertices" << (restored_item != scene_.items.end() && restored_item->mesh
                           ? restored_item->mesh->vertices.size() : 0);
     // Returning from a character preview selects that character and clears the
-    // vertex tool attachment. Restore the authored target via the editor action.
+    // vertex tool attachment. The tool stays on and follows the next selected mesh.
     select_object(ids[4]);
-    if (!input_actions_->invoke("mesh.viewport_vertices") || mesh_tool_ != MeshTool::vertex ||
+    if (mesh_tool_ != MeshTool::vertex ||
         mesh_attachment_ != ids[4] || !evaluate({Vector2{9, -2}, Vector2{7, -3}})) return fail(__LINE__);
     const auto mesh_before = document().object(ids[3]);
     const auto& geometry_before = std::get<MeshDefinition>(mesh_before->rig);
@@ -6269,6 +6272,24 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const bool hidden_elsewhere = !shown_mesh();
         tab_ = kept;
         if (!shown || shown->mesh->indices.size() != 6 || !drawn || !hidden_elsewhere) return fail(__LINE__);
+        // A point tool follows the selection to a mesh. Escape leaves the tool and keeps the mesh.
+        tab_ = input::EditorTab::mesh;
+        const auto chosen = selected_object();
+        const bool started = input_actions_->invoke("mesh.viewport_vertices") && mesh_item();
+        const auto attachment = mesh_attachment_;
+        select_object({});
+        const bool left = !mesh_item() && mesh_tool_ == MeshTool::vertex;
+        select_object(chosen);
+        const bool followed = mesh_item() && mesh_attachment_ == attachment && mesh_tool_ == MeshTool::vertex;
+        const bool escaped = input_actions_->invoke("selection.clear") && mesh_tool_ == MeshTool::none &&
+            selected_object() == chosen && !transforms_enabled();
+        const bool cleared = input_actions_->invoke("selection.clear") && selected_.empty();
+        select_object(chosen);
+        tab_ = kept;
+        if (!started || !left || !followed || !escaped || !cleared) {
+            qWarning() << "Mesh tab tool check" << started << left << followed << escaped << cleared;
+            return fail(__LINE__);
+        }
     }
     if (quad.vertices.size() != 4 || quad.triangles.size() != 2 || !document().undo() ||
         document().object(mesh_id) || !document().redo() || document().object(mesh_id) != converted)

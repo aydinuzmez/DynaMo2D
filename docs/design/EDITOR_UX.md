@@ -171,6 +171,17 @@ or the centralized `InputRouter` input model.
   also while animating. **Inspect Evaluated Bounds** and **Inspect Evaluated Point** focus them, and the text can be copied.
 - The lists appear for one object in Setup while no linked character is previewed.
 
+### Work in the Mesh tab
+
+- A click takes the image before the bone over it, so an image under a bone is one click away. A bone is chosen beside
+  the artwork or in the hierarchy. While a pose is tested or a bone is asked for, bones come first again.
+- Bones are faint in the whole tab. The outline of the selected mesh has the same color with and without a tool.
+- While a point tool is on, only the open mesh answers. Escape leaves the tool and keeps the mesh, and a second Escape
+  clears the selection. Another mesh chosen in the hierarchy keeps the tool on and shows its points at once.
+- The buttons stay at the same places and are grey while they cannot be used. The status bar says what to do first.
+- Rig, Mesh and Weights share the widths of the side panels, and the character stays at the same place when the tab
+  changes. A changed width applies to all three. Animate and custom layouts keep their own.
+
 ### Add points to a mesh
 
 - **Add point** in the Mesh tab stays on until it is ended. It lights up in place of **Vertices**, and the points stay

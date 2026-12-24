@@ -414,7 +414,11 @@ QString Viewport::history_label(bool redo) const {
     return description.empty() ? base : base + u' ' +
         QString::fromUtf8(description.data(), static_cast<qsizetype>(description.size()));
 }
+bool Viewport::images_first() const {
+    return tab_ == input::EditorTab::mesh && !bone_picked_ && !scene_.posed() && !scene_.showing_put_away();
+}
 ObjectId Viewport::pick_bone(Vector2 world) const {
+    if (images_first() && scene_.pick_attachment(world, picked_rig())) return {};
     return scene_.pick_bone(world, 8 / camera_.zoom, bone_picked_ ? scene_.rig_of(mesh_attachment_) : picked_rig());
 }
 
@@ -428,7 +432,7 @@ void Viewport::draw_bones(double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
     const auto hovered = hovered_bone();
     // Point and weight tools need a clear view of the artwork.
-    const float tool_strength = mesh_tool_ == MeshTool::none || bone_picked_ ? 1.0f : 0.4f;
+    const float tool_strength = !images_first() && (mesh_tool_ == MeshTool::none || bone_picked_) ? 1.0f : 0.4f;
     // The clip moves one rig. The others stay visible in the background.
     const bool has_clip = std::ranges::any_of(scene_.bones, [](const auto& bone) { return bone.in_active_clip; });
     const auto strength_of = [&](const auto& bone) {
@@ -1335,6 +1339,41 @@ void Viewport::exercise_drag(std::span<const Vector2> path, bool release) {
     send(QEvent::MouseButtonPress, path.front(), Qt::LeftButton, Qt::LeftButton);
     for (const auto world : path.subspan(1)) send(QEvent::MouseMove, world, Qt::NoButton, Qt::LeftButton);
     if (release) send(QEvent::MouseButtonRelease, path.back(), Qt::LeftButton, {});
+}
+bool Viewport::exercise_images_first() {
+    const auto fail = [](int line) { qWarning() << "Mesh tab click check failed" << line; return false; };
+    scene_.prepare();
+    const auto kept = tab_;
+    const auto selection = selected_;
+    const bool showed_bones = std::exchange(show_bones_, true);
+    int checked = 0;
+    for (const auto& bone : scene_.bones) {
+        const auto middle = bone.origin + (bone.tip - bone.origin) * 0.5;
+        select_objects(std::vector<ObjectId>{});
+        tab_ = input::EditorTab::rig;
+        const auto* image = scene_.pick_attachment(middle, picked_rig());
+        if (!image || pick_bone(middle) != bone.id || pick_target(middle)) continue;
+        const auto expected = image->id;
+        const auto at = camera_.screen(middle);
+        const QPointF position(at.x, at.y);
+        tab_ = input::EditorTab::mesh;
+        outline_pointer_ = at;
+        const bool lit = hovered_object() == expected;
+        QMouseEvent press(QEvent::MouseButtonPress, position, position, Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, position, position, Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(this, &press);
+        QCoreApplication::sendEvent(this, &release);
+        const bool chosen = selected_.size() == 1 && selected_object() == expected;
+        outline_pointer_.reset();
+        if (!lit || !chosen) { tab_ = kept; return fail(__LINE__); }
+        ++checked;
+    }
+    tab_ = kept;
+    show_bones_ = showed_bones;
+    select_objects(selection);
+    if (!checked) return fail(__LINE__);
+    qInfo() << "Mesh tab clicks choose the image over the bone on" << checked;
+    return true;
 }
 bool Viewport::exercise_target_handle(ObjectId id, bool shown) {
     const auto fail = [&](int line) { qWarning() << "Target handle check failed" << line << "shown" << shown; return false; };
@@ -3150,6 +3189,9 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
     if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
     selected_ = std::move(selection);
+    // A point tool stays on for the next mesh and shows its points at once.
+    if (!mesh_attachment_ && (mesh_tool_ == MeshTool::vertex || mesh_tool_ == MeshTool::edge || mesh_tool_ == MeshTool::face))
+        if (const auto* next = mesh_tool_target(mesh_tool_)) mesh_attachment_ = next->id;
     follow_weight_selection();
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
@@ -3205,7 +3247,8 @@ void Viewport::update_camera_size() {
     const Vector2 next{static_cast<double>(width()), static_cast<double>(height())};
     // The camera center is the middle of the viewport. A bar takes its height from the bottom, so the center moves by
     // half of it, and the artwork stays where it was below the pointer.
-    constexpr qint64 bar_change_ms = 500;
+    // The next frame can come late on a busy computer.
+    constexpr qint64 bar_change_ms = 2000;
     if (framed_ && bar_change_.isValid() && bar_change_.elapsed() < bar_change_ms)
         camera_.center.y += (camera_.viewport.y - next.y) / (2 * camera_.zoom);
     camera_.viewport = next;
@@ -4250,6 +4293,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         if (active_drag) return;
         // The first Escape ends Add point and keeps the mesh.
         if (adding_points()) return toggle_add_point();
+        // In the Mesh tab Escape leaves the tool and keeps the mesh, so no click beside a point opens another picture.
+        if (tab_ == input::EditorTab::mesh && mesh_tool_ != MeshTool::none && mesh_item()) {
+            select_tool(mode_ == 'n' ? 'g' : mode_);
+            transform_chosen_ = false;
+            input_actions_->refresh_availability();
+            return;
+        }
         mesh_selection_.clear();
         warp_selection_.clear();
         stack_selection_.reset();

@@ -34,6 +34,9 @@ class Workspaces {
     Workspaces(QMainWindow& window, Viewport& viewport, input::ActionRegistry& actions, QSettings& settings);
     ~Workspaces();
     /// Opens a layout. Setup and Animate layouts switch the editor mode first and fail when it is refused.
+    [[nodiscard]] static bool setup_preset(const QString& name);
+    /// A docked, open panel on the left (0) or right (1) side.
+    [[nodiscard]] QDockWidget* side_dock(std::size_t side) const;
     bool activate(const QString& name);
     /// Opens a tab with the layout last used in its mode, or its own preset.
     bool open_tab(input::EditorTab tab);

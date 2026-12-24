@@ -326,6 +326,7 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     QObject::connect(docks_[2], &QDockWidget::visibilityChanged, animation_bar_, [this] { update_animation_bar(); },
                      Qt::QueuedConnection);
     strip_->set_collapsed(settings_.value("workspace/v3/tools_hidden", false).toBool());
+    strip_->on_height_change([this] { viewport_.hold_view_for_bar(); });
     strip_->on_collapsed_changed([this](bool collapsed) {
         settings_.setValue("workspace/v3/tools_hidden", collapsed);
         sync_panels();
@@ -503,6 +504,17 @@ void Workspaces::show_rig_controls() {
     docks_[3]->raise();
 }
 
+bool Workspaces::setup_preset(const QString& name) {
+    return presets.contains(name) && name != preset_for(input::EditorTab::animate);
+}
+
+QDockWidget* Workspaces::side_dock(std::size_t side) const {
+    const auto area = side == 0 ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea;
+    for (auto* dock : docks_)
+        if (!dock->isHidden() && !dock->isFloating() && window_.dockWidgetArea(dock) == area) return dock;
+    return nullptr;
+}
+
 bool Workspaces::activate(const QString& name) {
     if (!presets.contains(name) && !layouts_.contains(name)) return false;
     if (const auto mode = preset_mode(name); mode && *mode != animate_) {
@@ -512,6 +524,14 @@ bool Workspaces::activate(const QString& name) {
         }
     }
     if (!active_.isEmpty()) layouts_[active_] = current_layout();
+    // Rig, Mesh and Weights share their side widths, and the character stays at the same place between them.
+    const bool still = maximized_layout_.isEmpty() && setup_preset(active_) && setup_preset(name) && active_ != name;
+    std::array<int, 2> widths{};
+    if (still) {
+        for (std::size_t side = 0; side < widths.size(); ++side)
+            if (const auto* dock = side_dock(side)) widths[side] = dock->width();
+        viewport_.hold_view_for_bar();
+    }
     maximized_layout_.clear();
     active_ = name;
     const auto left = tab_;
@@ -520,6 +540,10 @@ bool Workspaces::activate(const QString& name) {
         : static_cast<input::EditorTab>(std::clamp(custom_tabs_.value(name), 0, 2));
     if (tab_ != left) viewport_.leave_tools_for(tab_);
     if (!restore(layouts_.value(name))) apply_default(preset_for(tab_));
+    if (still)
+        for (std::size_t side = 0; side < widths.size(); ++side)
+            if (auto* dock = side_dock(side); dock && widths[side] > 0 && dock->width() != widths[side])
+                window_.resizeDocks({dock}, {widths[side]}, Qt::Horizontal);
     update_tools();
     window_.statusBar()->showMessage(QStringLiteral("Workspace — %1").arg(name), 2500);
     return true;
@@ -981,6 +1005,28 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !actions.invoke("workspace.rigging")) return fail(__LINE__);
 
     settle();
+    // Rig, Mesh and Weights keep the side widths and the place of the character.
+    {
+        const int before = docks_[0]->width(), wide = before + 24;
+        window_.resizeDocks({docks_[0]}, {wide}, Qt::Horizontal);
+        settle();
+        const int left = docks_[0]->width(), right = docks_[1]->width();
+        const auto place = viewport_.screen_position({});
+        for (const auto* id : {"workspace.mesh_editing", "workspace.weight_painting", "workspace.mesh_editing",
+                               "workspace.weight_painting", "workspace.rigging"}) {
+            if (!actions.invoke(QString::fromLatin1(id))) return fail(__LINE__);
+            settle();
+            const auto now = viewport_.screen_position({});
+            if (docks_[0]->width() != left || side_dock(1)->width() != right ||
+                std::hypot(now.x - place.x, now.y - place.y) > 1) {
+                qWarning() << "Tab change moved the picture" << id << docks_[0]->width() << left << side_dock(1)->width()
+                           << right << now.x - place.x << now.y - place.y;
+                return fail(__LINE__);
+            }
+        }
+        window_.resizeDocks({docks_[0]}, {before}, Qt::Horizontal);
+        settle();
+    }
     const int open_height = strip_->height();
     const int canvas_height = canvas->height();
     auto* views = window_.findChild<QMenu*>("dynamo.views");

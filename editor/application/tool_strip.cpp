@@ -478,8 +478,8 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
 int ToolStrip::heightForWidth(int width) const {
     auto& self = const_cast<ToolStrip&>(*this);
     if (tab_ == input::EditorTab::mesh && !collapsed_)
-        return std::max(self.arrange(width, input::ToolContext::always, false),
-                        self.arrange(width, input::ToolContext::warp, false));
+        // The warp row is there only while it has tools. The artwork keeps its place when it opens.
+        return self.arrange(width, context(), false);
     if (tab_ != input::EditorTab::animate || collapsed_) return self.arrange(width, input::ToolContext::always, false);
     // Changing between bones, points and warp must not resize the viewport.
     return std::max({self.arrange(width, input::ToolContext::bones, false),
@@ -500,6 +500,11 @@ void ToolStrip::refresh() {
         if (const auto* tool = qobject_cast<QToolButton*>(cell.widget); tool && tool->isChecked() && cell.tab == tab_)
             for (auto* values : transform_values_) values->show_tool(tool->property("actionId").toString());
     arrange(width(), context(), true);
+    if (const int next = heightForWidth(width()); tab_ == input::EditorTab::mesh && next != height_) {
+        if (height_ && height_change_) height_change_();
+        height_ = next;
+        updateGeometry();
+    }
 }
 
 void ToolStrip::show_tab(input::EditorTab tab) {
@@ -563,7 +568,9 @@ QString ToolStrip::guidance() const {
         if (in_use("mesh.viewport_warp")) return {};
         if (in_use("mesh.viewport_insert"))
             return QStringLiteral("Click in the mesh to add a point. Escape ends.");
-        if (unavailable("mesh.viewport_vertices")) return QStringLiteral("Select a visible mesh attachment.");
+        if (unavailable("mesh.viewport_vertices"))
+            return unavailable("mesh.trace_image") ? QStringLiteral("Click an image to make a mesh.")
+                                                   : QStringLiteral("Trace image makes a mesh.");
         return unavailable("mesh.viewport_uv") && unavailable("mesh.viewport_split")
             ? QStringLiteral("UV: select one vertex. Split: select one edge.") : QString{};
     case input::EditorTab::weights:

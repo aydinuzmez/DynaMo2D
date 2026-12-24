@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A weight stroke that starts exactly on the edge or a corner of a bent mesh paints there. Rounding could make it miss.
+- Rig, Mesh and Weights share the widths of their side panels, and the character stays at the same place when the tab changes. The Mesh tools reserve no empty row.
+- In the Mesh tab a click takes the image before the bone over it, bones are faint, and the outline of the mesh has one color with and without a tool. A point tool stays on when another mesh is chosen and shows its points at once. Escape leaves the tool and keeps the mesh.
 - Constraint targets work as handles. A ring lights up with its name, and X and Y in the tool strip show, change and key its position. Rings show in Rig, in Animate while no point tool is on, and in Weights while Test pose is on and Paint is off. A Transform constraint has a link mark instead of a ring, shown while it or its bone is selected. A frame with the words Test pose surrounds the picture while a pose is tested.
 - In Animate and in a Test pose, a drag from an image poses its selected bone, and the light under the pointer shows that bone. A click still chooses the image. A click on a handle chooses the part below it.
 - Ghost images are drawn behind the character, which keeps its own colors. Poses further away are fainter, and meshes in a ghost show the shape of their own frame.

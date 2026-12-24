@@ -242,8 +242,9 @@ the viewport and never covers the artwork.
   shows the point and triangle counts and the affected rig. Apply or Enter writes one undo step and selects the mesh.
   Cancel, Escape or another tab drops it. Selecting another image previews that one.
   A selected slot stands for the image that it shows.
-- The Mesh tab draws the edges of the selected mesh while no mesh tool is on. The outline and the inner edges use the
-  colors of the Trace image preview.
+- The Mesh tab draws the edges of the selected mesh while no mesh tool is on. The outline is teal, like
+  the outline of a selected image, and the inner edges use the color of the Trace image preview.
+- The Mesh tools reserve no empty row. The row of a warp grid opens with its tool, and the artwork keeps its place.
 - Slots, clipping shapes, bounding boxes, paths, points and constraints are added without a dialog and their settings are in the Inspector. A transform constraint, and a path
   constraint in a rig with several paths, open a bar in the same place that asks for the bone or path to follow.
 - Project images live in the hierarchy, in the **Images** folder, and are dragged into the viewport or onto a row. A

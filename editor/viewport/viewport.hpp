@@ -311,6 +311,7 @@ class Viewport final : public QWindow {
     void benchmark_animation(std::size_t count) { animation_bench_count_ = count; }
     void benchmark_rig() noexcept { rig_benchmark_ = true; }
     [[nodiscard]] bool exercise_capture_teardown();
+    [[nodiscard]] bool exercise_images_first();
     /// Points at and clicks a target ring or link mark. It must light up, show its name and be selected only when shown.
     [[nodiscard]] bool exercise_target_handle(ObjectId id, bool shown);
     [[nodiscard]] bool exercise_rig();
@@ -876,6 +877,8 @@ class Viewport final : public QWindow {
     Qt::MouseButton pressed_button_ = Qt::NoButton;
     input::GestureBinding pointer_mode_ = input::GestureBinding::none;
     bool command_drag_ = false, subtract_drag_ = false, pan_key_ = false, zoom_key_ = false, moved_ = false;
+    /// In the Mesh tab a click takes the artwork before the bone over it, and bones are faint.
+    [[nodiscard]] bool images_first() const;
     /// Rings of the targets are in Rig, in Animate without a point tool, and in Weights while a pose is tested.
     [[nodiscard]] bool shows_targets() const;
     [[nodiscard]] ObjectId pick_target(Vector2 world) const;

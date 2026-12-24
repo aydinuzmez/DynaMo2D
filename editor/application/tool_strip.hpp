@@ -35,6 +35,9 @@ class ToolStrip final : public QWidget {
     [[nodiscard]] bool collapsed() const noexcept { return collapsed_; }
     void on_collapsed_changed(std::function<void(bool)> callback) { collapsed_changed_ = std::move(callback); }
 
+    /// Called before the strip takes another height, so that the viewport can keep the artwork in place.
+    void on_height_change(std::function<void()> callback) { height_change_ = std::move(callback); }
+
     void sync_shortcut_hints(const input::ShortcutManager& shortcuts);
     /// Explains why the first disabled tool of the tab cannot run. Empty when none needs a hint.
     [[nodiscard]] QString guidance() const;
@@ -88,6 +91,8 @@ class ToolStrip final : public QWidget {
     input::EditorTab tab_ = input::EditorTab::rig;
     bool collapsed_{};
     std::function<void(bool)> collapsed_changed_;
+    std::function<void()> height_change_;
+    int height_{};
 };
 
 } // namespace foundation
