@@ -255,6 +255,179 @@ TEST(Deformation, ConstrainedContoursFillNestedIslandAndRejectInvalidSegments) {
     EXPECT_FALSE(rejected_touching.error().detail.empty());
 }
 
+using Corners = std::array<MeshVertexId, 3>;
+
+std::vector<MeshVertex> at_places(std::initializer_list<Vector2> places) {
+    std::vector<MeshVertex> result;
+    for (const auto place : places) result.push_back({{2, result.size() + 1}, place, place, {}});
+    return result;
+}
+std::vector<MeshTriangle> faces_of(const std::vector<Corners>& corners) {
+    std::vector<MeshTriangle> result;
+    for (const auto& face : corners) result.push_back({{4, result.size() + 1}, face});
+    return result;
+}
+double covered_area(std::span<const MeshVertex> vertices, const std::vector<Corners>& faces) {
+    double sum = 0;
+    for (const auto& face : faces) {
+        std::array<Vector2, 3> p;
+        for (std::size_t i = 0; i < 3; ++i) p[i] = std::ranges::find(vertices, face[i], &MeshVertex::id)->position;
+        sum += ((p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x)) / 2;
+    }
+    return sum;
+}
+bool joined(const std::vector<Corners>& faces, std::uint64_t a, std::uint64_t b) {
+    return std::ranges::any_of(faces, [&](const Corners& face) {
+        return std::ranges::find(face, MeshVertexId{2, a}) != face.end() && std::ranges::find(face, MeshVertexId{2, b}) != face.end();
+    });
+}
+
+TEST(Deformation, RefreshedTrianglesCloseTheGapOfARemovedPoint) {
+    const auto before = at_places({{0, 0}, {4, 0}, {4, 4}, {0, 4}, {2, 2}, {2, -2}});
+    const std::vector<Corners> fan{{{{2, 1}, {2, 6}, {2, 2}}}, {{{2, 1}, {2, 2}, {2, 5}}}, {{{2, 2}, {2, 3}, {2, 5}}},
+                                   {{{2, 3}, {2, 4}, {2, 5}}}, {{{2, 4}, {2, 1}, {2, 5}}}};
+    const auto faces = faces_of(fan);
+    // Nothing changed, so every triangle stays.
+    auto same = refresh_mesh_triangles(before, faces, before);
+    ASSERT_TRUE(same) << same.error().detail;
+    EXPECT_EQ(same->size(), 5U);
+    EXPECT_DOUBLE_EQ(covered_area(before, *same), 20);
+
+    auto inside = before;
+    inside.erase(inside.begin() + 4);
+    const auto closed = refresh_mesh_triangles(before, faces, inside);
+    ASSERT_TRUE(closed) << closed.error().detail;
+    EXPECT_EQ(closed->size(), 3U);
+    EXPECT_DOUBLE_EQ(covered_area(inside, *closed), 20);
+
+    auto rim = before;
+    rim.erase(rim.begin() + 5);
+    const auto shorter = refresh_mesh_triangles(before, faces, rim);
+    ASSERT_TRUE(shorter) << shorter.error().detail;
+    EXPECT_EQ(shorter->size(), 4U);
+    EXPECT_DOUBLE_EQ(covered_area(rim, *shorter), 16);
+
+    // A mirrored mesh keeps its clockwise triangles.
+    auto turned = faces;
+    for (auto& face : turned) std::swap(face.vertices[1], face.vertices[2]);
+    const auto mirrored = refresh_mesh_triangles(before, turned, inside);
+    ASSERT_TRUE(mirrored);
+    EXPECT_DOUBLE_EQ(covered_area(inside, *mirrored), -20);
+
+    const auto two = std::vector{before[0], before[1]};
+    EXPECT_FALSE(refresh_mesh_triangles(before, faces, two));
+    EXPECT_FALSE(refresh_mesh_triangles(before, faces, {}));
+}
+
+TEST(Deformation, RefreshedTrianglesFollowMovedPointsAndKeepEdges) {
+    const auto before = at_places({{0, 0}, {6, 0}, {6, 4}, {0, 4}, {2, 2}, {4, 2}});
+    const std::vector<Corners> start{{{{2, 1}, {2, 2}, {2, 6}}}, {{{2, 1}, {2, 6}, {2, 5}}}, {{{2, 2}, {2, 3}, {2, 6}}},
+                                     {{{2, 3}, {2, 4}, {2, 5}}}, {{{2, 3}, {2, 5}, {2, 6}}}, {{{2, 4}, {2, 1}, {2, 5}}}};
+    const auto faces = faces_of(start);
+    // Both inside points trade places. The old triangles would overlap.
+    auto moved = before;
+    std::swap(moved[4].position, moved[5].position);
+    const auto followed = refresh_mesh_triangles(before, faces, moved);
+    ASSERT_TRUE(followed) << followed.error().detail;
+    EXPECT_DOUBLE_EQ(covered_area(moved, *followed), 24);
+    EXPECT_TRUE(joined(*followed, 5, 2));
+
+    const std::array<std::array<MeshVertexId, 2>, 1> diagonal{{{{{2, 5}, {2, 2}}}}};
+    const auto kept = refresh_mesh_triangles(before, faces, before, diagonal);
+    ASSERT_TRUE(kept) << kept.error().detail;
+    EXPECT_TRUE(joined(*kept, 5, 2));
+    EXPECT_DOUBLE_EQ(covered_area(before, *kept), 24);
+    const std::array<std::array<MeshVertexId, 2>, 2> crossing{{{{{2, 5}, {2, 2}}}, {{{2, 1}, {2, 6}}}}};
+    EXPECT_FALSE(refresh_mesh_triangles(before, faces, before, crossing));
+
+    const auto refused = [&](std::size_t point, Vector2 place) {
+        auto changed = before;
+        changed[point].position = place;
+        return !refresh_mesh_triangles(before, faces, changed).has_value();
+    };
+    EXPECT_TRUE(refused(4, {7, 2}));  // Outside.
+    EXPECT_TRUE(refused(4, {3, 0}));  // On the outline.
+    EXPECT_TRUE(refused(4, {4, 2}));  // On the other point.
+    EXPECT_TRUE(refused(0, {7, 2}));  // The outline crosses itself.
+    EXPECT_TRUE(refused(4, {std::numeric_limits<double>::quiet_NaN(), 2}));
+}
+
+TEST(Deformation, RefreshedTrianglesKeepHolesAndParts) {
+    // A square ring and a separate triangle.
+    const auto before = at_places({{0, 0}, {6, 0}, {6, 6}, {0, 6}, {2, 2}, {4, 2}, {4, 4}, {2, 4}, {8, 0}, {10, 0}, {8, 2}});
+    std::vector<Corners> start;
+    for (std::uint64_t i = 0; i < 4; ++i) {
+        const auto next = (i + 1) % 4;
+        start.push_back({{{2, i + 1}, {2, next + 1}, {2, next + 5}}});
+        start.push_back({{{2, i + 1}, {2, next + 5}, {2, i + 5}}});
+    }
+    start.push_back({{{2, 9}, {2, 10}, {2, 11}}});
+    const auto faces = faces_of(start);
+    const auto same = refresh_mesh_triangles(before, faces, before);
+    ASSERT_TRUE(same) << same.error().detail;
+    EXPECT_DOUBLE_EQ(covered_area(before, *same), 34);
+    auto smaller = before;
+    smaller.erase(smaller.begin() + 7);
+    const auto three = refresh_mesh_triangles(before, faces, smaller);
+    ASSERT_TRUE(three) << three.error().detail;
+    EXPECT_DOUBLE_EQ(covered_area(smaller, *three), 36);
+    // The hole closes when fewer than three of its points remain, and they become points inside.
+    smaller.erase(smaller.begin() + 6);
+    const auto filled = refresh_mesh_triangles(before, faces, smaller);
+    ASSERT_TRUE(filled) << filled.error().detail;
+    EXPECT_DOUBLE_EQ(covered_area(smaller, *filled), 38);
+    const std::vector ring_only(before.begin(), before.begin() + 8);
+    const auto alone = refresh_mesh_triangles(before, faces, ring_only);
+    ASSERT_TRUE(alone);
+    EXPECT_DOUBLE_EQ(covered_area(ring_only, *alone), 32);
+    // A part may not be dragged over the hole or the other part.
+    auto over = before;
+    for (std::size_t i = 8; i < 11; ++i) over[i].position.x -= 5.5;
+    EXPECT_FALSE(refresh_mesh_triangles(before, faces, over));
+}
+
+TEST(Deformation, RefreshedTrianglesStayValidForManyPoints) {
+    std::vector<MeshVertex> before;
+    const std::size_t side = 40;
+    for (std::size_t y = 0; y < side; ++y)
+        for (std::size_t x = 0; x < side; ++x)
+            before.push_back({{2, before.size() + 1}, {static_cast<double>(x), static_cast<double>(y)}, {}, {}});
+    std::vector<Corners> grid;
+    for (std::size_t y = 0; y + 1 < side; ++y)
+        for (std::size_t x = 0; x + 1 < side; ++x) {
+            const auto a = y * side + x + 1;
+            grid.push_back({{{2, a}, {2, a + 1}, {2, a + side + 1}}});
+            grid.push_back({{{2, a}, {2, a + side + 1}, {2, a + side}}});
+        }
+    const auto faces = faces_of(grid);
+    const auto same = refresh_mesh_triangles(before, faces, before);
+    ASSERT_TRUE(same) << same.error().detail;
+    // Both diagonals of a square are equally good. The one that was there stays.
+    auto sorted = [](std::vector<Corners> list) {
+        for (auto& face : list) std::ranges::sort(face);
+        std::ranges::sort(list);
+        return list;
+    };
+    EXPECT_EQ(sorted(*same), sorted(grid));
+
+    std::uint32_t state = 7;
+    const auto random = [&] {
+        state = state * 1664525U + 1013904223U;
+        return static_cast<double>(state >> 8) / 16777216.0;
+    };
+    auto moved = before;
+    for (std::size_t y = 1; y + 1 < side; ++y)
+        for (std::size_t x = 1; x + 1 < side; ++x)
+            moved[y * side + x].position = {1 + random() * (side - 3), 1 + random() * (side - 3)};
+    const auto scattered = refresh_mesh_triangles(before, faces, moved);
+    ASSERT_TRUE(scattered) << scattered.error().detail;
+    EXPECT_EQ(scattered->size(), grid.size());
+    EXPECT_NEAR(covered_area(moved, *scattered), 39.0 * 39.0, 1e-6);
+    MeshGeometry geometry{{1, 1}, 1, moved, faces_of(*scattered)};
+    const auto compiled = compile_mesh(geometry, {}, {});
+    EXPECT_TRUE(compiled) << compiled.error().detail;
+}
+
 TEST(Deformation, AlphaMeshPreservesSampledHolesAndIslands) {
     std::vector<std::uint8_t> rgba(5 * 5 * 4);
     for (unsigned y = 0; y < 3; ++y)

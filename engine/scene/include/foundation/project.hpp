@@ -485,6 +485,8 @@ struct EditMeshVertices {
     ObjectId mesh;
     Revision topology_revision;
     std::vector<MeshVertexEdit> edits;
+    /// Rebuild the triangles inside the outline, so that they fit the new positions.
+    bool refresh = false;
 };
 /// Insert a vertex on a manifold edge, retaining one face ID per adjacent face. The fraction runs from the first
 /// endpoint to the second and lies strictly between 0 and 1. UV and weights are interpolated with it. Setup FFD offsets
@@ -496,10 +498,12 @@ struct SplitMeshEdge {
     MeshVertexId first;
     MeshVertexId second;
     double fraction = 0.5;
+    /// Also rebuild the other triangles inside the outline, for even angles.
+    bool refresh = false;
 };
 /// Insert a vertex strictly inside a face and split the face in three. One part keeps the face ID. UV and weights are
 /// interpolated from the corners, and setup FFD offsets and the own weights of linked characters as for an edge.
-struct SplitMeshFace { ObjectId mesh; Revision topology_revision; MeshFaceId face; Vector2 position; };
+struct SplitMeshFace { ObjectId mesh; Revision topology_revision; MeshFaceId face; Vector2 position; bool refresh = false; };
 /// Flip a shared diagonal of two consistently wound triangles forming a convex quadrilateral.
 struct FlipMeshEdge {
     ObjectId mesh;
@@ -515,6 +519,9 @@ struct RemoveMeshElements {
     Revision topology_revision;
     std::vector<MeshVertexId> vertices;
     std::vector<MeshFaceId> faces;
+    /// Close the gap that removed vertices leave: rebuild the triangles, and join the neighbors of an outline vertex.
+    /// The FFD bindings, keys and own weights of the removed vertices go with them. Cannot be combined with `faces`.
+    bool refresh = false;
 };
 /// A coincident boundary pair in chain order. Faces keep their IDs and use the survivor.
 struct MeshWeldPair {

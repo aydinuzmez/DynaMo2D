@@ -879,7 +879,72 @@ struct Project::State::Draft {
             if (edit.uv) found->second->uv = *edit.uv;
             if (edit.influences) found->second->influences = *edit.influences;
         }
-        return apply(UpdateRig{command.mesh, std::move(updated)});
+        if (!command.refresh) return apply(UpdateRig{command.mesh, std::move(updated)});
+        if (auto refreshed = refresh_faces(updated, *source); !refreshed) return refreshed;
+        if (auto applied = apply(UpdateRig{command.mesh, std::move(updated)}, true); !applied) return applied;
+        return follow_character_weights(command.mesh);
+    }
+    /// Fits the triangles to the vertices of a mesh that changed since `before`. Faces that stay keep their identity and place.
+    [[nodiscard]] ProjectResult<void> refresh_faces(MeshDefinition& mesh, const MeshDefinition& before) {
+        const auto rebuilt = refresh_mesh_triangles(before.vertices, before.triangles, mesh.vertices);
+        if (!rebuilt) return std::unexpected(rebuilt.error());
+        const auto unordered = [](std::array<MeshVertexId, 3> corners) {
+            std::ranges::sort(corners);
+            return corners;
+        };
+        std::set<std::array<MeshVertexId, 3>> wanted;
+        for (const auto& corners : *rebuilt) wanted.insert(unordered(corners));
+        std::erase_if(mesh.triangles, [&](const MeshTriangle& face) { return wanted.erase(unordered(face.vertices)) == 0; });
+        for (const auto& corners : *rebuilt) {
+            if (!wanted.contains(unordered(corners))) continue;
+            const auto id = next_mesh_identity(mesh);
+            if (!id) return fail(exhausted, "Mesh identity space exhausted");
+            mesh.triangles.push_back({{base.identity_scope, *id}, corners});
+        }
+        return {};
+    }
+    /// Keeps the own weights of linked characters on a mesh whose topology changed. Weights of removed vertices go away.
+    [[nodiscard]] ProjectResult<void> follow_character_weights(ObjectId mesh) {
+        const auto record = object(mesh);
+        const auto& definition = std::get<MeshDefinition>(record->rig);
+        for (const auto id : children({})) {
+            const auto* link = std::get_if<CharacterDefinition>(&object(id)->rig);
+            if (!link || link->external || link->skeleton != record->parent || !link->mesh_weights.contains(mesh)) continue;
+            auto character = *link;
+            auto& weights = character.mesh_weights.at(mesh);
+            weights.topology_revision = definition.topology_revision;
+            std::erase_if(weights.vertices, [&](const auto& row) {
+                return std::ranges::find(definition.vertices, row.first, &MeshVertex::id) == definition.vertices.end();
+            });
+            if (auto updated = apply(UpdateRig{id, std::move(character)}); !updated) return updated;
+        }
+        return {};
+    }
+    /// Deletes the FFD bindings of removed vertices together with their keys.
+    [[nodiscard]] ProjectResult<void> remove_ffd_bindings(ObjectId mesh, const std::set<MeshVertexId>& vertices) {
+        std::set<ObjectId> bindings;
+        for (const auto id : children(mesh)) {
+            const auto* binding = std::get_if<FfdVertexDefinition>(&object(id)->rig);
+            if (binding && vertices.contains(binding->vertex)) bindings.insert(id);
+        }
+        if (bindings.empty()) return {};
+        std::set<ObjectId> clips;
+        const auto collect = [&](ObjectId id) {
+            const auto* record = object(id);
+            const auto* clip = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+            if (clip && std::ranges::any_of(clip->tracks, [&](const auto& track) { return bindings.contains(track.target); }))
+                clips.insert(id);
+        };
+        for (const auto& [id, value] : base.objects) collect(id);
+        for (const auto& [id, change] : journal.objects) collect(id);
+        for (const auto id : clips) {
+            auto clip = std::get<AnimationDefinition>(object(id)->rig);
+            std::erase_if(clip.tracks, [&](const auto& track) { return bindings.contains(track.target); });
+            if (auto updated = apply(UpdateRig{id, std::move(clip)}); !updated) return updated;
+        }
+        for (const auto id : bindings)
+            if (auto deleted = apply(DeleteObject{id}); !deleted) return deleted;
+        return {};
     }
     std::optional<std::uint64_t> next_mesh_identity(const MeshDefinition& mesh) {
         while (next < std::numeric_limits<std::uint64_t>::max()) {
@@ -932,6 +997,15 @@ struct Project::State::Draft {
         for (const auto id : faces)
             if (std::ranges::find(mesh->triangles, id, &MeshTriangle::id) == mesh->triangles.end())
                 return fail(invalid_reference, "Mesh face to remove does not exist");
+        if (command.refresh) {
+            if (vertices.empty() || !faces.empty()) return fail(malformed, "Closing the gap needs vertices and no faces");
+            const auto before = *mesh;
+            std::erase_if(mesh->vertices, [&](const auto& vertex) { return vertices.contains(vertex.id); });
+            if (auto refreshed = refresh_faces(*mesh, before); !refreshed) return refreshed;
+            if (auto cleared = remove_ffd_bindings(command.mesh, vertices); !cleared) return cleared;
+            if (auto applied = apply(UpdateRig{command.mesh, std::move(*mesh)}, true); !applied) return applied;
+            return follow_character_weights(command.mesh);
+        }
         std::erase_if(mesh->vertices, [&](const auto& vertex) { return vertices.contains(vertex.id); });
         std::erase_if(mesh->triangles, [&](const auto& face) {
             return faces.contains(face.id) ||
@@ -1099,6 +1173,8 @@ struct Project::State::Draft {
         mesh->triangles.push_back({{base.identity_scope, *third}, {ids[2], ids[0], point->id}});
         const auto new_vertex = point->id;
         mesh->vertices.push_back(std::move(*point));
+        if (command.refresh)
+            if (auto refreshed = refresh_faces(*mesh, MeshDefinition{*mesh}); !refreshed) return refreshed;
         if (auto updated = apply(UpdateRig{command.mesh, std::move(*mesh)}, true); !updated) return updated;
         const std::array offsets{std::pair{ids[0], shares[0]}, std::pair{ids[1], shares[1]}, std::pair{ids[2], shares[2]}};
         if (auto kept = blend_character_weights(command.mesh, new_vertex, offsets); !kept) return kept;
@@ -1151,6 +1227,8 @@ struct Project::State::Draft {
         if (new_faces.empty())
             return fail(invalid_reference, "No face contains the requested mesh edge");
         updated.triangles.insert(updated.triangles.end(), new_faces.begin(), new_faces.end());
+        if (command.refresh)
+            if (auto refreshed = refresh_faces(updated, MeshDefinition{updated}); !refreshed) return refreshed;
         if (auto applied = apply(UpdateRig{command.mesh, std::move(updated)}, true); !applied) return applied;
         const std::array offsets{std::pair{command.first, 1 - command.fraction}, std::pair{command.second, command.fraction}};
         if (auto kept = blend_character_weights(command.mesh, midpoint, offsets); !kept) return kept;

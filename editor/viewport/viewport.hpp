@@ -604,6 +604,9 @@ class Viewport final : public QWindow {
         bool soft = false;
         /// The drag changes FFD offsets instead of the rest geometry.
         bool ffd = false;
+        /// The triangles follow the moved points. False for a mesh whose outline touches itself, such as an open seam.
+        bool refresh = false;
+        std::vector<std::uint32_t> staged_indices{};
         std::map<WarpControlKey, double> warp_influences{};
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);

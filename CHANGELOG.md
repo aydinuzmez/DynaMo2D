@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removing a mesh point no longer leaves a hole. Adding, moving or removing a point rebuilds the triangles inside the outline, live during a drag, and a point can be dragged past the others. Keys and weights of a removed point go with it, in one undo step (#313).
 - Frame Selection shows a selected linked character as a whole, no longer zooms far into the path of a hidden bone, and says when nothing of the selection is in view.
 - The agent tools name constraints that have no effect on a frame, such as an IK whose bones have an uneven scale, and name the part in a refusal. The walk skill now has a section about runs, from a trial with an agent.
 - Points can be added to a mesh on which a linked character has its own weights. The character keeps its weights, and its new point takes a share of them (#313).

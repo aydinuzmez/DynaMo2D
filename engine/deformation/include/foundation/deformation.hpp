@@ -80,6 +80,14 @@ class CompiledMesh {
     std::span<const MeshVertex> vertices, std::span<const std::vector<MeshVertexId>> contours,
     std::span<const std::array<MeshVertexId, 2>> constraints);
 
+/// Rebuild the triangles of a mesh after points were moved or removed. `before` and `triangles` describe the mesh as it
+/// was, `vertices` the points that remain, at their new places. The outline, the holes and `edges` are kept, and the
+/// triangles inside get angles that are as even as possible. Points that no triangle used stay unused. A removed outline
+/// point joins its neighbors. Refused when the outline or an edge would cross something, or a point would lie outside.
+[[nodiscard]] ProjectResult<std::vector<std::array<MeshVertexId, 3>>> refresh_mesh_triangles(
+    std::span<const MeshVertex> before, std::span<const MeshTriangle> triangles, std::span<const MeshVertex> vertices,
+    std::span<const std::array<MeshVertexId, 2>> edges = {});
+
 /// Sample straight-alpha RGBA within a normalized crop. Generate a mesh that follows the outline of the visible
 /// pixels with a small margin and covers all of them, or the convex hull of a grid of `resolution` steps.
 /// Holes and islands stay when they are clearly larger than the margin. An image with no more pixels than steps

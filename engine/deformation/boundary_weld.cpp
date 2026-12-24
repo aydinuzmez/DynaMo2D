@@ -1,5 +1,7 @@
 #include <foundation/deformation.hpp>
 
+#include "orientation.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -106,7 +108,9 @@ int exact_orientation(Vector2 a, Vector2 b, Vector2 c) {
     return (order > 0) - (order < 0);
 }
 
-int orientation(Vector2 a, Vector2 b, Vector2 p) {
+} // namespace
+
+int detail::orientation(Vector2 a, Vector2 b, Vector2 p) {
     if (p == a || p == b) return 0;
     const auto x = b.x - a.x, y = b.y - a.y;
     const auto u = p.x - a.x, v = p.y - a.y;
@@ -123,6 +127,10 @@ int orientation(Vector2 a, Vector2 b, Vector2 p) {
         return area > 0 ? 1 : -1;
     return exact_orientation(a, b, p);
 }
+
+namespace {
+
+using detail::orientation;
 
 struct Triangle {
     std::array<Vector2, 3> points;

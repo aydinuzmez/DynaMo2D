@@ -461,15 +461,22 @@ std::optional<Viewport::NewMeshPoint> Viewport::new_mesh_point(Vector2 screen) c
     return std::nullopt;
 }
 
+namespace {
+bool mesh_can_refresh(const MeshDefinition& mesh) {
+    return refresh_mesh_triangles(mesh.vertices, mesh.triangles, mesh.vertices).has_value();
+}
+}
+
 void Viewport::insert_mesh_point(const NewMeshPoint& point) {
     const auto record = viewport_mesh_record();
     if (!record) return;
     const auto& mesh = std::get<MeshDefinition>(record->rig);
     if (std::ranges::any_of(point.corners, [&](const auto& corner) { return corner.first >= mesh.vertices.size(); })) return;
     const auto id = [&](std::size_t corner) { return mesh.vertices[point.corners[corner].first].id; };
+    const bool refresh = mesh_can_refresh(mesh);
     std::optional<ProjectCommand> command;
     if (point.corners.size() == 2) {
-        command = SplitMeshEdge{record->id, mesh.topology_revision, id(0), id(1), point.corners[1].second};
+        command = SplitMeshEdge{record->id, mesh.topology_revision, id(0), id(1), point.corners[1].second, refresh};
     } else {
         const auto face = std::ranges::find_if(mesh.triangles, [&](const MeshTriangle& triangle) {
             return std::ranges::is_permutation(triangle.vertices, std::array{id(0), id(1), id(2)});
@@ -477,7 +484,7 @@ void Viewport::insert_mesh_point(const NewMeshPoint& point) {
         if (face == mesh.triangles.end()) return;
         Vector2 rest;
         for (const auto& [index, share] : point.corners) rest = rest + mesh.vertices[index].position * share;
-        command = SplitMeshFace{record->id, mesh.topology_revision, face->id, rest};
+        command = SplitMeshFace{record->id, mesh.topology_revision, face->id, rest, refresh};
     }
     const auto result = document().execute(*command, {document().id(), document().revision(), "Add Mesh Point"});
     if (!result) {
@@ -594,6 +601,7 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
         if (tool == MeshTool::vertex) {
             for (const auto& vertex : selection)
                 if (vertex[0] < mesh.vertices.size()) removal.vertices.push_back(mesh.vertices[vertex[0]].id);
+            removal.refresh = mesh_can_refresh(mesh);
         } else {
             for (const auto& face : mesh.triangles) {
                 const auto selected = [&](const MeshElement& element) {
@@ -2564,6 +2572,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
             const auto binding = mesh_gesture_->ffd ? channel->second.first : ObjectId{};
             mesh_gesture_->vertices.push_back({vertex.id, index, input, mesh_world(*item, index), binding});
         }
+        mesh_gesture_->refresh = !mesh_gesture_->ffd && mesh_can_refresh(*authored);
         if (mesh_gesture_->ffd && mesh_tool_ == MeshTool::vertex && !mesh_gesture_->vertices.empty()) {
             auto& gesture = *mesh_gesture_;
             gesture.transform = ffd_transform_;
@@ -2820,7 +2829,8 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
                 }
             scene_.preview_ffd_points(std::move(ffd), loose.empty() ? ObjectId{} : gesture.mesh, std::move(loose));
         } else {
-            scene_.preview_mesh_rest(input.empty() ? ObjectId{} : gesture.mesh, input);
+            scene_.preview_mesh_rest(input.empty() ? ObjectId{} : gesture.mesh, input,
+                input.empty() ? std::vector<std::uint32_t>{} : gesture.staged_indices);
         }
     };
     if (gesture.soft && (!std::isfinite(gesture.delta.x) || !std::isfinite(gesture.delta.y))) {
@@ -2953,12 +2963,29 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
                 for (auto& vertex : vertices)
                     if (const auto changed = candidate.find(vertex.id); changed != candidate.end())
                         vertex.position = changed->second;
-                const auto validated = compile_mesh({gesture.mesh, gesture.topology, vertices, authored->triangles},
+                auto triangles = authored->triangles;
+                std::vector<std::uint32_t> refreshed;
+                if (gesture.refresh) {
+                    const auto rebuilt = refresh_mesh_triangles(authored->vertices, authored->triangles, vertices);
+                    if (!rebuilt) {
+                        diagnostic = QString::fromStdString(rebuilt.error().detail);
+                        break;
+                    }
+                    std::map<MeshVertexId, std::uint32_t> rows;
+                    for (const auto& vertex : vertices) rows.emplace(vertex.id, static_cast<std::uint32_t>(rows.size()));
+                    triangles.clear();
+                    for (const auto& corners : *rebuilt) {
+                        triangles.push_back({{1, triangles.size() + 1}, corners});
+                        for (const auto corner : corners) refreshed.push_back(rows.at(corner));
+                    }
+                }
+                const auto validated = compile_mesh({gesture.mesh, gesture.topology, vertices, triangles},
                                                     authored->mesh_to_bind, authored->bones);
                 if (!validated) {
                     diagnostic = QString::fromStdString(validated.error().detail);
                     break;
                 }
+                gesture.staged_indices = std::move(refreshed);
             }
             gesture.staged_positions = std::move(candidate);
             gesture.solved_delta = gesture.delta;
@@ -3067,11 +3094,17 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
     EditMeshVertices edit{gesture->mesh, gesture->topology, {}};
     for (const auto& [id, position] : gesture->staged_positions)
         edit.edits.push_back({id, position, {}, {}});
-    if (!edit.edits.empty()) {
-        const auto result = document().execute(edit, gesture->context);
-        if (!result)
-            qWarning() << QString::fromStdString(result.error().detail);
+    if (edit.edits.empty()) return;
+    edit.refresh = gesture->refresh;
+    const auto result = document().execute(edit, gesture->context);
+    if (!result) {
+        mesh_edit_message_ = QString::fromStdString(result.error().detail);
+        return;
     }
+    // The points keep their places in the list when only the triangles change.
+    if (const auto updated = document().object(gesture->mesh); updated && mesh_selection_topology_ == gesture->topology &&
+        mesh_tool_ == MeshTool::vertex)
+        mesh_selection_topology_ = std::get<MeshDefinition>(updated->rig).topology_revision;
 }
 
 void Viewport::draw_mesh_selection(double unit) {

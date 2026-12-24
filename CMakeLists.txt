@@ -37,7 +37,7 @@ project(DynaMo2D VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/ProjectTarget.cmake)
 
 add_library(foundation_core STATIC engine/core/core.cpp engine/math/math.cpp engine/scene/project.cpp engine/skeleton/skeleton.cpp engine/animation/animation.cpp engine/animation/key_reduction.cpp engine/animation/clip_reduction.cpp engine/animation/audio.cpp engine/deformation/deformation.cpp engine/deformation/image_outline.cpp
-    engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/weight_binding.cpp)
+    engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/mesh_refresh.cpp engine/deformation/weight_binding.cpp)
 target_include_directories(foundation_core PUBLIC engine/core/include engine/math/include engine/scene/include engine/skeleton/include engine/animation/include engine/deformation/include)
 target_compile_definitions(foundation_core PRIVATE
     FOUNDATION_VERSION="${PROJECT_VERSION}"
@@ -47,10 +47,10 @@ foundation_target(foundation_core)
 if(MSVC)
     # The skeleton evaluator exceeds the standard COFF section limit.
     set_property(SOURCE engine/skeleton/skeleton.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
-    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/image_outline.cpp
+    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/mesh_refresh.cpp engine/deformation/image_outline.cpp
         PROPERTIES COMPILE_OPTIONS "/fp:strict")
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/image_outline.cpp PROPERTIES
+    set_source_files_properties(engine/deformation/weight_projection.cpp engine/deformation/boundary_weld.cpp engine/deformation/mesh_refresh.cpp engine/deformation/image_outline.cpp PROPERTIES
         COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off;-frounding-math")
 endif()
 

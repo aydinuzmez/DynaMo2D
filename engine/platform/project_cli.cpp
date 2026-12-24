@@ -64,16 +64,21 @@ ProjectCommand command_from(const Json& data) {
                 throw BadInput{"Expected a mesh coordinate pair"};
             return Vector2{value[0].get<double>(), value[1].get<double>()};
         };
+    const auto refresh = [&] {
+        if (!data.contains("refresh")) return false;
+        if (!data.at("refresh").is_boolean()) throw BadInput{"Expected true or false"};
+        return data.at("refresh").get<bool>();
+    };
     if (type == "mesh_add_vertex") {
         fields(data, {"type", "id", "topology_revision", "position", "uv"});
         return AddMeshVertex{object(), unsigned_number(data.at("topology_revision")),
                              point(data.at("position")), point(data.at("uv"))};
     }
     if (type == "mesh_split_face") {
-        fields(data, {"type", "id", "topology_revision", "face", "position"});
+        fields(data, {"type", "id", "topology_revision", "face", "position"}, {"refresh"});
         const auto face = vertex_id(data.at("face"));
         return SplitMeshFace{object(), unsigned_number(data.at("topology_revision")), {face.scope, face.sequence},
-                             point(data.at("position"))};
+                             point(data.at("position")), refresh()};
     }
     if (type == "mesh_add_face") {
         fields(data, {"type", "id", "topology_revision", "vertices"});
@@ -107,7 +112,7 @@ ProjectCommand command_from(const Json& data) {
             }
             return command;
         }
-        fields(data, {"type", "id", "topology_revision", "vertices", "faces"});
+        fields(data, {"type", "id", "topology_revision", "vertices", "faces"}, {"refresh"});
         if (!data.at("faces").is_array()) throw BadInput{"Expected mesh face identity array"};
         std::vector<MeshFaceId> faces;
         for (const auto& value : data.at("faces")) {
@@ -115,12 +120,12 @@ ProjectCommand command_from(const Json& data) {
             faces.push_back({id.scope, id.sequence});
         }
         return RemoveMeshElements{object(), unsigned_number(data.at("topology_revision")),
-                                  vertices(data.at("vertices")), std::move(faces)};
+                                  vertices(data.at("vertices")), std::move(faces), refresh()};
     }
     if (type == "mesh_edit_vertices" || type == "mesh_split_edge" || type == "mesh_flip_edge") {
         if (type != "mesh_edit_vertices") {
             const bool split = type == "mesh_split_edge";
-            if (split) fields(data, {"type", "id", "topology_revision", "first", "second"}, {"fraction"});
+            if (split) fields(data, {"type", "id", "topology_revision", "first", "second"}, {"fraction", "refresh"});
             else fields(data, {"type", "id", "topology_revision", "first", "second"});
             const auto revision = unsigned_number(data.at("topology_revision"));
             const auto first = vertex_id(data.at("first"));
@@ -131,13 +136,14 @@ ProjectCommand command_from(const Json& data) {
                     if (!data.at("fraction").is_number()) throw BadInput{"Expected a number between 0 and 1"};
                     command.fraction = data.at("fraction").get<double>();
                 }
+                command.refresh = refresh();
                 return command;
             }
             return FlipMeshEdge{object(), revision, first, second};
         }
-        fields(data, {"type", "id", "topology_revision", "edits"});
+        fields(data, {"type", "id", "topology_revision", "edits"}, {"refresh"});
         if (!data.at("edits").is_array()) throw BadInput{"Expected mesh vertex edit array"};
-        EditMeshVertices batch{object(), unsigned_number(data.at("topology_revision")), {}};
+        EditMeshVertices batch{object(), unsigned_number(data.at("topology_revision")), {}, refresh()};
         for (const auto& value : data.at("edits")) {
             fields(value, {"vertex"}, {"position", "uv", "influences"});
             MeshVertexEdit edit{vertex_id(value.at("vertex"))};

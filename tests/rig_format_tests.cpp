@@ -1561,6 +1561,97 @@ TEST(RigFormat, CharacterWeightsKeepSharedGeometryAndBakeWhenMadeUnique) {
 
 }
 
+TEST(RigFormat, RemovedAndMovedMeshPointsRefreshTheTriangles) {
+    Project project;
+    const auto image = project.execute(RegisterAsset{"parts/refresh.png", {}})->created_assets.front();
+    const auto rig = rig_transaction_ref(0);
+    const auto bone = rig_transaction_ref(1);
+    MeshDefinition mesh;
+    for (const auto place : std::array<Vector2, 5>{{{0, 0}, {4, 0}, {4, 4}, {0, 4}, {1, 2}}})
+        mesh.vertices.push_back({{2, mesh.vertices.size() + 1}, place, place, {{bone, 1}}});
+    for (std::uint64_t i = 1; i <= 4; ++i) mesh.triangles.push_back({{3, i}, {{{2, i}, {2, i % 4 + 1}, {2, 5}}}});
+    mesh.bones = {{bone, {}}};
+    AnimationDefinition clip;
+    clip.rig = rig;
+    clip.duration = 1;
+    for (const std::uint32_t point : {5U, 6U}) {
+        AnimationTrack track{rig_transaction_ref(point), AnimationChannel::ffd_x, {}};
+        AnimationKey key;
+        key.id = point;
+        key.value = 1.0;
+        track.keys.push_back(key);
+        clip.tracks.push_back(std::move(track));
+    }
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig, {}, {}, BoneDefinition{}},
+        CreateObject{"Slot", bone, {}, {}, SlotDefinition{0, "mesh"}},
+        CreateObject{"Mesh", rig, {}, {}, mesh},
+        CreateObject{"Attachment", rig_transaction_ref(2), {}, image, MeshAttachmentDefinition{rig_transaction_ref(3)}},
+        CreateObject{"Corner", rig_transaction_ref(3), {}, {}, FfdVertexDefinition{{2, 1}, {}}},
+        CreateObject{"Middle", rig_transaction_ref(3), {}, {}, FfdVertexDefinition{{2, 5}, {}}},
+        CreateObject{"Clip", {}, {}, {}, clip},
+        CreateObject{"Linked", {}, {}, {}, CharacterDefinition{rig, {}, {}}}});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto& ids = created->created_objects;
+    auto linked = std::get<CharacterDefinition>(project.object(ids[8])->rig);
+    linked.mesh_weights[ids[3]] = {0, {{{2, 1}, {{ids[1], 1}}}, {{2, 5}, {{ids[1], 1}}}}};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[8], linked}));
+    const auto geometry = [&] { return std::get<MeshDefinition>(project.object(ids[3])->rig); };
+    const auto weights = [&] { return std::get<CharacterDefinition>(project.object(ids[8])->rig).mesh_weights.at(ids[3]); };
+    const auto original = ProjectFormat::encode(project).value();
+    const auto undo_entries = project.history_usage().undo_entries;
+
+    // The point leaves with its FFD binding, its keys and the own weights of the linked character, in one step.
+    const auto removal = project.execute(RemoveMeshElements{ids[3], 0, {{2, 5}}, {}, true});
+    ASSERT_TRUE(removal) << removal.error().detail;
+    EXPECT_EQ(geometry().vertices.size(), 4U);
+    EXPECT_EQ(geometry().triangles.size(), 2U);
+    EXPECT_FALSE(project.object(ids[6]));
+    EXPECT_TRUE(project.object(ids[5]));
+    const auto tracks = std::get<AnimationDefinition>(project.object(ids[7])->rig).tracks;
+    ASSERT_EQ(tracks.size(), 1U);
+    EXPECT_EQ(tracks.front().target, ids[5]);
+    EXPECT_EQ(weights().topology_revision, geometry().topology_revision);
+    EXPECT_EQ(weights().vertices.size(), 1U);
+    EXPECT_EQ(project.history_usage().undo_entries, undo_entries + 1);
+    const auto after = ProjectFormat::encode(project).value();
+    ASSERT_TRUE(ProjectFormat::decode(after));
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(geometry().triangles, mesh.triangles);
+    EXPECT_EQ(std::get<AnimationDefinition>(project.object(ids[7])->rig).tracks.size(), 2U);
+    EXPECT_EQ(weights(), linked.mesh_weights.at(ids[3]));
+
+    // A point may cross the triangles of the others. Faces that still fit keep their identity.
+    EditMeshVertices move{ids[3], 0, {{{2, 1}, Vector2{2, 1}}}};
+    move.edits.push_back({{2, 5}, Vector2{3, 2}});
+    move.refresh = true;
+    const auto moved = project.execute(move);
+    ASSERT_TRUE(moved) << moved.error().detail;
+    EXPECT_EQ(geometry().vertices[4].position, (Vector2{3, 2}));
+    EXPECT_EQ(weights().topology_revision, geometry().topology_revision);
+    EXPECT_EQ(weights().vertices.size(), 2U);
+    ASSERT_TRUE(project.undo());
+    const auto revision = project.revision();
+    move.edits[1].position = Vector2{9, 2};
+    const auto outside = project.execute(move);
+    ASSERT_FALSE(outside);
+    EXPECT_EQ(outside.error().detail, "A point would lie outside the outline");
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_FALSE(project.execute(RemoveMeshElements{ids[3], 0, {{2, 1}, {2, 2}}, {}, true}));
+    EXPECT_FALSE(project.execute(RemoveMeshElements{ids[3], 0, {}, {{3, 1}}, true}));
+
+    // A new point gets even triangles, and the numbers of points and faces fit together.
+    SplitMeshEdge split{ids[3], 0, {2, 2}, {2, 3}, 0.5};
+    split.refresh = true;
+    ASSERT_TRUE(project.execute(split));
+    EXPECT_EQ(geometry().vertices.size(), 6U);
+    EXPECT_EQ(geometry().triangles.size(), 5U);
+    EXPECT_EQ(weights().topology_revision, geometry().topology_revision);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(geometry().triangles, mesh.triangles);
+}
+
 TEST(RigFormat, MeshRoundTripRollbackAndActivePose) {
     Project project;
     const auto image = project.execute(RegisterAsset{"parts/mesh.png", {}})->created_assets.front();

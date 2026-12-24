@@ -1212,11 +1212,10 @@ void ViewportScene::evaluate_rigs() {
         for (const auto& attachment : rig.pose->meshes()) {
             auto [entry, inserted] = rig.mesh_geometry.try_emplace(attachment.id);
             auto& geometry = entry->second;
-            if (inserted) {
-                const auto indices = attachment.definition->indices();
-                geometry.indices.assign(indices.begin(), indices.end());
-                geometry.vertices.resize(attachment.definition->vertices().size());
-            }
+            const auto indices = attachment.definition->id() == rest_preview_mesh_ && !rest_preview_indices_.empty()
+                ? std::span<const std::uint32_t>{rest_preview_indices_} : attachment.definition->indices();
+            if (!std::ranges::equal(geometry.indices, indices)) geometry.indices.assign(indices.begin(), indices.end());
+            if (inserted) geometry.vertices.resize(attachment.definition->vertices().size());
             const auto positions = rig.pose->mesh_positions(attachment.id);
             const auto* brush = weight_preview_ && weight_preview_->mesh == attachment.definition->id() &&
                 weight_preview_->topology == attachment.definition->topology_revision() &&
@@ -1319,9 +1318,10 @@ void ViewportScene::preview_warp_points(std::map<ObjectId, Vector2> points, RigP
     else
         evaluate_rigs();
 }
-void ViewportScene::preview_mesh_rest(ObjectId mesh_id, RigPose::RestPositions positions) {
-    if (mesh_id == rest_preview_mesh_ && positions == rest_preview_positions_)
+void ViewportScene::preview_mesh_rest(ObjectId mesh_id, RigPose::RestPositions positions, std::vector<std::uint32_t> indices) {
+    if (mesh_id == rest_preview_mesh_ && positions == rest_preview_positions_ && indices == rest_preview_indices_)
         return;
+    rest_preview_indices_ = std::move(indices);
     rest_preview_mesh_ = mesh_id;
     rest_preview_positions_ = std::move(positions);
     if (dirty_)

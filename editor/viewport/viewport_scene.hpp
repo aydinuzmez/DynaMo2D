@@ -86,7 +86,8 @@ class ViewportScene {
     };
     void preview_inspector_values(std::span<const AnimationPreviewValue> values, InspectorPreview setup = {});
     void preview_warp_points(std::map<ObjectId, Vector2> points, RigPose::WarpCellPreview cells = {});
-    void preview_mesh_rest(ObjectId mesh = {}, RigPose::RestPositions positions = {});
+    /// `indices` replaces the triangles of the mesh while it is previewed. Empty keeps them.
+    void preview_mesh_rest(ObjectId mesh = {}, RigPose::RestPositions positions = {}, std::vector<std::uint32_t> indices = {});
     /// `vertices` holds the offsets of points of the mesh `owner` that have no FFD binding yet.
     void preview_ffd_points(std::map<ObjectId, Vector2> points, ObjectId owner = {}, RigPose::RestPositions vertices = {});
     [[nodiscard]] bool has_mesh_preview() const noexcept {
@@ -354,6 +355,7 @@ class ViewportScene {
     RigPose::AttachmentPlacements mesh_placements_;
     ObjectId rest_preview_mesh_;
     RigPose::RestPositions rest_preview_positions_;
+    std::vector<std::uint32_t> rest_preview_indices_;
 
     std::size_t previewed_weight_vertices_{};
     std::map<ObjectId, RigEntry> rigs_;

@@ -444,6 +444,10 @@
                 "$ref": "#/$defs/meshVertexEdit"
               },
               "minItems": 1
+            },
+            "refresh": {
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [
@@ -477,6 +481,10 @@
               "type": "number",
               "exclusiveMinimum": 0,
               "exclusiveMaximum": 1
+            },
+            "refresh": {
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [
@@ -535,6 +543,10 @@
             },
             "position": {
               "$ref": "#/$defs/point2"
+            },
+            "refresh": {
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [
@@ -629,6 +641,10 @@
               "items": {
                 "$ref": "#/$defs/id"
               }
+            },
+            "refresh": {
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [

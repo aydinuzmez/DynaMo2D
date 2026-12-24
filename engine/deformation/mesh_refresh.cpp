@@ -1,0 +1,315 @@
+#include <foundation/deformation.hpp>
+
+#include "orientation.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <map>
+#include <set>
+
+namespace foundation {
+namespace {
+
+using Index = std::size_t;
+using Side = std::pair<Index, Index>;
+
+Side undirected(Index a, Index b) { return {std::min(a, b), std::max(a, b)}; }
+
+std::unexpected<ProjectError> refused(const char* detail) {
+    return std::unexpected(ProjectError{ProjectErrorCode::malformed, detail});
+}
+
+/// A triangulation of all points. Decisions about sides are exact, so every triangle stays counterclockwise.
+class Surface {
+  public:
+    enum class Insertion { done, crosses, meets_point };
+
+    /// The points are distinct and sorted by x, then y. At least three of them are not on one line.
+    explicit Surface(std::span<const Vector2> points) : points_(points) {
+        Index apex = 2;
+        while (turn(0, 1, apex) == 0) ++apex;
+        const bool left = turn(0, 1, apex) > 0;
+        std::vector<Index> ahead(points.size()), behind(points.size());
+        const auto join = [&](Index a, Index b) {
+            ahead[a] = b;
+            behind[b] = a;
+        };
+        for (Index i = 0; i + 1 < apex; ++i) {
+            if (left) add(i, i + 1, apex);
+            else add(i + 1, i, apex);
+            if (left) join(i, i + 1);
+            else join(i + 1, i);
+        }
+        if (left) {
+            join(apex - 1, apex);
+            join(apex, 0);
+        } else {
+            join(0, apex);
+            join(apex, apex - 1);
+        }
+        for (Index point = apex + 1; point < points.size(); ++point) {
+            auto first = point - 1, last = point - 1;
+            while (turn(last, ahead[last], point) < 0) {
+                add(ahead[last], last, point);
+                last = ahead[last];
+            }
+            while (turn(behind[first], first, point) < 0) {
+                add(first, behind[first], point);
+                first = behind[first];
+            }
+            join(first, point);
+            join(point, last);
+        }
+        improve();
+    }
+
+    /// Make the line between two points a side of the triangles that `improve` keeps.
+    Insertion insert(Index a, Index b) {
+        if (!apex_.contains({a, b}) && !apex_.contains({b, a})) {
+            std::deque<Side> crossed;
+            Side gate;
+            for (auto at = apex_.lower_bound({a, 0}); at != apex_.end() && at->first.first == a; ++at) {
+                const auto right = at->first.second, left = at->second;
+                for (const auto corner : {right, left})
+                    if (turn(a, b, corner) == 0 && toward(a, b, corner)) return Insertion::meets_point;
+                if (turn(a, b, right) < 0 && turn(a, b, left) > 0) {
+                    gate = {right, left};
+                    crossed.push_back(gate);
+                }
+            }
+            while (!crossed.empty()) {
+                if (fixed_.contains(undirected(gate.first, gate.second))) return Insertion::crosses;
+                const auto next = apex_.at({gate.second, gate.first});
+                if (next == b) break;
+                const auto side = turn(a, b, next);
+                if (side == 0) return Insertion::meets_point;
+                if (side > 0) gate.second = next;
+                else gate.first = next;
+                crossed.push_back(gate);
+            }
+            while (!crossed.empty()) {
+                const auto [u, v] = crossed.front();
+                crossed.pop_front();
+                if (!convex(u, v)) {
+                    crossed.emplace_back(u, v);
+                    continue;
+                }
+                const auto c = apex_.at({u, v}), d = apex_.at({v, u});
+                flip(u, v);
+                if (c != a && c != b && d != a && d != b && turn(a, b, c) != turn(a, b, d)) crossed.emplace_back(c, d);
+            }
+        }
+        fixed_.insert(undirected(a, b));
+        return Insertion::done;
+    }
+
+    /// Flip free sides until the angles are as even as possible.
+    void improve() {
+        std::vector<Side> open;
+        for (const auto& [side, corner] : apex_)
+            if (side.first < side.second) open.push_back(side);
+        while (!open.empty()) {
+            const auto [u, v] = open.back();
+            open.pop_back();
+            if (!free(u, v) || roundness(u, v) <= 0 || !convex(u, v)) continue;
+            const auto c = apex_.at({u, v}), d = apex_.at({v, u});
+            flip(u, v);
+            open.insert(open.end(), {{u, c}, {c, v}, {v, d}, {d, u}});
+        }
+    }
+
+    /// Where two diagonals are equally good, take the one that was there before.
+    void prefer(const std::set<Side>& wanted) {
+        std::vector<Side> sides;
+        for (const auto& [side, corner] : apex_)
+            if (side.first < side.second) sides.push_back(side);
+        for (const auto& [u, v] : sides) {
+            if (!free(u, v) || wanted.contains({u, v}) || roundness(u, v) != 0 || !convex(u, v)) continue;
+            if (wanted.contains(undirected(apex_.at({u, v}), apex_.at({v, u})))) flip(u, v);
+        }
+    }
+
+    /// The directed sides, each with the third corner of the triangle on its left.
+    [[nodiscard]] const std::map<Side, Index>& sides() const { return apex_; }
+
+  private:
+    [[nodiscard]] int turn(Index a, Index b, Index c) const {
+        return detail::orientation(points_[a], points_[b], points_[c]);
+    }
+    /// For a corner on the line through a and b.
+    [[nodiscard]] bool toward(Index a, Index b, Index corner) const {
+        // The points are sorted along every line.
+        return (b > a) == (corner > a);
+    }
+    [[nodiscard]] bool free(Index u, Index v) const {
+        return apex_.contains({u, v}) && apex_.contains({v, u}) && !fixed_.contains(undirected(u, v));
+    }
+    [[nodiscard]] bool convex(Index u, Index v) const {
+        const auto c = apex_.at({u, v}), d = apex_.at({v, u});
+        return turn(c, d, u) * turn(c, d, v) < 0;
+    }
+    /// Positive when the other diagonal is clearly better, and zero when both are equally good.
+    [[nodiscard]] int roundness(Index u, Index v) const {
+        const auto origin = points_[apex_.at({v, u})];
+        const auto a = points_[u] - origin, b = points_[v] - origin, c = points_[apex_.at({u, v})] - origin;
+        const auto lift = [](Vector2 p) { return p.x * p.x + p.y * p.y; };
+        const auto one = lift(a) * (b.x * c.y - c.x * b.y), two = lift(b) * (a.x * c.y - c.x * a.y),
+                   three = lift(c) * (a.x * b.y - b.x * a.y);
+        const auto size = lift(a) * (std::abs(b.x * c.y) + std::abs(c.x * b.y)) +
+            lift(b) * (std::abs(a.x * c.y) + std::abs(c.x * a.y)) + lift(c) * (std::abs(a.x * b.y) + std::abs(b.x * a.y));
+        const auto inside = one - two + three;
+        // The margin is far above the rounding error. Every flip is a real improvement, so the loop ends.
+        if (inside > size * 1e-11) return 1;
+        return inside < -size * 1e-11 ? -1 : 0;
+    }
+    void add(Index a, Index b, Index c) {
+        apex_[{a, b}] = c;
+        apex_[{b, c}] = a;
+        apex_[{c, a}] = b;
+    }
+    void flip(Index u, Index v) {
+        const auto c = apex_.at({u, v}), d = apex_.at({v, u});
+        apex_.erase({u, v});
+        apex_.erase({v, u});
+        add(u, d, c);
+        add(d, v, c);
+    }
+
+    std::span<const Vector2> points_;
+    std::map<Side, Index> apex_;
+    std::set<Side> fixed_;
+};
+
+} // namespace
+
+ProjectResult<std::vector<std::array<MeshVertexId, 3>>> refresh_mesh_triangles(
+    std::span<const MeshVertex> before, std::span<const MeshTriangle> triangles, std::span<const MeshVertex> vertices,
+    std::span<const std::array<MeshVertexId, 2>> edges) {
+    std::map<MeshVertexId, Vector2> old;
+    for (const auto& vertex : before) old.emplace(vertex.id, vertex.position);
+    std::set<MeshVertexId> used;
+    std::set<std::pair<MeshVertexId, MeshVertexId>> directed;
+    bool clockwise = false;
+    for (const auto& triangle : triangles) {
+        auto [a, b, c] = triangle.vertices;
+        if (!old.contains(a) || !old.contains(b) || !old.contains(c)) return refused("A triangle uses an unknown point");
+        const bool turned = detail::orientation(old.at(a), old.at(b), old.at(c)) < 0;
+        if (&triangle == &triangles.front()) clockwise = turned;
+        if (turned) std::swap(b, c);
+        used.insert({a, b, c});
+        directed.insert({{a, b}, {b, c}, {c, a}});
+    }
+    std::map<MeshVertexId, MeshVertexId> following;
+    for (const auto& [from, to] : directed)
+        if (!directed.contains({to, from}) && !following.emplace(from, to).second)
+            return refused("The outline of this mesh touches itself at a point");
+
+    std::vector<MeshVertex> kept;
+    for (const auto& vertex : vertices) {
+        if (!used.contains(vertex.id)) continue;
+        if (!std::isfinite(vertex.position.x) || !std::isfinite(vertex.position.y))
+            return refused("A point has no valid position");
+        kept.push_back(vertex);
+    }
+    const auto place = [](const MeshVertex& vertex) { return std::pair{vertex.position.x, vertex.position.y}; };
+    std::ranges::sort(kept, {}, place);
+    if (std::ranges::adjacent_find(kept, {}, place) != kept.end()) return refused("Two points are at the same place");
+    std::map<MeshVertexId, Index> index;
+    std::vector<Vector2> points;
+    for (const auto& vertex : kept) {
+        index.emplace(vertex.id, points.size());
+        points.push_back(vertex.position);
+    }
+
+    std::vector<Side> outline;
+    while (!following.empty()) {
+        std::vector<MeshVertexId> ring;
+        for (auto at = following.begin(); at != following.end(); at = following.find(at->second)) {
+            ring.push_back(at->first);
+            if (!following.contains(at->second) || at->second == ring.front()) break;
+        }
+        double area = 0;
+        const auto origin = old.at(ring.front());
+        for (Index i = 0; i < ring.size(); ++i) {
+            const auto a = old.at(ring[i]) - origin, b = old.at(ring[(i + 1) % ring.size()]) - origin;
+            area += a.x * b.y - a.y * b.x;
+        }
+        for (const auto id : ring) following.erase(id);
+        std::erase_if(ring, [&](MeshVertexId id) { return !index.contains(id); });
+        // The rest of a removed hole becomes ordinary points. A part goes away with all its points.
+        if (ring.size() < 3 && (area < 0 || ring.empty())) continue;
+        if (ring.size() < 3) return refused("An outline needs at least three points");
+        for (Index i = 0; i < ring.size(); ++i)
+            outline.emplace_back(index.at(ring[i]), index.at(ring[(i + 1) % ring.size()]));
+    }
+    if (outline.empty()) return refused("An outline needs at least three points");
+    if (std::ranges::all_of(points, [&](Vector2 point) { return detail::orientation(points[0], points[1], point) == 0; }))
+        return refused("The points of the mesh are on one line");
+
+    Surface surface(points);
+    std::set<Side> rim;
+    for (const auto& [a, b] : outline) {
+        const auto inserted = surface.insert(a, b);
+        if (inserted == Surface::Insertion::crosses) return refused("The outline would cross itself");
+        if (inserted == Surface::Insertion::meets_point) return refused("A point would lie on the outline");
+        rim.insert(undirected(a, b));
+    }
+    std::vector<Side> lines;
+    for (const auto& [first, second] : edges) {
+        const auto a = index.find(first), b = index.find(second);
+        if (a == index.end() || b == index.end() || a == b) return refused("An edge needs two points of the mesh");
+        const auto inserted = surface.insert(a->second, b->second);
+        if (inserted == Surface::Insertion::crosses) return refused("An edge would cross another edge or the outline");
+        if (inserted == Surface::Insertion::meets_point) return refused("An edge would pass through a point");
+        lines.push_back(undirected(a->second, b->second));
+    }
+    surface.improve();
+    std::set<Side> former;
+    for (const auto& [from, to] : directed)
+        if (const auto a = index.find(from), b = index.find(to); a != index.end() && b != index.end())
+            former.insert(undirected(a->second, b->second));
+    surface.prefer(former);
+
+    // Walk in from the open sides. Crossing the outline changes between outside and inside.
+    const auto& sides = surface.sides();
+    std::map<Side, bool> filled;
+    std::vector<std::pair<Side, bool>> open;
+    for (const auto& [side, corner] : sides)
+        if (!sides.contains({side.second, side.first})) open.emplace_back(side, rim.contains(undirected(side.first, side.second)));
+    while (!open.empty()) {
+        const auto [side, inside] = open.back();
+        open.pop_back();
+        if (filled.contains(side)) continue;
+        const auto [a, b] = side;
+        const auto c = sides.at(side);
+        for (const auto& [from, to] : {side, Side{b, c}, Side{c, a}}) {
+            filled.emplace(Side{from, to}, inside);
+            if (sides.contains({to, from})) open.emplace_back(Side{to, from}, inside != rim.contains(undirected(from, to)));
+        }
+    }
+    const auto is_filled = [&](Index a, Index b) {
+        const auto found = filled.find({a, b});
+        return found != filled.end() && found->second;
+    };
+    for (const auto& [a, b] : outline)
+        if (!is_filled(a, b) || is_filled(b, a)) return refused("The outline would turn inside out");
+    for (const auto& [a, b] : lines)
+        if (!rim.contains({a, b}) && !is_filled(a, b)) return refused("An edge would lie outside the outline");
+
+    std::vector<std::array<MeshVertexId, 3>> result;
+    std::vector<bool> covered(points.size());
+    for (const auto& [side, c] : sides) {
+        const auto [a, b] = side;
+        if (a > b || a > c || !is_filled(a, b)) continue;
+        for (const auto corner : {a, b, c}) covered[corner] = true;
+        const auto one = points[b] - points[a], two = points[c] - points[a];
+        if (one.x * two.y - one.y * two.x == 0) return refused("Three points are too close to one line");
+        if (clockwise) result.push_back({kept[a].id, kept[c].id, kept[b].id});
+        else result.push_back({kept[a].id, kept[b].id, kept[c].id});
+    }
+    if (std::ranges::find(covered, false) != covered.end()) return refused("A point would lie outside the outline");
+    return result;
+}
+
+} // namespace foundation
