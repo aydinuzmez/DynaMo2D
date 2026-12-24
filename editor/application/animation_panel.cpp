@@ -1925,6 +1925,8 @@ struct AnimationPanel::State {
     std::pair<std::uint64_t, ObjectId> prompt_context;
     /// The last refusal, for the prompt that caused it.
     QString refusal;
+    /// The notices that a redraw found last, so that each one is announced once.
+    QString told_dropped, told_audio_error;
     /// The clips that the mix preview offers, and the state they belong to.
     std::vector<std::shared_ptr<const CompiledAnimation>> mix_choices;
     std::tuple<std::uint64_t, Revision, ObjectId> mix_context;
@@ -2058,7 +2060,7 @@ struct AnimationPanel::State {
 
     void copy_bone_pose() {
         if (!master_clip_context()) {
-            status->setText("Pause on a master rig clip to copy a bone pose.");
+            tell("Pause on a master rig clip to copy a bone pose.");
             return;
         }
         std::vector<AnimationKeyEdit> pose;
@@ -2075,7 +2077,7 @@ struct AnimationPanel::State {
             }
         }
         if (pose.empty()) {
-            status->setText("Select bones in the active rig to copy their channel pose.");
+            tell("Select bones in the active rig to copy their channel pose.");
             return;
         }
         clipboard = std::move(pose);
@@ -2084,12 +2086,12 @@ struct AnimationPanel::State {
         clipboard_rig = data->rig;
         clipboard_session = viewport.project_session();
         clipboard_rig_revision = viewport.document().rig_revision(clipboard_rig);
-        status->setText("Copied selected bone channel pose.");
+        tell("Copied selected bone channel pose.");
     }
 
     std::optional<std::map<ObjectId, ObjectId>> confirm_bone_transfer() {
         const auto reject = [this] {
-            status->setText("Transfer requires matching unique bone paths, bind transforms and bone channels.");
+            tell("Transfer requires matching unique bone paths, bind transforms and bone channels.");
             return std::optional<std::map<ObjectId, ObjectId>>{};
         };
         const auto& project = viewport.document();
@@ -2185,7 +2187,14 @@ struct AnimationPanel::State {
     static constexpr int notice_ms = 4500;
     void reject_timing(const QString& message) {
         refusal = message;
+        tell(message);
+    }
+    /// Shows the result of a command in the status bar. The panel has no line of its own for it.
+    void tell(const QString& message) {
         status->setText(message);
+        announce(message);
+    }
+    void announce(const QString& message) {
         if (auto* window = qobject_cast<QMainWindow*>(panel.window()))
         {
             // The viewport reports its metrics here too. Keep a refusal readable for its full time.
@@ -2504,7 +2513,7 @@ struct AnimationPanel::State {
         commands.emplace_back(UpdateRig{id, changed});
         const auto result = project.execute(commands, {project.id(), project.revision()});
         if (!result) {
-            status->setText(QString::fromStdString(result.error().detail));
+            tell(QString::fromStdString(result.error().detail));
             return false;
         }
         panel.refresh();
@@ -2513,7 +2522,7 @@ struct AnimationPanel::State {
     void import_audio() {
         if (!master_clip_context()) return;
         if (viewport.project_path().isEmpty()) {
-            status->setText("Save the project before importing audio");
+            tell("Save the project before importing audio");
             return;
         }
         const auto session = viewport.project_session();
@@ -2525,7 +2534,7 @@ struct AnimationPanel::State {
         const auto path = chooser.exec() == QDialog::Accepted ? chooser.selectedFiles().value(0) : QString{};
         if (session != viewport.project_session() || stamp != viewport.document().revision() || clip != id) return;
         if (path.isEmpty()) return;
-        if (!set_audio_reference(path, 0)) status->setText("Audio import failed: choose a readable PCM WAV inside the project directory");
+        if (!set_audio_reference(path, 0)) tell("Audio import failed: choose a readable PCM WAV inside the project directory");
     }
     void offset_audio() {
         if (!master_clip_context() || !data) return;
@@ -2547,7 +2556,7 @@ struct AnimationPanel::State {
         if (!audio || !data) return;
         const auto bytes = encode_timeline_wav(*audio, data->audio_offset, data->duration);
         if (!bytes) {
-            status->setText(QString::fromStdString(bytes.error().detail));
+            tell(QString::fromStdString(bytes.error().detail));
             return;
         }
         const auto path = QFileDialog::getSaveFileName(&panel, "Export Timeline Audio", {}, "PCM WAV (*.wav)");
@@ -2555,7 +2564,7 @@ struct AnimationPanel::State {
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly) || file.write(reinterpret_cast<const char*>(bytes->data()),
             static_cast<qint64>(bytes->size())) != static_cast<qint64>(bytes->size()) || !file.commit())
-            status->setText("Audio export failed");
+            tell("Audio export failed");
     }
     static QString track_identity(const TrackId& value) {
         return QStringLiteral("%1-%2/%3").arg(value.first.scope).arg(value.first.sequence)
@@ -2695,7 +2704,7 @@ struct AnimationPanel::State {
         playback_speed = bounded;
         QSettings("DynaMo", "DynaMo").setValue("playback/v1/speed", bounded);
         label_speed();
-        status->setText(QStringLiteral("Playback speed %1×").arg(bounded, 0, 'g', 3));
+        tell(QStringLiteral("Playback speed %1×").arg(bounded, 0, 'g', 3));
     }
     void label_speed() {
         if (speed_option) speed_option->setText(QStringLiteral("Playback Speed… (%1×)").arg(QLocale().toString(playback_speed, 'g', 3)));
@@ -2869,7 +2878,7 @@ struct AnimationPanel::State {
         const std::vector<TrackId> list(channels_to_key.begin(), channels_to_key.end());
         const auto before = project.revision();
         if (panel.key_channels(list) && project.revision() != before)
-            status->setText(QStringLiteral("Keyed the whole pose at frame %1.")
+            tell(QStringLiteral("Keyed the whole pose at frame %1.")
                 .arg(frame_text(static_cast<double>(playback.time()) * data->frames_per_second / animation_ticks_per_second)));
         else if (project.revision() == before) reject_timing("The whole pose has keys at this frame already.");
     }
@@ -3012,16 +3021,23 @@ struct AnimationPanel::State {
                 .arg(static_cast<double>(playback.time()) / animation_ticks_per_second, 0, 'f', 3) +
             (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
+        QString dropped;
         if (can_restore_pose() && !timer.isActive())
-            status->setText(QStringLiteral("The unkeyed pose at frame %1%2 was dropped. Undo returns to it.   ")
+            dropped = QStringLiteral("The unkeyed pose at frame %1%2 was dropped. Undo returns to it.")
                 .arg(frame_text(static_cast<double>(dropped_pose->time) * data->frames_per_second /
                                 animation_ticks_per_second),
                      dropped_pose->clip == id ? QString{}
-                                              : " of " + QString::fromStdString(viewport.document().object(dropped_pose->clip)->name)) +
-                status->text());
+                                              : " of " + QString::fromStdString(viewport.document().object(dropped_pose->clip)->name));
+        if (!dropped.isEmpty()) status->setText(dropped + QStringLiteral("   ") + status->text());
         if (animating() && !event_notice.isEmpty())
             status->setText(status->text() + QStringLiteral("   ") + event_notice);
         if (!audio_error.isEmpty()) status->setText(status->text() + "   " + audio_error);
+        // A redraw repeats these. The user is told once.
+        for (const auto& [notice, told] : {std::pair{&dropped, &told_dropped}, std::pair{&audio_error, &told_audio_error}}) {
+            if (*notice == *told) continue;
+            *told = *notice;
+            if (!notice->isEmpty()) announce(*notice);
+        }
         show_ffd_key_scope();
         timeline->markers = data ? std::span<const AnimationEvent>(data->events) : std::span<const AnimationEvent>{};
         const auto* track = active_track();
@@ -3808,7 +3824,7 @@ struct AnimationPanel::State {
         const auto before = viewport.document().revision();
         edit(EditAnimationKeys{id, std::move(edits)});
         if (viewport.document().revision() != before)
-            status->setText(count == 1 ? QStringLiteral("Removed 1 key.") : QStringLiteral("Removed %1 keys.").arg(count));
+            tell(count == 1 ? QStringLiteral("Removed 1 key.") : QStringLiteral("Removed %1 keys.").arg(count));
     }
     void create_reduce_bar(QWidget& owner) {
         reduce_bar = new SettingsBar(&owner, "dynamo.reduce-keys", "Reduce keys");
@@ -4191,7 +4207,7 @@ struct AnimationPanel::State {
         auto& project = viewport.document();
         const auto result = project.execute(edits, {project.id(), project.revision()});
         if (!result) {
-            status->setText(QString::fromStdString(result.error().detail));
+            tell(QString::fromStdString(result.error().detail));
             return false;
         }
         if (only.empty()) {
@@ -4310,7 +4326,7 @@ struct AnimationPanel::State {
             const auto inverse = setup.linear.inverse();
             const auto components = inverse ? editable_linear_transform(*inverse * value.linear) : std::nullopt;
             if (!components) {
-                status->setText("Cannot key a singular bone transform");
+                tell("Cannot key a singular bone transform");
                 return false;
             }
             auto angle = components->rotation;
@@ -4695,7 +4711,7 @@ struct AnimationPanel::State {
         if (!result && posed) restore_pose();
         if (!result) return reject_timing(QString::fromStdString(result.error().detail));
         panel.refresh();
-        status->setText(QStringLiteral("Deleted the animation %1. Undo brings it back.").arg(name));
+        tell(QStringLiteral("Deleted the animation %1. Undo brings it back.").arg(name));
     }
     void track() {
         if (animating() && data) open_property_picker(true);
@@ -4801,14 +4817,14 @@ struct AnimationPanel::State {
     void paste_keys(bool hold = false, bool opposite = false, SideValues sides = SideValues::keep) {
         if (!animating() || !data || clipboard.empty())
             return;
-        const auto reject = [this] { status->setText(QStringLiteral("The copied keys do not fit the current animation or FFD bindings.")); };
+        const auto reject = [this] { tell(QStringLiteral("The copied keys do not fit the current animation or FFD bindings.")); };
         if (clipboard_session != viewport.project_session()) return reject();
         if (clipboard_pose && clipboard_rig == data->rig && (!master_clip_context() || !pending.empty() ||
             clipboard_rig_revision != viewport.document().rig_revision(clipboard_rig))) return reject();
         const bool cross_rig = clipboard_rig != data->rig;
         std::optional<std::map<ObjectId, ObjectId>> mapping;
         if (cross_rig && opposite) {
-            status->setText(QStringLiteral("Only keys copied from this rig can go to the opposite side."));
+            tell(QStringLiteral("Only keys copied from this rig can go to the opposite side."));
             return;
         }
         if (cross_rig) {
@@ -4849,7 +4865,7 @@ struct AnimationPanel::State {
             auto swapped = swap_sides(viewport.document(), data->rig, keys, sides);
             // Mirroring also turns parts without a side, such as a spine.
             if ((!mirrored || !swapped.unmatched.empty()) && std::ranges::equal(keys, swapped.keys, {}, &AnimationKeyEdit::target, &AnimationKeyEdit::target)) {
-                status->setText(QStringLiteral(
+                tell(QStringLiteral(
                     "No copied part has an opposite side. Name the parts alike, for example Left arm and Right arm."));
                 return;
             }
@@ -4866,7 +4882,7 @@ struct AnimationPanel::State {
             selected_keys = std::move(plan.keys);
             timeline->selected_event.reset();
             draw();
-            status->setText(QStringLiteral("The same keys are already here.") + remark);
+            tell(QStringLiteral("The same keys are already here.") + remark);
             return;
         }
         EditAnimationKeys edits{id, std::move(plan.edits)};
@@ -4880,16 +4896,16 @@ struct AnimationPanel::State {
             timeline->selected_event.reset();
             draw();
             if (opposite && !plan.replaced)
-                status->setText((sides == SideValues::mirror ? QStringLiteral("Pasted %1 keys mirrored to the opposite side.")
+                tell((sides == SideValues::mirror ? QStringLiteral("Pasted %1 keys mirrored to the opposite side.")
                                                              : QStringLiteral("Pasted %1 keys to the opposite side."))
                                     .arg(selected_keys.size()) + remark);
             if (plan.replaced)
-                status->setText((plan.replaced == 1 ? QStringLiteral("Pasted %1 keys. %2 existing key was replaced.")
+                tell((plan.replaced == 1 ? QStringLiteral("Pasted %1 keys. %2 existing key was replaced.")
                                                     : QStringLiteral("Pasted %1 keys. %2 existing keys were replaced."))
                                     .arg(selected_keys.size()).arg(plan.replaced) + remark);
         }
         if (!scope.isEmpty() && viewport.document().revision() != write_revision)
-            status->setText(scope);
+            tell(scope);
     }
     void delete_keys() {
         if (!animating() || !data)
@@ -5044,9 +5060,9 @@ struct AnimationPanel::State {
             const auto before = viewport.document().revision();
             edit(EditAnimationKeys{id, std::move(smoothing.edits)});
             if (viewport.document().revision() == before) return;
-            status->setText(QStringLiteral("Joined the curves at the ends of the loop.") + notes);
+            tell(QStringLiteral("Joined the curves at the ends of the loop.") + notes);
         } else {
-            status->setText((notes.isEmpty() ? QStringLiteral("The ends of the loop join already.")
+            tell((notes.isEmpty() ? QStringLiteral("The ends of the loop join already.")
                                              : QStringLiteral("Nothing changed.")) + notes);
         }
     }
@@ -5158,7 +5174,7 @@ struct AnimationPanel::State {
         refresh_key_details();
         const bool event = event_view().has_value();
         if (!animating() || (selected_keys.empty() && (!event || timing))) {
-            status->setText("Select a key first.");
+            tell("Select a key first.");
             return;
         }
         if (auto* inspector = panel.window()->findChild<QDockWidget*>("inspector")) {
@@ -6870,6 +6886,8 @@ bool AnimationPanel::exercise_setup_preview() {
     const auto elsewhere = posed_at == 0 ? animation_ticks_per_second / 4 : AnimationTick{0};
     s.seek(elsewhere);
     s.draw();
+    const auto* pose_window = qobject_cast<QMainWindow*>(window());
+    if (!pose_window || !pose_window->statusBar()->currentMessage().contains("was dropped")) return fail(__LINE__);
     if (!s.pending.empty() || !s.status->text().contains("was dropped") || !can_step_pose(false) ||
         !s.actions.invoke("history.undo") || s.playback.time() != posed_at || s.pending.empty() || !shown(rest + 9) ||
         !named("Later edit")) return fail(__LINE__);
@@ -7246,6 +7264,8 @@ bool AnimationPanel::exercise_reduce_keys() {
     // Apply is one undo step.
     const auto count = s.timeline->leaving.size();
     s.reduce_apply->click();
+    const auto* main_window = qobject_cast<QMainWindow*>(window());
+    if (!main_window || !main_window->statusBar()->currentMessage().startsWith("Removed ")) return fail(__LINE__);
     const auto keys = [&] {
         std::size_t sum = 0;
         for (const auto& track : s.data->tracks) sum += track.keys.size();
