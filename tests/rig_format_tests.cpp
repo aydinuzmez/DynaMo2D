@@ -1714,11 +1714,27 @@ TEST(RigFormat, MeshRoundTripRollbackAndActivePose) {
     gesture_pose.preview_mesh_rest({}, {});
     gesture_pose.evaluate();
     EXPECT_TRUE(std::ranges::equal(gesture_pose.mesh_positions(ids[4]), original_positions));
+    // A previewed placement of the attachment equals the committed one.
+    const auto placed = project.object(ids[4])->local * Transform2D::from_components({5, -3}, 0.4, {1.5, 0.75});
+    gesture_pose.preview_mesh_placements({{ids[4], placed}});
+    gesture_pose.evaluate();
+    const auto placed_positions = std::vector<Vector2>(gesture_pose.mesh_positions(ids[4]).begin(),
+                                                       gesture_pose.mesh_positions(ids[4]).end());
+    gesture_pose.preview_mesh_placements({});
+    gesture_pose.evaluate();
+    EXPECT_TRUE(std::ranges::equal(gesture_pose.mesh_positions(ids[4]), original_positions));
+    ASSERT_TRUE(project.execute(UpdateTransform{ids[4], placed}));
+    const auto placed_definition = compile_rig(project, ids[0]);
+    ASSERT_TRUE(placed_definition);
+    EXPECT_TRUE(std::ranges::equal(RigPose(*placed_definition).mesh_positions(ids[4]), placed_positions));
+    EXPECT_FALSE(std::ranges::equal(placed_positions, original_positions));
+    ASSERT_TRUE(project.undo());
+    const auto revision_before_edit = project.revision();
     EditMeshVertices rest_edit{ids[3], preview_stack.topology_revision, {}};
     for (const auto& [vertex, position] : rest_changes)
         rest_edit.edits.push_back({vertex, position, {}, {}});
     ASSERT_TRUE(project.execute(rest_edit));
-    ASSERT_EQ(project.revision(), revision_before_preview + 1);
+    ASSERT_EQ(project.revision(), revision_before_edit + 1);
     auto committed_definition = compile_rig(project, ids[0]);
     ASSERT_TRUE(committed_definition);
     const RigPose committed_pose(*committed_definition);

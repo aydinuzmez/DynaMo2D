@@ -1865,7 +1865,9 @@ void RigPose::attachments() {
             const auto& mesh = *definition_->meshes_.at(attachment.definition.mesh);
             const auto appearance = appearance_.find(id);
             const auto change = appearance == appearance_.end() ? nullptr : &appearance->second;
-            const auto local = change && change->offset ? attachment.local * *change->offset : attachment.local;
+            const auto placed = mesh_placements_.find(id);
+            const auto& placement = placed == mesh_placements_.end() ? attachment.local : placed->second;
+            const auto local = change && change->offset ? placement * *change->offset : placement;
             const auto* source = attachment.definition.inherit_sequence
                 ? &definition_->mesh_attachments_.at(attachment.definition.source_attachment) : &attachment;
             const auto sequence_target = attachment.definition.inherit_sequence ? attachment.definition.source_attachment : id;

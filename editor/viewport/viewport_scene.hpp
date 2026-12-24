@@ -283,6 +283,8 @@ class ViewportScene {
     std::optional<WeightPreview> weight_preview_;
     std::map<ObjectId, Vector2> warp_preview_, ffd_preview_;
     RigPose::WarpCellPreview warp_cell_preview_;
+    /// Meshes that the current drag moves. The bones still bend them.
+    RigPose::AttachmentPlacements mesh_placements_;
     ObjectId rest_preview_mesh_;
     RigPose::RestPositions rest_preview_positions_;
 

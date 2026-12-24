@@ -103,6 +103,7 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     evaluated_hitboxes.clear();
     evaluated_paths.clear();
     clipping_overlay.clear();
+    mesh_placements_.clear();
     rest_preview_mesh_ = {};
     rest_preview_positions_.clear();
     weight_preview_.reset();
@@ -800,6 +801,7 @@ void ViewportScene::evaluate_rigs() {
         rig.pose->preview_warp_points(warp_preview_, warp_cell_preview_);
         rig.pose->preview_ffd_points(ffd_preview_);
         rig.pose->preview_mesh_rest(rest_preview_mesh_, rest_preview_positions_);
+        rig.pose->preview_mesh_placements(mesh_placements_);
         rig.pose->preview_stack(inspector_setup_preview_.stack);
         rig.pose->preview_drives(inspector_setup_preview_.drives);
         rig.pose->preview_lengths(inspector_setup_preview_.lengths);
@@ -1932,24 +1934,34 @@ void ViewportScene::evaluate_drag_preview() {
         if (const auto owner = owners_.find(entry.id); owner != owners_.end()) {
             static_cast<void>(rigs_.at(owner->second).pose->override_bone(entry.id, entry.staged));
             rig_changed = true;
+        } else if (const auto record = project_->object(entry.id);
+                   record && std::holds_alternative<MeshAttachmentDefinition>(record->rig)) {
+            mesh_placements_.insert_or_assign(entry.id, entry.staged);
+            rig_changed = true;
         }
     }
     if (rig_changed) evaluate_rigs();
-    std::map<ObjectId, Transform2D> worlds;
+    std::map<ObjectId, Transform2D> worlds, moves;
     std::vector<ObjectId> queue;
     for (const auto& entry : drags_)
-        if (!owners_.contains(entry.id)) {
+        if (!owners_.contains(entry.id) && !mesh_placements_.contains(entry.id)) {
             worlds.emplace(entry.id, entry.parent * entry.staged);
+            // Bones already place the points of a mesh, so a moved parent only adds its own movement.
+            if (const auto inverse = (entry.parent * entry.before).inverse())
+                moves.emplace(entry.id, entry.parent * entry.staged * *inverse);
             queue.push_back(entry.id);
         }
     for (std::size_t i = 0; i < queue.size(); ++i) {
         for (const auto child : project_->children(queue[i])) {
             worlds.emplace(child, worlds.at(queue[i]) * project_->object(child)->local);
+            if (const auto move = moves.find(queue[i]); move != moves.end()) moves.emplace(child, Transform2D{move->second});
             queue.push_back(child);
         }
     }
     for (auto& item : items)
-        if (const auto found = worlds.find(item.id); found != worlds.end())
+        if (item.mesh_attachment) {
+            if (const auto move = moves.find(item.id); move != moves.end()) item.transform = move->second;
+        } else if (const auto found = worlds.find(item.id); found != worlds.end())
             item.transform = found->second;
     for (const auto& child : kept_children_)
         if (const auto before = kept_images_.find(child.id); before != kept_images_.end() && !owners_.contains(child.id))
@@ -2011,7 +2023,7 @@ void ViewportScene::finish(bool commit) {
         // Restore the preview overrides. A successful command will re-extract the instance.
         commit = false;
     }
-    bool rig_changed = false;
+    bool rig_changed = !std::exchange(mesh_placements_, {}).empty();
     std::vector<ProjectCommand> commands;
     if (commit) {
         auto kept = kept_children();

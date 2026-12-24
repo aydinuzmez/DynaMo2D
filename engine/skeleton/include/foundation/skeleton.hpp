@@ -319,6 +319,9 @@ class RigPose {
     using RestPositions = std::map<MeshVertexId, Vector2>;
     /// Evaluates temporary replacement rest positions on every attachment of this mesh.
     void preview_mesh_rest(ObjectId mesh, const RestPositions& positions);
+    using AttachmentPlacements = std::map<ObjectId, Transform2D>;
+    /// Evaluates temporary local transforms of mesh attachments. The bones still bend each mesh.
+    void preview_mesh_placements(const AttachmentPlacements& placements) { mesh_placements_ = placements; }
     void preview_ffd_points(const std::map<ObjectId, Vector2>& points) {
         if (preview_ffd_points_ != points) {
             preview_ffd_points_ = points;
@@ -542,6 +545,7 @@ class RigPose {
     std::vector<Transform2D> palette_stamp_;
     std::vector<Vector2> property_stamp_;
     WarpCellPreview warp_cell_stamp_;
+    AttachmentPlacements mesh_placements_;
     ObjectId rest_preview_mesh_;
     RestPositions rest_preview_positions_;
     std::vector<Vector2> rest_preview_offsets_, warp_preview_input_;
