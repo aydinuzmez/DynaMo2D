@@ -92,6 +92,10 @@ or the centralized `InputRouter` input model.
   middle of the line between the two bones, or beside it where a bone would cover it. Click the mark to select the
   constraint, also over a tool handle.
 - While a pose is tested, a frame with the words **Test pose** surrounds the picture.
+- Undo takes back the last change of a tested pose first and leaves the project as it is. Redo repeats it. Project edits
+  made during the pose, such as painted weights, keep their place in that order and leave the pose as it is. Reset Pose
+  is one step too. The steps end with the pose. In a character pose a moved bone changes the linked character, so its
+  step belongs to the project.
 - The target stays in place when it is a bone, when Mix is below 1, when Softness, Stretch or Compress is used, when
   another constraint changes the same bones, in a character pose and while **Don't move** or an Adjust of selected
   rotation keys is active. The status bar says whether the target follows.
@@ -260,7 +264,7 @@ or the centralized `InputRouter` input model.
 - While **Paint** is on, hold the command key (`Cmd` on macOS, `Ctrl` on Windows) and click a bone to paint its weights. The
   bones become clear and the brush ring goes away while the key is down. The mesh stays selected and nothing is painted. A
   click beside a bone, or on one that the mesh is not bound to, only says so.
-- **Test pose** shows the clean artwork, until **Paint** is on.
+- **Test pose** shows the clean artwork, until **Paint** is on. It starts with Paint off, so that a drag moves the bones.
 
 ### Create a mesh from an image
 

@@ -1470,6 +1470,9 @@ class RigControls {
         type(*x, "-70");
         if (project.revision() != stored || point() != placed_point || !close(shown().x, -70) || !close(x->value(), -70))
             return fail(__LINE__);
+        if (!viewport_.history_label(false).endsWith("Pose Change") || !actions_.invoke("history.undo") ||
+            project.revision() != stored || !close(shown().x, -90) || !actions_.invoke("history.redo") ||
+            project.revision() != stored || !close(shown().x, -70)) return fail(__LINE__);
         // The rings are away where they would be in the way.
         if (!tool("workspace.weight_painting") || !viewport_.exercise_target_handle(aim, true) || !tool("character.pose_mode") ||
             !viewport_.exercise_target_handle(aim, false) || !tool("workspace.mesh_editing") ||
@@ -14785,7 +14788,8 @@ class RigControls {
             }
         } else if (!posed || !link) {
             if (viewport_.previews_clip_in_setup()) context.append(QStringLiteral("Clip preview, setup unchanged"));
-            else if (posed) context.append(QStringLiteral("Test pose, setup unchanged"));
+            else if (posed) context.append(viewport_.weight_tool_active() ? QStringLiteral("Test pose, painting weights")
+                                                                  : QStringLiteral("Test pose, setup unchanged"));
             context.append(selection_context);
         }
         if (!preview_context.isEmpty()) context.append(preview_context);

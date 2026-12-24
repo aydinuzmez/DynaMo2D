@@ -213,7 +213,7 @@ the viewport and never covers the artwork.
 - The Mesh row is being replaced step by step. The accepted design is in [Mesh tab design](MESH_TAB.md).
 - **Points** works on the artwork, not in a dialog. See [Shape a mesh with points](EDITOR_UX.md#shape-a-mesh-with-points).
 - **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
-  "Test pose, setup unchanged" while it is active.
+  "Test pose, setup unchanged" while it is active, and "Test pose, painting weights" while Paint is on.
   In Weights a selected bone keeps the mesh that was painted or selected last, and becomes the bone to paint when
   the mesh uses it.
 - In Weights the selected mesh wears its weight colors, except in Test pose while Paint is off. See

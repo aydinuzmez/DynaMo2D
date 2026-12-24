@@ -251,6 +251,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool refresh_character_source(ObjectId id) { return scene_.refresh_character_source(id); }
     void set_pose_mode(bool pose) {
         cancel_input();
+        // A drag in the pose bends the character. Paint starts the brush again.
+        if (pose && !scene_.posed() && weight_tool_active()) activate_mesh_tool(MeshTool::none, mesh_attachment_, {});
         scene_.pose_mode(pose);
         availability_dirty_ = true;
         if (input_actions_) input_actions_->refresh_availability();

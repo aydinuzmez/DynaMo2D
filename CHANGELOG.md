@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Undo and Redo step through the changes of a tested pose. Before, Undo took back the last project edit instead. A pose of turned bones also stays when weights are painted, and Test pose starts with Paint off.
 - Trace and Reset for a mesh in the Mesh tab give it a new outline or its four corners again. Weights carry over, and the bar says before Apply which keys and own edges would be removed (#313).
 - Edges in the Mesh tab draws edges that stay: drag from one point to another, and the automatic triangles keep the line. Own edges are orange, are saved with the project and are removed with `Delete` (#313).
 - Fill in the Mesh tab adds even points inside a mesh and shows them on the character before Apply. Weights and keys of the mesh stay. Trace now gives the outline only (#313).

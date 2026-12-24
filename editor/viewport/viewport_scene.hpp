@@ -226,8 +226,13 @@ class ViewportScene {
     std::deque<render::ClipMask> clipping_overlay;
     void pose_mode(bool value);
     [[nodiscard]] bool posed() const noexcept { return pose_mode_; }
+    /// Puts the tested pose back to the setup. In a Test pose this is one step of its own history.
     void reset_pose();
     void commit_pose();
+    /// Whether the newest change is one of the tested pose, which the project history does not hold.
+    [[nodiscard]] bool can_step_test_pose(bool redo) const;
+    /// Takes one change of the tested pose back, or repeats it. False when the project history is next.
+    bool step_test_pose(bool redo);
     void benchmark_pose();
     void profile_animation_frame(std::size_t instances);
     double animation_evaluation_ms{}, animation_extraction_ms{}, animation_channels_ms{}, animation_pose_ms{};
@@ -363,6 +368,18 @@ class ViewportScene {
     std::map<ObjectId, ObjectId> owners_;
     std::map<ObjectId, render::Mesh> region_meshes_, reference_meshes_;
     std::map<ObjectId, Vector2> target_positions_;
+    /// Bones that a Test pose moved. They outlive a project edit, which rebuilds the poses.
+    std::map<ObjectId, Transform2D> tested_bones_;
+    struct TestPose {
+        std::map<ObjectId, Transform2D> bones;
+        std::map<ObjectId, Vector2> targets;
+        /// The place in the project history, so that both histories run in one order.
+        std::uint64_t project_edits{};
+    };
+    std::vector<TestPose> test_undo_, test_redo_;
+    Revision test_redo_revision_{};
+    void add_test_step(TestPose before);
+    void forget_test_steps();
     std::optional<TargetDrag> target_drag_;
     std::map<ObjectId, ObjectId> preview_skins_;
     ObjectId character_;

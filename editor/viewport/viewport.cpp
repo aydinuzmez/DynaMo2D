@@ -487,7 +487,7 @@ void Viewport::point_at(std::vector<ObjectId> ids) {
     schedule_draw();
 }
 bool Viewport::can_step_pose(bool redo) const {
-    return deformation_animation_ && deformation_animation_->can_step_pose(redo);
+    return scene_.can_step_test_pose(redo) || (deformation_animation_ && deformation_animation_->can_step_pose(redo));
 }
 QString Viewport::history_label(bool redo) const {
     const auto base = redo ? QStringLiteral("Redo") : QStringLiteral("Undo");
@@ -1716,6 +1716,29 @@ bool Viewport::exercise_rig() {
     if (document().revision() != pose_revision || document().object(selected.id) != original ||
         scene_.items.front().transform == old)
         return false;
+    {
+        // The pose has steps of its own, and an edit of the project leaves it as it is.
+        const auto posed = scene_.items.front().transform;
+        const auto shown = [&] {
+            scene_.prepare();
+            return scene_.items.front().transform;
+        };
+        if (!scene_.step_test_pose(false) || shown() != old || scene_.can_step_test_pose(false) ||
+            !scene_.step_test_pose(true) || shown() != posed || scene_.can_step_test_pose(true) ||
+            document().revision() != pose_revision) return false;
+        const auto name = original->name;
+        if (!document().execute(RenameObject{selected.id, name + " posed"}) || shown() != posed ||
+            scene_.can_step_test_pose(false)) return false;
+        scene_.history(false);
+        if (document().object(selected.id)->name != name || shown() != posed || !scene_.step_test_pose(false) ||
+            shown() != old || !scene_.step_test_pose(true) || scene_.can_step_test_pose(true)) return false;
+        scene_.history(true);
+        if (document().object(selected.id)->name != name + " posed" || shown() != posed) return false;
+        scene_.history(false);
+        scene_.reset_pose();
+        if (shown() != old || !scene_.step_test_pose(false) || shown() != posed) return false;
+        qInfo("Test pose steps verified in order with project edits");
+    }
     scene_.reset_pose();
     if (scene_.items.front().transform != old)
         return false;
@@ -4274,6 +4297,12 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         auto* action = registry.menu(view_menu, {id, label, "General", label, InputContext::global,
             false, false, [this, redo](Trigger) {
                 cancel_input();
+                if (scene_.step_test_pose(redo)) {
+                    clear_notice();
+                    availability_dirty_ = true;
+                    schedule_draw();
+                    return;
+                }
                 // An unkeyed pose is newer than the setup below it, so it goes first.
                 // Points that the pose added to the mesh go and return with it.
                 const bool with_points = !redo && deformation_animation_ && deformation_animation_->pose_added_points(false);

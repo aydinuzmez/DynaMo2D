@@ -95,6 +95,8 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     inspector_preview_.clear();
     inspector_setup_preview_ = {};
     target_positions_.clear();
+    tested_bones_.clear();
+    forget_test_steps();
     items.clear();
     rigs_.clear();
     bones.clear();
@@ -462,6 +464,8 @@ void ViewportScene::preview_character(ObjectId id) {
     finish_target(false);
     park_character_preview();
     target_positions_.clear();
+    tested_bones_.clear();
+    forget_test_steps();
     character_ = id;
     message_.clear();
     dirty_ = assets_dirty_ = true;
@@ -629,8 +633,11 @@ void ViewportScene::refresh_rigs() {
         auto pose = std::make_unique<RigPose>(*compiled);
         if (const auto skin = active_skin(id); !pose->select_skin(skin))
             preview_skins_.erase(id);
-        for (const auto& bone : (*compiled)->bones())
+        for (const auto& bone : (*compiled)->bones()) {
             owners_.emplace(bone.id, id);
+            if (const auto found = tested_bones_.find(bone.id); found != tested_bones_.end())
+                static_cast<void>(pose->override_bone(bone.id, found->second));
+        }
         for (const auto& entry : (*compiled)->constraints()) {
             owners_.emplace(entry.id, id);
             if (const auto found = target_positions_.find(entry.id); found != target_positions_.end())
@@ -1412,9 +1419,53 @@ void ViewportScene::pose_mode(bool value) {
     pose_mode_ = value;
     if (!value)
         reset_pose();
+    forget_test_steps();
+}
+void ViewportScene::add_test_step(TestPose before) {
+    constexpr std::size_t kept_steps = 100;
+    before.project_edits = project_->history_usage().position;
+    test_undo_.push_back(std::move(before));
+    if (test_undo_.size() > kept_steps) test_undo_.erase(test_undo_.begin());
+    test_redo_.clear();
+}
+void ViewportScene::forget_test_steps() {
+    test_undo_.clear();
+    test_redo_.clear();
+}
+bool ViewportScene::can_step_test_pose(bool redo) const {
+    const auto& steps = redo ? test_redo_ : test_undo_;
+    if (!pose_mode_ || animation_ || steps.empty() || (redo && project_->revision() != test_redo_revision_)) return false;
+    // Project edits made after the pose change are undone before it and redone after it.
+    const auto edits = project_->history_usage().position;
+    return redo ? edits >= steps.back().project_edits : edits <= steps.back().project_edits;
+}
+bool ViewportScene::step_test_pose(bool redo) {
+    if (!can_step_test_pose(redo)) return false;
+    finish(false);
+    finish_target(false);
+    prepare();
+    auto& from = redo ? test_redo_ : test_undo_;
+    auto& to = redo ? test_undo_ : test_redo_;
+    auto step = std::move(from.back());
+    from.pop_back();
+    for (auto& [owner, rig] : rigs_) {
+        static_cast<void>(owner);
+        for (const auto& [bone, local] : tested_bones_) rig.pose->clear_override(bone);
+        for (const auto& [target, place] : target_positions_) rig.pose->clear_target(target);
+        for (const auto& [bone, local] : step.bones) static_cast<void>(rig.pose->override_bone(bone, local));
+        for (const auto& [target, place] : step.targets) static_cast<void>(rig.pose->override_target(target, place));
+    }
+    to.push_back({std::exchange(tested_bones_, std::move(step.bones)),
+                  std::exchange(target_positions_, std::move(step.targets)), step.project_edits});
+    test_redo_revision_ = project_->revision();
+    evaluate_rigs();
+    return true;
 }
 void ViewportScene::reset_pose() {
+    if (pose_mode_ && !(tested_bones_.empty() && target_positions_.empty()))
+        add_test_step({tested_bones_, target_positions_});
     target_positions_.clear();
+    tested_bones_.clear();
     for (auto& [id, rig] : rigs_) {
         static_cast<void>(id);
         rig.pose->reset();
@@ -1449,8 +1500,10 @@ void ViewportScene::commit_pose() {
     const auto result = project_->execute(edits, {project_->id(), revision});
     if (!result)
         message_ = QString::fromStdString(result.error().detail);
-    else
+    else {
         reset_pose();
+        forget_test_steps();
+    }
 }
 void ViewportScene::benchmark_pose() {
     for (auto& [id, rig] : rigs_) {
@@ -1707,6 +1760,12 @@ void ViewportScene::finish_target(bool commit) {
             if (!result)
                 message_ = QString::fromStdString(result.error().detail);
         }
+    }
+    if (commit && pose_mode_ && drag.current != drag.before) {
+        TestPose before{tested_bones_, target_positions_};
+        if (drag.previous) before.targets.insert_or_assign(drag.id, *drag.previous);
+        else before.targets.erase(drag.id);
+        add_test_step(std::move(before));
     }
     if (!commit && pose_mode_) {
         if (drag.previous)
@@ -2189,6 +2248,14 @@ void ViewportScene::finish(bool commit) {
         changes_.push_back(child.id);
     }
     kept_images_.clear();
+    if (commit && pose_mode_ && !animation_ && std::ranges::any_of(drags_, [&](const auto& entry) {
+            return entry.staged != entry.before && owners_.contains(entry.id);
+        })) {
+        add_test_step({tested_bones_, target_positions_});
+        for (const auto& entry : drags_)
+            if (entry.staged != entry.before && owners_.contains(entry.id))
+                tested_bones_.insert_or_assign(entry.id, entry.staged);
+    }
     for (const auto& entry : drags_) {
         if (const auto owner = owners_.find(entry.id); owner != owners_.end()) {
             auto& rig = rigs_.at(owner->second);
@@ -2215,7 +2282,9 @@ void ViewportScene::finish(bool commit) {
 }
 void ViewportScene::history(bool redo) {
     finish(false);
+    const auto revision = project_->revision();
     const auto result = redo ? project_->redo() : project_->undo();
+    if (test_redo_revision_ == revision) test_redo_revision_ = project_->revision();
     if (!result)
         message_ = QString::fromStdString(result.error().detail);
 }
