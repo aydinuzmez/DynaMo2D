@@ -2662,7 +2662,21 @@ void Viewport::on_display_preferences_changed(std::function<void()> callback) {
     display_changed_ = std::move(callback);
 }
 
+void Viewport::show_notice(QString text) {
+    notice_ = std::move(text);
+    const auto shown = ++notice_count_;
+    QTimer::singleShot(4000, this, [this, shown] {
+        if (shown == notice_count_) clear_notice();
+    });
+    schedule_draw();
+}
+void Viewport::clear_notice() {
+    if (notice_.isEmpty()) return;
+    notice_.clear();
+    schedule_draw();
+}
 QString Viewport::status() const {
+    if (!notice_.isEmpty()) return notice_;
     const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope
         : gesture_scope_.isEmpty() ? edit_scope_status_ : gesture_scope_;
     auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
@@ -2768,6 +2782,7 @@ void Viewport::wheelEvent(QWheelEvent* event) {
 void Viewport::change_selection(std::vector<ObjectId> selection, bool record_history) {
     if (selection == selected_)
         return;
+    clear_notice();
     if (scene_.dragging() || scene_.dragging_target() || bone_creation_ || paint_gesture_ || mesh_gesture_)
         cancel_input();
     ++mesh_edit_context_epoch_;
@@ -3046,6 +3061,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     if (pressed_button_ != Qt::NoButton)
         return;
     requestActivate();
+    clear_notice();
     gesture_scope_.clear();
     press_at_ = last_ = point(event->position());
     pressed_button_ = event->button();
@@ -3617,6 +3633,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                 cancel_input();
                 // An unkeyed pose is newer than the setup below it, so it goes first.
                 if (deformation_animation_ && deformation_animation_->step_pose(redo)) return;
+                clear_notice();
+                const auto usage = document().history_usage();
+                if (!(redo ? usage.redo_entries : usage.undo_entries))
+                    return show_notice(redo ? QStringLiteral("Nothing to redo") : QStringLiteral("Nothing to undo"));
                 const auto revision = document().revision();
                 scene_.history(redo);
                 if (deformation_animation_ && document().revision() != revision)

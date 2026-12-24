@@ -795,6 +795,11 @@ class Viewport final : public QWindow {
     void press_below(QPointF at, Vector2 world);
     void draw_gizmo(const TransformGizmo& gizmo, double unit);
     ViewportScene::TransformAxis pressed_axis_ = ViewportScene::TransformAxis::free;
+    /// Shows a short answer in the status bar for four seconds, or until the next press or selection.
+    void show_notice(QString text);
+    void clear_notice();
+    QString notice_;
+    std::uint64_t notice_count_{};
     void change_selection(std::vector<ObjectId> selection, bool record_history = true);
     void selection_history(bool next);
     void select_tool(char tool);

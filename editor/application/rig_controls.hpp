@@ -5344,6 +5344,9 @@ class RigControls {
         QTemporaryDir directory;
         viewport_.new_project();
         auto& project = viewport_.document();
+        // An empty history says so, and the next selection takes the text away.
+        if (!actions_.invoke("history.undo") || viewport_.status() != QStringLiteral("Nothing to undo") ||
+            !actions_.invoke("history.redo") || viewport_.status() != QStringLiteral("Nothing to redo")) return fail(__LINE__);
         const auto png = render::encode_png({1, 1, {255, 0, 0, 255}});
         QFile file(directory.filePath("red.png"));
         if (!directory.isValid() || png.empty() || !file.open(QIODevice::WriteOnly) ||
