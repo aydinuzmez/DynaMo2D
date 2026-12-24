@@ -22,7 +22,7 @@ struct Fixture {
     }
 };
 
-bool near(Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; }
+bool same_place(Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; }
 
 /// The tip of the shown bone lies on its path at every frame, and a ghost lies on the path at its own time.
 bool follows(ViewportScene& scene, const std::shared_ptr<const CompiledAnimation>& clip, ObjectId bone, const char* name) {
@@ -33,13 +33,13 @@ bool follows(ViewportScene& scene, const std::shared_ptr<const CompiledAnimation
     for (const auto& point : path.points) {
         scene.animate_clip(clip, point.time);
         const auto shown = std::ranges::find(scene.bones, bone, &ViewportScene::BoneOverlay::id);
-        good = good && shown != scene.bones.end() && near(shown->tip, point.position);
-        moves = moves || !near(point.position, path.points.front().position);
+        good = good && shown != scene.bones.end() && same_place(shown->tip, point.position);
+        moves = moves || !same_place(point.position, path.points.front().position);
         for (const auto& ghost : scene.ghosts) {
             ghosts = true;
             // The fixtures hold one or two bones, and one of the ghosts of a time is that of this bone.
             good = good && std::ranges::any_of(scene.ghosts, [&](const auto& other) {
-                return other.time == ghost.time && near(other.tip, path.at(other.time));
+                return other.time == ghost.time && same_place(other.tip, path.at(other.time));
             });
         }
     }

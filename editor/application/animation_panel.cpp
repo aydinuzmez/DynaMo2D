@@ -9090,7 +9090,7 @@ bool AnimationPanel::exercise_motion_path() {
     const auto preferences = s.viewport.display_preferences();
     const auto revision = project.revision();
     const auto time = s.playback.time();
-    const auto near = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; };
+    const auto same_place = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; };
     s.viewport.select_object(bone);
     if (!s.viewport.motion_path().points.empty()) return fail("off at first");
     if (!s.actions.invoke("viewport.motion_path") || !s.viewport.display_preferences().motion_path) return fail("switch");
@@ -9109,9 +9109,9 @@ bool AnimationPanel::exercise_motion_path() {
         s.seek(point.time);
         s.draw();
         const auto tip = s.viewport.inspector_bone_tip(bone);
-        if (!tip || !near(*tip, point.position)) return fail("the pose is on the path");
-        if (!near(path.at(point.time), point.position)) return fail("place at a time");
-        moves = moves || !near(point.position, path.points.front().position);
+        if (!tip || !same_place(*tip, point.position)) return fail("the pose is on the path");
+        if (!same_place(path.at(point.time), point.position)) return fail("place at a time");
+        moves = moves || !same_place(point.position, path.points.front().position);
     }
     if (!moves) return fail("moving fixture");
     s.seek(path.points[1].time);
@@ -9126,7 +9126,7 @@ bool AnimationPanel::exercise_motion_path() {
     const auto keyed = s.viewport.motion_path();
     if (keyed.points.size() != path.points.size() || keyed.points == path.points) return fail("the path follows a key");
     const auto tip = s.viewport.inspector_bone_tip(bone);
-    if (!tip || !near(*tip, s.viewport.motion_path().at(s.playback.time()))) return fail("the new key is on the path");
+    if (!tip || !same_place(*tip, s.viewport.motion_path().at(s.playback.time()))) return fail("the new key is on the path");
     if (!s.actions.invoke("history.undo")) return fail("undo");
     s.draw();
     if (s.viewport.motion_path().points != path.points) return fail("undo the key");
