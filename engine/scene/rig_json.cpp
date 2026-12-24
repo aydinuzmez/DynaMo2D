@@ -109,7 +109,7 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                                 vector<4>(j.at("tint")), j.at("visible").get<bool>(), sequence(j)};
     }
     if (type == "mesh") {
-        fields(j, {"kind", "topology_revision", "vertices", "triangles", "mesh_to_bind", "bones", "metadata"}, {"stack"});
+        fields(j, {"kind", "topology_revision", "vertices", "triangles", "mesh_to_bind", "bones", "metadata"}, {"stack", "edges"});
         MeshDefinition mesh;
         mesh.topology_revision = unsigned_number(j.at("topology_revision"));
         mesh.mesh_to_bind = transform(j.at("mesh_to_bind"));
@@ -143,6 +143,11 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
             fields(bone, {"bone", "world"});
             mesh.bones.push_back({rig_id(bone.at("bone"), aliases, false), transform(bone.at("world"))});
         }
+        if (j.contains("edges"))
+            for (const auto& edge : array(j.at("edges"))) {
+                if (!edge.is_array() || edge.size() != 2) throw BadInput{"Expected two mesh edge endpoints"};
+                mesh.edges.push_back({vertex_id(edge[0]), vertex_id(edge[1])});
+            }
         if (j.contains("stack"))
             for (const auto& operation : array(j.at("stack"))) {
                 fields(operation, {"id", "operation", "enabled", "strength", "affine"});
@@ -538,6 +543,12 @@ Json rig_definition(const RigDefinition& definition) {
                     {"vertices", std::move(vertices)}, {"triangles", std::move(triangles)},
                     {"bones", std::move(bones)}, {"mesh_to_bind", transform(mesh->mesh_to_bind)},
                     {"metadata", mesh->metadata}};
+        if (!mesh->edges.empty()) {
+            auto edges = Json::array();
+            for (const auto& [first, second] : mesh->edges)
+                edges.push_back(Json::array({id({first.scope, first.sequence}), id({second.scope, second.sequence})}));
+            result["edges"] = std::move(edges);
+        }
         if (!mesh->stack.empty()) {
             auto operations = Json::array();
             for (const auto& operation : mesh->stack)

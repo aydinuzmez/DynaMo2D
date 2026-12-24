@@ -183,6 +183,12 @@ or the centralized `InputRouter` input model.
 - The buttons follow the selected artwork. An image offers **Make mesh** and **Trace**, and a mesh offers **Points**,
   **Edges** and **Fill**. With nothing selected there are no buttons and the status bar says to click an image.
 - **Make mesh** gives the image a mesh with four corners and starts **Points**.
+- **Edges** draws own edges, which the automatic triangles keep. Drag from one point to another. The line turns orange over
+  a point, and a drag that ends beside one does nothing. An edge that would cross another one, or the outline, is refused
+  with the reason.
+- A click selects an own edge, a drag moves it, and `Delete` removes it. The outline and the automatic edges do not answer,
+  except to `Cmd` (`Ctrl` on Windows) and a click, for the commands that split or flip an edge.
+- Own edges are saved with the project. A point on one gives two own edges, and a removed point takes its edges along.
 - The Inspector of a warp has **Edit grid on the character**. The **Deform** section of a mesh has the same button for its
   warp and FFD stages, or **Add a warp grid**.
 - Faces, splitting, flipping, triangulating and the texture coordinate drags are under **More Commands**.

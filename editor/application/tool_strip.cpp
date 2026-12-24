@@ -689,6 +689,7 @@ QString ToolStrip::guidance() const {
         if (collapsed_ || context() == input::ToolContext::warp) return {};
         if (in_use("mesh.viewport_vertices"))
             return QStringLiteral("Click adds a point. Double-click removes one.");
+        if (in_use("mesh.viewport_edges")) return QStringLiteral("Drag from point to point to draw an edge.");
         if (button("mesh.viewport_vertices")) return {};
         // The Inspector edits a selected warp.
         if (actions_.available("mesh.viewport_warp")) return {};

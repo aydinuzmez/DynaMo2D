@@ -258,7 +258,8 @@ std::optional<MeshShares> mesh_shares(
 }
 
 std::vector<Vector2> mesh_fill_points(
-    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, std::uint32_t detail) {
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, std::uint32_t detail,
+    std::span<const std::array<MeshVertexId, 2>> edges) {
     std::map<MeshVertexId, Vector2> places;
     for (const auto& vertex : vertices) places.emplace(vertex.id, vertex.position);
     std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
@@ -271,6 +272,9 @@ std::vector<Vector2> mesh_fill_points(
             ++uses[std::minmax(a, b)];
         }
     if (uses.empty() || !detail) return {};
+    // The points keep away from an own edge as from the outline.
+    for (const auto& [a, b] : edges)
+        if (const auto use = uses.find(std::minmax(a, b)); use != uses.end()) use->second = 1;
     const auto size = box.maximum - box.minimum;
     const auto step = std::max(size.x, size.y) / detail;
     if (!(step > 0) || !std::isfinite(step)) return {};

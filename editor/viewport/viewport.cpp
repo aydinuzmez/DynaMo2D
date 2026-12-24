@@ -3658,6 +3658,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     pressed_button_ = event->button();
     command_drag_ = event->modifiers().testFlag(input::primary_modifier());
     subtract_drag_ = command_drag_ && event->modifiers().testFlag(Qt::ShiftModifier);
+    picks_any_edge_ = command_drag_;
     // Shift alone also adds to the selected points and edges.
     if (event->modifiers() == Qt::ShiftModifier && event->button() == Qt::LeftButton && mesh_item() &&
         (mesh_tool_ == MeshTool::vertex || mesh_tool_ == MeshTool::edge || mesh_tool_ == MeshTool::face)) command_drag_ = true;
@@ -4016,6 +4017,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
             finish_mesh_weights();
         else
             finish_mesh_gesture(point(event->position()));
+        picks_any_edge_ = false;
         mesh_pointer_ = false;
         pressed_button_ = Qt::NoButton;
         gesture_scope_.clear();

@@ -45,6 +45,7 @@ themselves and never leave a hole.
 - A drag from one point to another draws an edge. The line snaps to the point under the pointer. A drag that ends beside
   a point does nothing.
 - A click on an own edge selects it and `Delete` removes it. The outline and the automatic edges are not selected.
+- `Cmd` (`Ctrl` on Windows) and a click selects any edge, for the commands under **More Commands** that split or flip one.
 - Own edges stay when points are added, moved or removed. A point on an own edge splits it into two own edges.
 
 ## Triangles

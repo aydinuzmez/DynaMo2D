@@ -348,6 +348,7 @@ void watch_fixture_exposure(QWidget& window, QWindow& viewport, QTimer& timer) {
     });
     timer.start(100);
 }
+constexpr render::Color own_edge_color{1, 0.39f, 0.035f, 1};
 std::set<MeshElement> mesh_elements(const render::Mesh& mesh, bool edges, bool faces) {
     std::set<MeshElement> result;
     if (faces) {
@@ -452,7 +453,7 @@ std::optional<Viewport::NewMeshPoint> Viewport::new_mesh_point(Vector2 screen) c
 
 namespace {
 bool mesh_can_refresh(const MeshDefinition& mesh) {
-    return refresh_mesh_triangles(mesh.vertices, mesh.triangles, mesh.vertices).has_value();
+    return refresh_mesh_triangles(mesh.vertices, mesh.triangles, mesh.vertices, mesh.edges).has_value();
 }
 }
 
@@ -490,7 +491,15 @@ std::vector<std::uint32_t> Viewport::joined_points(const NewMeshPoint& point) co
             }
             if (!split) triangles.push_back(face);
         }
-        if (const auto refreshed = refresh_mesh_triangles(vertices, triangles, vertices)) {
+        auto edges = mesh.edges;
+        if (on_edge)
+            for (auto& edge : edges)
+                if (std::ranges::is_permutation(edge, std::array{id(0), id(1)})) {
+                    edge = {id(0), added.id};
+                    edges.push_back({id(1), added.id});
+                    break;
+                }
+        if (const auto refreshed = refresh_mesh_triangles(vertices, triangles, vertices, edges)) {
             std::set<MeshVertexId> around;
             for (const auto& corners : *refreshed)
                 if (std::ranges::contains(corners, added.id)) around.insert(corners.begin(), corners.end());
@@ -533,7 +542,8 @@ void Viewport::remove_mesh_points(std::span<const std::uint32_t> rows) {
 bool Viewport::delete_mesh_selection() {
     if (tab_ != input::EditorTab::mesh || !viewport_mesh_record()) return false;
     if (can_edit_mesh(MeshEdit::remove)) edit_viewport_mesh(MeshEdit::remove);
-    else show_notice(QStringLiteral("Select a point to remove it"));
+    else show_notice(mesh_tool_ == MeshTool::edge ? QStringLiteral("Select an edge that you have drawn to remove it")
+                                                  : QStringLiteral("Select a point to remove it"));
     schedule_draw();
     return true;
 }
@@ -685,11 +695,12 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
             std::vector<std::uint32_t> rows;
             for (const auto& vertex : selection) rows.push_back(vertex[0]);
             return remove_mesh_points(rows);
+        } else if (tool == MeshTool::edge) {
+            return remove_own_edges();
         } else {
             for (const auto& face : mesh.triangles) {
                 const auto selected = [&](const MeshElement& element) {
-                    const auto count = tool == MeshTool::edge ? 2U : 3U;
-                    for (unsigned i = 0; i < count; ++i)
+                    for (unsigned i = 0; i < 3; ++i)
                         if (element[i] >= mesh.vertices.size() ||
                             std::ranges::find(face.vertices, mesh.vertices[element[i]].id) == face.vertices.end())
                             return false;
@@ -1207,11 +1218,11 @@ QString Viewport::stage_mesh_fill(int detail) {
     const auto record = binding ? document().object(binding->mesh) : std::nullopt;
     const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
     if (!mesh) return QStringLiteral("Select a visible mesh.");
-    const auto points = mesh_fill_points(mesh->vertices, mesh->triangles, static_cast<std::uint32_t>(detail));
+    const auto points = mesh_fill_points(mesh->vertices, mesh->triangles, static_cast<std::uint32_t>(detail), mesh->edges);
     if (points.empty()) return QStringLiteral("No room for more points. More detail makes room.");
     auto vertices = mesh->vertices;
     for (const auto point : points) vertices.push_back({{0, vertices.size() + 1}, point, {}, {}});
-    const auto triangles = refresh_mesh_triangles(mesh->vertices, mesh->triangles, vertices);
+    const auto triangles = refresh_mesh_triangles(mesh->vertices, mesh->triangles, vertices, mesh->edges);
     if (!triangles) return QString::fromStdString(triangles.error().detail);
     stage_reshape(*item, *record, vertices, *triangles);
     const auto text = QStringLiteral("%1 more points · %2 triangles").arg(points.size()).arg(triangles->size());
@@ -1260,7 +1271,11 @@ void Viewport::stage_reshape(const render::Item& item, const ObjectRecord& recor
         trace.reshape->triangles.push_back(corners);
         for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(corners[i], corners[(i + 1) % 3])];
     }
-    for (const auto& [edge, count] : uses) trace.edges.push_back({edge.first, edge.second, count == 1});
+    std::set<std::pair<std::size_t, std::size_t>> own;
+    for (const auto& edge : mesh.edges)
+        if (indices.contains(edge[0]) && indices.contains(edge[1]))
+            own.insert(std::minmax(indices.at(edge[0]), indices.at(edge[1])));
+    for (const auto& [edge, count] : uses) trace.edges.push_back({edge.first, edge.second, count == 1, own.contains(edge)});
     image_trace_ = std::move(trace);
     schedule_draw();
 }
@@ -1313,7 +1328,8 @@ void Viewport::draw_image_trace(double unit) {
             points.push_back(point);
         }
         std::vector<MeshLine> lines;
-        for (const auto& edge : image_trace_->edges) lines.push_back({points[edge.from], points[edge.to], edge.border});
+        for (const auto& edge : image_trace_->edges) lines.push_back({points[edge.from], points[edge.to],
+            edge.border ? MeshLineKind::border : edge.own ? MeshLineKind::own : MeshLineKind::automatic});
         draw_mesh_lines(lines, unit);
         for (const auto point : std::span(points).last(image_trace_->fresh)) {
             geometry_.disc(point, 4.5 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
@@ -2527,6 +2543,14 @@ void Viewport::synchronize_mesh_selection(std::span<const ObjectId> selection) {
         warp_selection_ = std::move(points);
     }
 }
+std::set<std::array<std::uint32_t, 3>> Viewport::pickable_elements(const render::Item& item) const {
+    if (mesh_tool_ != MeshTool::edge || picks_any_edge_)
+        return mesh_elements(*item.mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face);
+    std::set<MeshElement> result;
+    for (const auto& [low, high] : own_mesh_edges(item)) result.insert({low, high, high});
+    return result;
+}
+
 bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive) {
     const auto world = camera_.world(screen);
     // The click that opens a mesh does not add a point to it.
@@ -2610,6 +2634,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     }
     std::optional<MeshElement> hit;
     std::optional<decltype(warp_selection_)::value_type> warp_hit;
+    std::optional<std::uint32_t> edge_from;
     double best = 9;
     if (mesh_tool_ == MeshTool::warp) {
         const auto affine = item->transform * authored->mesh_to_bind * record->local;
@@ -2635,9 +2660,9 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
             }
         }
     } else {
-        hit = mesh_element_at(*item, camera_, screen,
-            mesh_elements(*item->mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face),
-            mesh_tool_ == MeshTool::face);
+        if (mesh_tool_ == MeshTool::edge && !additive && !opened) edge_from = edge_end_at(screen);
+        if (!edge_from)
+            hit = mesh_element_at(*item, camera_, screen, pickable_elements(*item), mesh_tool_ == MeshTool::face);
     }
     if (mesh_tool_ == MeshTool::warp) {
         if (warp_hit) {
@@ -2666,6 +2691,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     mesh_gesture_ = MeshGesture{item->id, mesh->id, authored->topology_revision,
         {document().id(), document().revision()}, screen, {}, !hit && !warp_hit, additive,
         deformation_animation_ && deformation_animation_->is_animating(), subtractive};
+    mesh_gesture_->edge_from = edge_from;
     mesh_gesture_->adds = !opened && !hit && !additive && adding_points();
     fresh_point_ = {};
     mesh_edit_message_.clear();
@@ -3160,7 +3186,8 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
                 auto triangles = authored->triangles;
                 std::vector<std::uint32_t> refreshed;
                 if (gesture.refresh) {
-                    const auto rebuilt = refresh_mesh_triangles(authored->vertices, authored->triangles, vertices);
+                    const auto rebuilt = refresh_mesh_triangles(authored->vertices, authored->triangles, vertices,
+                                                                authored->edges);
                     if (!rebuilt) {
                         diagnostic = QString::fromStdString(rebuilt.error().detail);
                         break;
@@ -3228,6 +3255,10 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
     const auto* item = mesh_item();
     if (!item || item->id != gesture->attachment)
         return;
+    if (gesture->edge_from) {
+        if (const auto end = edge_end_at(screen); moved_ && end) join_mesh_points(*gesture->edge_from, *end);
+        return;
+    }
     if (gesture->marquee && !moved_) {
         if (gesture->adds)
             if (const auto point = new_mesh_point(gesture->start)) insert_mesh_point(*point);
@@ -3251,7 +3282,7 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
             synchronize_warp_objects();
             return;
         }
-        for (const auto& element : mesh_elements(*item->mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face)) {
+        for (const auto& element : pickable_elements(*item)) {
             const auto first = mesh_world(*item, element[0]);
             const auto second = mesh_world(*item, element[1]);
             const auto midpoint = mesh_tool_ == MeshTool::face
@@ -3310,13 +3341,82 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
         mesh_selection_topology_ = std::get<MeshDefinition>(updated->rig).topology_revision;
 }
 
+std::set<std::array<std::uint32_t, 2>> Viewport::own_mesh_edges(const render::Item& item) const {
+    const auto& project = *scene_.document();
+    const auto row = project.object(item.id);
+    const auto* attachment = row ? std::get_if<MeshAttachmentDefinition>(&row->rig) : nullptr;
+    const auto record = attachment ? project.object(attachment->mesh) : std::nullopt;
+    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    std::set<std::array<std::uint32_t, 2>> result;
+    if (!mesh || mesh->edges.empty() || mesh->vertices.size() != item.mesh->vertices.size()) return result;
+    std::map<MeshVertexId, std::uint32_t> rows;
+    for (const auto& vertex : mesh->vertices) rows.emplace(vertex.id, static_cast<std::uint32_t>(rows.size()));
+    for (const auto& edge : mesh->edges) {
+        std::array ends{rows.at(edge[0]), rows.at(edge[1])};
+        std::ranges::sort(ends);
+        result.insert(ends);
+    }
+    return result;
+}
+
+std::optional<std::uint32_t> Viewport::edge_end_at(Vector2 screen) const {
+    const auto* item = mesh_tool_ == MeshTool::edge ? mesh_item() : nullptr;
+    if (!item) return {};
+    const auto hit = mesh_element_at(*item, camera_, screen, mesh_elements(*item->mesh, false, false), false);
+    return hit ? std::optional{(*hit)[0]} : std::nullopt;
+}
+
+void Viewport::join_mesh_points(std::uint32_t from, std::uint32_t to) {
+    const auto record = viewport_mesh_record();
+    if (!record) return;
+    const auto& mesh = std::get<MeshDefinition>(record->rig);
+    if (from == to || std::max(from, to) >= mesh.vertices.size()) return;
+    const auto result = document().execute(
+        EditMeshEdges{record->id, mesh.topology_revision, {{mesh.vertices[from].id, mesh.vertices[to].id}}},
+        {document().id(), document().revision(), "Add Mesh Edge"});
+    availability_dirty_ = true;
+    if (!result) {
+        show_notice(QStringLiteral("No edge added: %1").arg(QString::fromStdString(result.error().detail)));
+        return;
+    }
+    const auto [low, high] = std::minmax(from, to);
+    mesh_selection_ = {{low, high, high}};
+    mesh_selection_topology_ = std::get<MeshDefinition>(document().object(record->id)->rig).topology_revision;
+}
+
+void Viewport::remove_own_edges() {
+    const auto record = viewport_mesh_record();
+    if (!record) return;
+    const auto& mesh = std::get<MeshDefinition>(record->rig);
+    EditMeshEdges removal{record->id, mesh.topology_revision, {}, {}};
+    for (const auto& edge : mesh.edges)
+        if (std::ranges::any_of(mesh_selection_, [&](const MeshElement& element) {
+                return element[1] < mesh.vertices.size() &&
+                    std::ranges::is_permutation(edge, std::array{mesh.vertices[element[0]].id, mesh.vertices[element[1]].id});
+            }))
+            removal.remove.push_back(edge);
+    if (removal.remove.empty()) {
+        show_notice(QStringLiteral("Only an edge that you have drawn can be removed"));
+        return;
+    }
+    const auto result = document().execute(removal, {document().id(), document().revision(),
+        removal.remove.size() == 1 ? "Remove Mesh Edge" : "Remove Mesh Edges"});
+    availability_dirty_ = true;
+    if (!result) {
+        show_notice(QStringLiteral("The edge stays: %1").arg(QString::fromStdString(result.error().detail)));
+        return;
+    }
+    mesh_selection_.clear();
+    mesh_edit_message_.clear();
+}
+
 void Viewport::draw_mesh_selection(double unit) {
     const auto* active = mesh_tool_ == MeshTool::edge ? mesh_item() : nullptr;
     if (!active || !mesh_edit_message_.isEmpty()) return;
     for (const auto& element : mesh_selection_)
         if (element[0] != element[1] && element[1] < active->mesh->vertices.size())
-            geometry_.antialiased_line(mesh_world(*active, element[0]), mesh_world(*active, element[1]), 2.5 * unit,
-                                       unit * 0.7, {1, 0.75f, 0.25f, 1});
+            geometry_.antialiased_line(mesh_world(*active, element[0]), mesh_world(*active, element[1]), 4 * unit,
+                                       unit * 0.7, own_edge_color);
 }
 
 const render::Item* Viewport::shown_mesh() const {
@@ -3344,19 +3444,22 @@ void Viewport::draw_mesh_lines(const render::Item& item, double unit) {
         ++uses[std::minmax(indices[i], indices[i % 3 == 2 ? i - 2 : i + 1])];
     std::vector<MeshLine> lines;
     lines.reserve(uses.size());
+    const auto own = own_mesh_edges(item);
     for (const auto& [edge, count] : uses)
-        lines.push_back({mesh_world(item, edge.first), mesh_world(item, edge.second), count == 1});
+        lines.push_back({mesh_world(item, edge.first), mesh_world(item, edge.second), count == 1 ? MeshLineKind::border :
+            own.contains({edge.first, edge.second}) ? MeshLineKind::own : MeshLineKind::automatic});
     draw_mesh_lines(lines, unit);
 }
 
 void Viewport::draw_mesh_lines(std::span<const MeshLine> lines, double unit) {
     const auto fringe = unit * 0.7;
-    for (const bool border : {false, true})
+    for (const auto kind : {MeshLineKind::automatic, MeshLineKind::own, MeshLineKind::border})
         for (const auto& line : lines) {
-            if (line.border != border) continue;
+            if (line.kind != kind) continue;
             // The outline has the color of the outline around a selected image, as with a tool.
-            if (border) {
-                geometry_.antialiased_line(line.from, line.to, 2 * unit, fringe, {0.055f, 0.76f, 0.62f, 1});
+            if (kind != MeshLineKind::automatic) {
+                geometry_.antialiased_line(line.from, line.to, 2 * unit, fringe,
+                    kind == MeshLineKind::own ? own_edge_color : render::Color{0.055f, 0.76f, 0.62f, 1});
                 continue;
             }
             // Dark and light dashes take turns, so that the line is readable on any artwork.
@@ -3609,14 +3712,18 @@ void Viewport::draw_mesh_edit() {
         constexpr render::Color geometry_color{0.4f, 0.84f, 0.98f, 0.85f};
         constexpr render::Color invalid_color{1, 0.32f, 0.28f, 1};
         const bool faces = mesh_tool_ == MeshTool::face;
-        const auto elements = mesh_elements(*edited.mesh, mesh_tool_ == MeshTool::edge, faces);
+        auto elements = pickable_elements(edited);
+        elements.insert(mesh_selection_.begin(), mesh_selection_.end());
+        const auto end = outline_pointer_ && pressed_button_ == Qt::NoButton ? edge_end_at(*outline_pointer_)
+            : mesh_gesture_ && mesh_gesture_->edge_from && moved_ ? edge_end_at(last_) : std::nullopt;
         // The bind overlay draws its own lines in the same area.
         if (!faces && !mesh_bind_overlay_) draw_mesh_lines(edited, unit);
-        const auto hovered = outline_pointer_ && !mesh_gesture_ && pressed_button_ == Qt::NoButton
+        const auto hovered = outline_pointer_ && !end && !mesh_gesture_ && pressed_button_ == Qt::NoButton
             ? mesh_element_at(edited, camera_, *outline_pointer_, elements, faces) : std::nullopt;
         for (const auto& element : elements) {
             const bool selected = mesh_selection_.contains(element);
             const bool highlighted = selected || hovered == element;
+            if (std::ranges::max(element) >= edited.mesh->vertices.size()) continue;
             const auto color = selected && !mesh_edit_message_.isEmpty() ? invalid_color
                 : selected ? selected_color : highlighted ? render::white : geometry_color;
             const auto a = mesh_world(edited, element[0]), b = mesh_world(edited, element[1]);
@@ -3629,7 +3736,21 @@ void Viewport::draw_mesh_edit() {
                 geometry_.disc(a, (selected ? 4.75 : 3.25) * unit, unit * 0.7, selected ? color : render::white);
                 if (hovered == element) geometry_.circle(a, 8.5 * unit, 1.5 * unit, render::white);
             } else if (highlighted) {
-                geometry_.antialiased_line(a, b, 2.5 * unit, unit * 0.7, color);
+                geometry_.antialiased_line(a, b, (selected ? 4 : 2.5) * unit, unit * 0.7, color);
+            }
+        }
+        // With Edges the points show where a drag can begin and end.
+        if (mesh_tool_ == MeshTool::edge) {
+            if (mesh_gesture_ && mesh_gesture_->edge_from && moved_)
+                geometry_.antialiased_line(mesh_world(edited, *mesh_gesture_->edge_from),
+                    end ? mesh_world(edited, *end) : camera_.world(last_), 2 * unit, unit * 0.7,
+                    end ? own_edge_color : render::Color{1, 1, 1, 0.75f});
+            for (std::uint32_t row = 0; row < edited.mesh->vertices.size(); ++row) {
+                const auto at = mesh_world(edited, row);
+                geometry_.disc(at, 4.5 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
+                geometry_.disc(at, 3.25 * unit, unit * 0.7, render::white);
+                if (end == row || (mesh_gesture_ && mesh_gesture_->edge_from == row))
+                    geometry_.circle(at, 8.5 * unit, 1.5 * unit, render::white);
             }
         }
         // The next point, with the lines that it brings.
@@ -3641,7 +3762,7 @@ void Viewport::draw_mesh_edit() {
                 geometry_.circle(point->at, 4.5 * unit, 1.3 * unit, render::white);
             }
     }
-    if (mesh_gesture_ && mesh_gesture_->marquee) {
+    if (mesh_gesture_ && mesh_gesture_->marquee && !mesh_gesture_->edge_from) {
         BoundingBox2D box;
         box.expand(camera_.world(mesh_gesture_->start));
         box.expand(camera_.world(last_));
@@ -6292,7 +6413,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     for (const auto& edge : expected) {
                         const auto midpoint = camera_.screen((mesh_world(*rendered, edge[0]) +
                                                               mesh_world(*rendered, edge[1])) * 0.5);
-                        if (!click(midpoint)) return fail(__LINE__);
+                        mesh_selection_.clear();
+                        if (!click(midpoint, input::primary_modifier())) return fail(__LINE__);
                         if (mesh_selection_ == std::set{edge}) {
                             picked = true;
                             break;
@@ -6310,7 +6432,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     const auto b = camera_.screen(mesh_world(*rendered, edge[1]));
                     const auto midpoint = (a + b) * 0.5;
                     if (midpoint.x < 0 || midpoint.y < 0 || midpoint.x >= width() || midpoint.y >= height()) continue;
-                    if (!click(midpoint)) return fail(__LINE__);
+                    mesh_selection_.clear();
+                    if (!click(midpoint, input::primary_modifier())) return fail(__LINE__);
                     if (mesh_selection_.size() == 1) {
                         const auto picked = *mesh_selection_.begin();
                         const auto picked_edge = edge_uses.find(std::array{picked[0], picked[1]});
@@ -6403,7 +6526,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 scene_.prepare();
                 const auto* restored = mesh_item();
                 if (!restored || !click((camera_.screen(mesh_world(*restored, segment[0])) +
-                    camera_.screen(mesh_world(*restored, segment[1]))) * 0.5) ||
+                    camera_.screen(mesh_world(*restored, segment[1]))) * 0.5, input::primary_modifier()) ||
                     mesh_selection_.size() != 1 || *mesh_selection_.begin() != segment) return fail(__LINE__);
                 QTimer::singleShot(0, &dialog_callbacks, [] {
                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
@@ -6571,6 +6694,43 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             std::get<MeshDefinition>(filled->rig).vertices.size() !=
                 std::get<MeshDefinition>(plain->rig).vertices.size() + few ||
             !document().undo() || document().object(plain->id) != plain) return fail(__LINE__);
+        scene_.prepare();
+    }
+    // A drag from point to point draws an own edge that stays when a point moves. Delete removes it.
+    {
+        const auto plain = document().object(selected_object());
+        const auto& corners = std::get<MeshDefinition>(plain->rig);
+        const auto shared = [&](std::uint32_t row) {
+            return std::ranges::count_if(corners.triangles, [&](const MeshTriangle& face) {
+                return std::ranges::contains(face.vertices, corners.vertices[row].id);
+            }) == 2;
+        };
+        const std::array free = shared(0) ? std::array{1U, 3U} : std::array{0U, 2U};
+        if (corners.vertices.size() != 4 || !input_actions_->invoke("mesh.viewport_edges") ||
+            mesh_tool_ != MeshTool::edge) return fail(__LINE__);
+        scene_.prepare();
+        const auto at = [&](std::uint32_t row) { return camera_.screen(mesh_world(*mesh_item(), row)); };
+        const auto pointer = [&](QEvent::Type type, Vector2 place, Qt::MouseButton button, Qt::MouseButtons held) {
+            QMouseEvent event(type, QPointF(place.x, place.y), QPointF(place.x, place.y), button, held, {});
+            return route_pointer(event);
+        };
+        const auto pull = [&](Vector2 from, Vector2 to) {
+            return pointer(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) &&
+                pointer(QEvent::MouseMove, (from + to) * 0.5, Qt::NoButton, Qt::LeftButton) &&
+                pointer(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) &&
+                pointer(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+        };
+        const auto start = document().revision();
+        // Beside a point, and along the outline, nothing changes.
+        if (!pull(at(free[0]), (at(0) + at(1) + at(2) + at(3)) * 0.25 + Vector2{25, 0}) || !pull(at(0), at(1)) ||
+            document().revision() != start) return fail(__LINE__);
+        if (!pull(at(free[0]), at(free[1])) || document().revision() != start + 1) return fail(__LINE__);
+        const auto drawn = std::get<MeshDefinition>(document().object(plain->id)->rig);
+        if (drawn.edges.size() != 1 || drawn.triangles == corners.triangles || mesh_selection_.size() != 1 ||
+            !frame("03-own-edge") || !input_actions_->invoke("mesh.viewport_delete") || document().revision() != start + 2 ||
+            !std::get<MeshDefinition>(document().object(plain->id)->rig).edges.empty() || !mesh_selection_.empty() ||
+            !document().undo() || !document().undo() || document().object(plain->id) != plain ||
+            !input_actions_->invoke("mesh.viewport_edges") || mesh_tool_ != MeshTool::none) return fail(__LINE__);
         scene_.prepare();
     }
     const auto mesh_id = selected_object();
@@ -6880,8 +7040,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             std::pair{"mesh.viewport_edges", MeshTool::edge},
             std::pair{"mesh.viewport_faces", MeshTool::face}}) {
         if (!tool(action, kind) || outline_pointer_ || !mesh_selection_.empty()) return fail(__LINE__);
-        const auto at = kind == MeshTool::vertex ? vertex(0) : kind == MeshTool::edge
-            ? (vertex(0) + vertex(2)) * 0.5
+        // With Edges the points answer, and the automatic edges do not.
+        const auto at = kind != MeshTool::face ? vertex(0)
             : (vertex(0) + vertex(1) + vertex(2)) * (1.0 / 3.0);
         const Vector2 outside{-10000, -10000};
         const auto baseline = hover_overlay(outside);
@@ -6938,7 +7098,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     if (!tool("mesh.viewport_edges", MeshTool::edge) || !frame("02-converted")) return fail(__LINE__);
     if (!menu_action("mesh.viewport_bind_overlay") || !mesh_bind_overlay_ || !frame("02a-bind-overlay") ||
         !menu_action("mesh.viewport_bind_overlay") || mesh_bind_overlay_) return fail(__LINE__);
-    if (!click((vertex(0) + vertex(2)) * 0.5) ||
+    if (!click((vertex(0) + vertex(2)) * 0.5, input::primary_modifier()) ||
         !check("mesh.viewport_flip", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles.size() == 2 &&
                 std::ranges::equal(edited.triangles, quad.triangles, {}, &MeshTriangle::id, &MeshTriangle::id) &&
@@ -6947,7 +7107,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                         std::ranges::find(face.vertices, quad.vertices[3].id) != face.vertices.end();
                 });
         }, "03-flip") || !document().undo()) return fail(__LINE__);
-    if (!tool("mesh.viewport_edges", MeshTool::edge) || !click((vertex(0) + vertex(2)) * 0.5) ||
+    if (!tool("mesh.viewport_edges", MeshTool::edge) || !click((vertex(0) + vertex(2)) * 0.5, input::primary_modifier()) ||
         !check("mesh.viewport_split", [&](const MeshDefinition& edited) {
             return edited.vertices.size() == 5 && edited.triangles.size() == 4 &&
                 std::ranges::equal(quad.vertices, std::span(edited.vertices).first(4)) &&
@@ -7051,7 +7211,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             diagonal[shared++] = i;
         }
     }
-    if (shared != diagonal.size() || !click((vertex(diagonal[0]) + vertex(diagonal[1])) * 0.5) ||
+    if (shared != diagonal.size() || !click((vertex(diagonal[0]) + vertex(diagonal[1])) * 0.5, input::primary_modifier()) ||
         !check("mesh.viewport_flip", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles != manually_triangulated.triangles;
         })) return fail(__LINE__);
@@ -7494,8 +7654,8 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
         return fail(__LINE__);
     const auto point = camera_.screen(midpoint);
     const QPointF screen(point.x, point.y);
-    QMouseEvent press(QEvent::MouseButtonPress, screen, screen, Qt::LeftButton, Qt::LeftButton, {});
-    QMouseEvent release(QEvent::MouseButtonRelease, screen, screen, Qt::LeftButton, Qt::NoButton, {});
+    QMouseEvent press(QEvent::MouseButtonPress, screen, screen, Qt::LeftButton, Qt::LeftButton, input::primary_modifier());
+    QMouseEvent release(QEvent::MouseButtonRelease, screen, screen, Qt::LeftButton, Qt::NoButton, input::primary_modifier());
     const auto revision = document().revision();
     const auto history = document().history_usage();
     if (!route_pointer(press) || !route_pointer(release) || !input_actions_->invoke("mesh.viewport_split"))
@@ -10081,10 +10241,24 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
     scene_.prepare();
     if (!input_actions_->invoke(QStringLiteral("mesh.viewport_edges")))
         return false;
+    // A plain drag moves an own edge, so one that the triangles have already becomes one.
+    {
+        const auto geometry = std::get<MeshDefinition>(document().object(mesh)->rig);
+        std::optional<std::array<MeshVertexId, 2>> inner;
+        std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
+        for (const auto& face : geometry.triangles)
+            for (std::size_t i = 0; i < 3 && !inner; ++i) {
+                const auto a = face.vertices[i], b = face.vertices[(i + 1) % 3];
+                if (++uses[std::minmax(a, b)] == 2) inner = std::array{a, b};
+            }
+        if (!inner || !document().execute(EditMeshEdges{mesh, geometry.topology_revision, {*inner}})) return false;
+    }
+    scene_.prepare();
     item = mesh_item();
-    if (!item || item->mesh->indices.size() < 2 ||
-        !drag("02-edge", camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
-                                       mesh_world(*item, item->mesh->indices[1])) * 0.5), mesh))
+    const auto own = item ? own_mesh_edges(*item) : std::set<std::array<std::uint32_t, 2>>{};
+    if (own.size() != 1 ||
+        !drag("02-edge", camera_.screen((mesh_world(*item, (*own.begin())[0]) +
+                                       mesh_world(*item, (*own.begin())[1])) * 0.5), mesh) || !document().undo())
         return false;
     scene_.prepare();
     if (!input_actions_->invoke(QStringLiteral("mesh.viewport_faces"))) return false;

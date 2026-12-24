@@ -601,6 +601,8 @@ class Viewport final : public QWindow {
         bool subtractive = false;
         /// Released without a move, the press makes a point.
         bool adds = false;
+        /// With Edges, the point where the drag of a new edge began.
+        std::optional<std::uint32_t> edge_from{};
         struct DragVertex {
             MeshVertexId id;
             std::uint32_t index;
@@ -623,6 +625,10 @@ class Viewport final : public QWindow {
         RigPose::RestPositions staged_uvs{};
         std::map<WarpControlKey, double> warp_influences{};
     };
+    /// What a click or a box can select with the tool. Edges takes the own edges, and any edge for the commands that change
+    /// one while the primary modifier is down.
+    [[nodiscard]] std::set<std::array<std::uint32_t, 3>> pickable_elements(const render::Item& item) const;
+    bool picks_any_edge_ = false;
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
     void finish_mesh_gesture(Vector2 screen);
     enum class MeshEdit { face, remove, split, flip, triangulate, triangulate_outline, uv };
@@ -657,7 +663,7 @@ class Viewport final : public QWindow {
         MeshGeometry geometry;
         /// Points from the lower left to the upper right corner of the image.
         std::vector<Vector2> points;
-        struct Edge { std::size_t from, to; bool border; };
+        struct Edge { std::size_t from, to; bool border, own = false; };
         std::vector<Edge> edges;
         /// Set for a mesh. Each point is then a blend of three drawn vertices, and the last `fresh` points are new.
         std::optional<ReshapeMesh> reshape{};
@@ -688,7 +694,14 @@ class Viewport final : public QWindow {
     void draw_mesh_edit();
     /// The outline and the thin dashes of the triangles inside.
     void draw_mesh_lines(const render::Item& item, double unit);
-    struct MeshLine { Vector2 from, to; bool border; };
+    enum class MeshLineKind { automatic, own, border };
+    struct MeshLine { Vector2 from, to; MeshLineKind kind; };
+    /// The own edges of a drawn mesh as pairs of its vertex rows, the lower one first.
+    [[nodiscard]] std::set<std::array<std::uint32_t, 2>> own_mesh_edges(const render::Item& item) const;
+    /// The point under the pointer with Edges on.
+    [[nodiscard]] std::optional<std::uint32_t> edge_end_at(Vector2 screen) const;
+    void join_mesh_points(std::uint32_t from, std::uint32_t to);
+    void remove_own_edges();
     void draw_mesh_lines(std::span<const MeshLine> lines, double unit);
     /// Points and Edges need a clear view of the triangles.
     [[nodiscard]] bool shaping_mesh() const;

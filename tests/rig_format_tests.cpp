@@ -1690,6 +1690,96 @@ TEST(RigFormat, RemovedAndMovedMeshPointsRefreshTheTriangles) {
     EXPECT_EQ(geometry().topology_revision, 0U);
 }
 
+TEST(RigFormat, OwnMeshEdgesStayThroughEveryRebuild) {
+    Project project;
+    const auto skeleton = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}}).value().created_objects.front();
+    // A wide sheet: 1 2 3 above 4 5 6, so that the rebuild has no reason of its own to join 1 and 6.
+    MeshDefinition sheet;
+    for (std::uint64_t i = 0; i < 6; ++i) {
+        const Vector2 place{static_cast<double>(i % 3) * 4, i < 3 ? 4.0 : 0.0};
+        sheet.vertices.push_back({{2, i + 1}, place, place, {}});
+    }
+    const auto id = [](std::uint64_t i) { return MeshVertexId{2, i}; };
+    sheet.triangles = {{{3, 1}, {id(1), id(4), id(5)}}, {{3, 2}, {id(1), id(5), id(2)}},
+                       {{3, 3}, {id(2), id(5), id(6)}}, {{3, 4}, {id(2), id(6), id(3)}}};
+    const auto mesh = project.execute(CreateObject{"Sheet", skeleton, {}, {}, sheet}).value().created_objects.front();
+    const auto geometry = [&] { return std::get<MeshDefinition>(project.object(mesh)->rig); };
+    const auto edit = [&](std::vector<std::array<MeshVertexId, 2>> add, std::vector<std::array<MeshVertexId, 2>> remove = {}) {
+        return project.execute(EditMeshEdges{mesh, geometry().topology_revision, std::move(add), std::move(remove)});
+    };
+    const auto joined = [&](MeshVertexId a, MeshVertexId b) {
+        return std::ranges::count_if(geometry().triangles, [&](const MeshTriangle& face) {
+            return std::ranges::contains(face.vertices, a) && std::ranges::contains(face.vertices, b);
+        }) == 2;
+    };
+    ASSERT_FALSE(joined(id(1), id(6)));
+    const auto history = project.history_usage().undo_entries;
+    const auto added = edit({{id(6), id(1)}});
+    ASSERT_TRUE(added) << added.error().detail;
+    EXPECT_TRUE(joined(id(1), id(6)));
+    EXPECT_EQ(geometry().edges, (std::vector<std::array<MeshVertexId, 2>>{{id(1), id(6)}}));
+    EXPECT_EQ(project.history_usage().undo_entries, history + 1);
+    const auto saved = ProjectFormat::encode(project).value();
+    const auto loaded = ProjectFormat::decode(saved);
+    ASSERT_TRUE(loaded) << loaded.error().detail;
+    EXPECT_EQ(std::get<MeshDefinition>((*loaded)->object(mesh)->rig), geometry());
+    auto broken = saved;
+    const auto at = broken.find("\"edges\"");
+    ASSERT_NE(at, std::string::npos);
+    const auto quote = broken.find('"', broken.find('[', broken.find('[', at) + 1));
+    broken.replace(quote, broken.find('"', quote + 1) - quote + 1, broken.substr(broken.find('"', broken.find(',', quote)),
+                   broken.find('"', quote + 1) - quote + 1)); // Both ends are the same vertex.
+    EXPECT_FALSE(ProjectFormat::decode(broken));
+
+    // The outline, a second time, a crossing edge, one through a point and unknown ends are refused.
+    EXPECT_FALSE(edit({{id(1), id(2)}}));
+    EXPECT_FALSE(edit({{id(1), id(6)}}));
+    EXPECT_FALSE(edit({{id(4), id(3)}}));
+    EXPECT_FALSE(edit({{id(1), id(3)}}));
+    EXPECT_FALSE(edit({{id(1), id(1)}}));
+    EXPECT_FALSE(edit({{id(1), id(9)}}));
+    EXPECT_FALSE(edit({}, {{id(2), id(5)}}));
+    EXPECT_FALSE(edit({}));
+
+    // A new point beside the edge and a moved point keep it. A point on it gives two own edges.
+    const auto shape = geometry();
+    const auto above = std::ranges::find_if(shape.triangles, [&](const MeshTriangle& entry) {
+        return std::ranges::contains(entry.vertices, id(1)) && std::ranges::contains(entry.vertices, id(6)) &&
+            !std::ranges::contains(entry.vertices, id(5)) && !std::ranges::contains(entry.vertices, id(4));
+    });
+    ASSERT_NE(above, shape.triangles.end());
+    Vector2 middle;
+    for (const auto corner : above->vertices)
+        middle = middle + std::ranges::find(shape.vertices, corner, &MeshVertex::id)->position * (1.0 / 3);
+    ASSERT_TRUE(project.execute(SplitMeshFace{mesh, shape.topology_revision, above->id, middle, true}));
+    EXPECT_TRUE(joined(id(1), id(6)));
+    ASSERT_TRUE(project.execute(EditMeshVertices{mesh, geometry().topology_revision,
+        {{id(2), Vector2{5, 6}, std::nullopt, {}}}, true}));
+    EXPECT_TRUE(joined(id(1), id(6)));
+    ASSERT_TRUE(project.execute(SplitMeshEdge{mesh, geometry().topology_revision, id(1), id(6), 0.5, true}));
+    const auto half = geometry();
+    ASSERT_EQ(half.edges.size(), 2U);
+    for (const auto& edge : half.edges) EXPECT_TRUE(joined(edge[0], edge[1]));
+    // A removed end takes its edges along, and a removed edge leaves the triangles to the rebuild.
+    ASSERT_TRUE(project.execute(RemoveMeshElements{mesh, half.topology_revision, {id(6)}, {}, true}));
+    EXPECT_LE(geometry().edges.size(), 1U);
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(edit({}, half.edges));
+    EXPECT_TRUE(geometry().edges.empty());
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(geometry(), half);
+    // Faces that go away take the edge along.
+    std::vector<MeshFaceId> gone;
+    for (const auto& entry : half.triangles)
+        if (std::ranges::contains(entry.vertices, half.edges[0][0]) && std::ranges::contains(entry.vertices, half.edges[0][1])) {
+            gone.push_back(entry.id);
+            break;
+        }
+    ASSERT_TRUE(project.execute(RemoveMeshElements{mesh, half.topology_revision, {}, gone}));
+    EXPECT_EQ(geometry().edges.size(), 1U);
+    ASSERT_TRUE(ProjectFormat::decode(ProjectFormat::encode(project).value()));
+}
+
 TEST(RigFormat, RandomMeshPointEditsKeepValidTriangles) {
     Project project;
     MeshDefinition mesh;
@@ -1706,13 +1796,13 @@ TEST(RigFormat, RandomMeshPointEditsKeepValidTriangles) {
         state = state * 1664525U + 1013904223U;
         return (state >> 9) % limit;
     };
-    std::size_t accepted = 0;
+    std::size_t accepted = 0, most_edges = 0;
     for (int step = 0; step < 1500; ++step) {
         const auto shape = std::get<MeshDefinition>(project.object(id)->rig);
         const auto topology = shape.topology_revision;
         const auto& vertex = shape.vertices[random(static_cast<std::uint32_t>(shape.vertices.size()))];
         const auto& face = shape.triangles[random(static_cast<std::uint32_t>(shape.triangles.size()))];
-        const auto kind = random(4);
+        const auto kind = random(5);
         ProjectCommand command;
         if (kind == 0 && shape.vertices.size() < 24) {
             Vector2 middle;
@@ -1723,17 +1813,37 @@ TEST(RigFormat, RandomMeshPointEditsKeepValidTriangles) {
             command = SplitMeshEdge{id, topology, face.vertices[0], face.vertices[1], 0.5, true};
         } else if (kind == 2 && shape.vertices.size() > 12) {
             command = RemoveMeshElements{id, topology, {vertex.id}, {}, true};
+        } else if (kind == 4) {
+            const auto& other = shape.vertices[random(static_cast<std::uint32_t>(shape.vertices.size()))];
+            if (shape.edges.size() > 6) command = EditMeshEdges{id, topology, {}, {shape.edges.front()}};
+            else command = EditMeshEdges{id, topology, {{vertex.id, other.id}}};
         } else {
             command = EditMeshVertices{id, topology,
                 {{vertex.id, Vector2{random(17) * 0.5, random(17) * 0.5}, {}, {}}}, true};
         }
         const auto result = project.execute(command);
+        const auto after = std::get<MeshDefinition>(project.object(id)->rig);
+        const auto split = std::holds_alternative<SplitMeshEdge>(command);
+        for (const auto& edge : shape.edges) {
+            const bool ends = std::ranges::all_of(edge, [&](MeshVertexId end) {
+                return std::ranges::contains(after.vertices, end, &MeshVertex::id);
+            });
+            // Only a removed end, a removal, a split, or an outline that reaches the edge ends an own edge.
+            const auto faces = std::ranges::count_if(after.triangles, [&](const MeshTriangle& entry) {
+                return std::ranges::contains(entry.vertices, edge[0]) && std::ranges::contains(entry.vertices, edge[1]);
+            });
+            EXPECT_TRUE(!ends || split || faces < 2 || std::ranges::contains(after.edges, edge) ||
+                        std::holds_alternative<EditMeshEdges>(command)) << step;
+            EXPECT_TRUE(!ends || split || faces > 0 || std::holds_alternative<EditMeshEdges>(command)) << step;
+        }
+        most_edges = std::max(most_edges, after.edges.size());
         if (result) ++accepted;
         else EXPECT_FALSE(result.error().detail.contains("winding") || result.error().detail.contains("overlap") ||
                           result.error().detail.contains("repeat") || result.error().detail.contains("area")) <<
             step << " kind " << kind << ": " << result.error().detail;
     }
     EXPECT_GT(accepted, 400U);
+    EXPECT_GT(most_edges, 3U);
 }
 
 TEST(RigFormat, MeshRoundTripRollbackAndActivePose) {

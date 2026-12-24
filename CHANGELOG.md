@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Edges in the Mesh tab draws edges that stay: drag from one point to another, and the automatic triangles keep the line. Own edges are orange, are saved with the project and are removed with `Delete` (#313).
 - Fill in the Mesh tab adds even points inside a mesh and shows them on the character before Apply. Weights and keys of the mesh stay. Trace now gives the outline only (#313).
 - The Mesh tab shows only the buttons that fit the selection: Make mesh and Trace for an image, Points and Edges for a mesh. Warp grids and FFD offsets open from the Inspector, and the other mesh commands are under More Commands (#313).
 - Points in the Mesh tab replaces Vertices and Add point. A click adds a point, a drag moves it, and a double click or `Delete` removes it. The picture stays still while a point slides over it, and thin lines show the triangles that a click will make (#313).

@@ -277,6 +277,9 @@ struct MeshDefinition {
     std::vector<MeshBindBone> bones;
     Properties metadata;
     std::vector<DeformerOperation> stack;
+    /// Own edges, which every rebuild of the triangles keeps. Each one is sorted, joins two vertices, and lies between two
+    /// faces. An edit that leaves an edge without these faces drops it. The runtime package does not have them.
+    std::vector<std::array<MeshVertexId, 2>> edges{};
     bool operator==(const MeshDefinition&) const = default;
 };
 
@@ -550,6 +553,14 @@ struct ReshapeMesh {
     std::vector<MeshShapePoint> points;
     std::vector<std::array<std::size_t, 3>> triangles;
 };
+/// Add and remove own edges of a mesh, and rebuild the triangles inside the outline. An edge that crosses the outline or
+/// another own edge, or passes through a point, is refused.
+struct EditMeshEdges {
+    ObjectId mesh;
+    Revision topology_revision;
+    std::vector<std::array<MeshVertexId, 2>> add;
+    std::vector<std::array<MeshVertexId, 2>> remove{};
+};
 struct TriangulateMesh {
     ObjectId mesh;
     Revision topology_revision;
@@ -586,7 +597,7 @@ struct DuplicateBone { ObjectId id; std::string name; };
 struct AssignAsset { ObjectId id; AssetId asset; std::optional<std::size_t> asset_command{}; }; // An empty asset clears the link.
 
 using ProjectCommand = std::variant<CreateObject, DeleteObject, RenameObject, UpdateTransform, ReparentObject,
-                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary, RelinkAsset, SplitMeshFace, ReshapeMesh>;
+                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary, RelinkAsset, SplitMeshFace, ReshapeMesh, EditMeshEdges>;
 
 /// Optimistic concurrency guard. Empty fields use the explicitly selected session and current revision.
 struct EditContext {

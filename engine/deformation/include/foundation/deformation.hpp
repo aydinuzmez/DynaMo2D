@@ -100,9 +100,10 @@ using MeshShares = std::array<std::pair<MeshVertexId, double>, 3>;
     std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, Vector2 position);
 
 /// Places for new points inside a mesh, in even rows with `detail` steps along its longer side. They keep a distance to the
-/// outline and to the points that are there, so a second call with the same detail adds hardly any.
+/// outline, to `edges` and to the points that are there, so a second call with the same detail adds hardly any.
 [[nodiscard]] std::vector<Vector2> mesh_fill_points(
-    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, std::uint32_t detail);
+    std::span<const MeshVertex> vertices, std::span<const MeshTriangle> triangles, std::uint32_t detail,
+    std::span<const std::array<MeshVertexId, 2>> edges = {});
 
 /// Sample straight-alpha RGBA within a normalized crop. Generate a mesh that follows the outline of the visible
 /// pixels with a small margin and covers all of them, or the convex hull of a grid of `resolution` steps.

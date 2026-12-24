@@ -80,6 +80,20 @@ ProjectCommand command_from(const Json& data) {
         return SplitMeshFace{object(), unsigned_number(data.at("topology_revision")), {face.scope, face.sequence},
                              point(data.at("position")), refresh()};
     }
+    if (type == "mesh_edit_edges") {
+        fields(data, {"type", "id", "topology_revision"}, {"add", "remove"});
+        const auto edges = [&](const char* name) {
+            std::vector<std::array<MeshVertexId, 2>> result;
+            if (!data.contains(name)) return result;
+            if (!data.at(name).is_array()) throw BadInput{"Expected an array of mesh edges"};
+            for (const auto& value : data.at(name)) {
+                if (!value.is_array() || value.size() != 2) throw BadInput{"Expected two mesh edge endpoints"};
+                result.push_back({vertex_id(value[0]), vertex_id(value[1])});
+            }
+            return result;
+        };
+        return EditMeshEdges{object(), unsigned_number(data.at("topology_revision")), edges("add"), edges("remove")};
+    }
     if (type == "mesh_reshape") {
         fields(data, {"type", "id", "topology_revision", "points", "triangles"});
         if (!data.at("points").is_array() || !data.at("triangles").is_array())

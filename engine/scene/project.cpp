@@ -177,7 +177,8 @@ std::size_t rig_bytes(const RigDefinition& definition) {
         auto bytes = mesh->vertices.capacity() * sizeof(MeshVertex) +
                      mesh->triangles.capacity() * sizeof(MeshTriangle) +
                      mesh->bones.capacity() * sizeof(MeshBindBone) + size_of(mesh->metadata) +
-                     mesh->stack.capacity() * sizeof(DeformerOperation);
+                     mesh->stack.capacity() * sizeof(DeformerOperation) +
+                     mesh->edges.capacity() * sizeof(std::array<MeshVertexId, 2>);
         for (const auto& vertex : mesh->vertices)
             bytes += vertex.influences.capacity() * sizeof(MeshInfluence);
         return bytes;
@@ -279,7 +280,7 @@ std::string step_name(std::span<const ProjectCommand> commands, const Journal& j
         "Assign Asset", "Edit", "Duplicate Bone", "Duplicate Rig", "Duplicate Hierarchy",
         "Make Character Unique", "Edit Animation Keys", "Duplicate Animation", "Edit Mesh Vertices",
         "Split Mesh Edge", "Flip Mesh Edge", "Add Mesh Vertex", "Add Mesh Face", "Remove Mesh Elements",
-        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset", "Add Mesh Point", "Reshape Mesh"};
+        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset", "Add Mesh Point", "Reshape Mesh", "Edit Mesh Edges"};
     const auto joined = [](std::string_view verb, std::string_view noun) {
         return std::string(verb) + ' ' + std::string(noun);
     };
@@ -823,7 +824,8 @@ struct Project::State::Draft {
                     std::get_if<AnimationDefinition>(&before->rig)); !prepared) return prepared;
         if (auto mesh = std::get_if<MeshDefinition>(&command.definition)) {
             const auto& previous = std::get<MeshDefinition>(before->rig);
-            const bool topology_changed = mesh->triangles != previous.triangles ||
+            keep_inner_edges(*mesh);
+            const bool topology_changed = mesh->triangles != previous.triangles || mesh->edges != previous.edges ||
                 !std::ranges::equal(mesh->vertices, previous.vertices, {}, &MeshVertex::id, &MeshVertex::id);
             if (topology_changed && !mesh_topology_edit)
                 return fail(invalid_reference, "Mesh topology changes require a typed mesh command");
@@ -886,9 +888,29 @@ struct Project::State::Draft {
     }
     /// Fits the triangles to the vertices of a mesh that changed since `before`.
     [[nodiscard]] ProjectResult<void> refresh_faces(MeshDefinition& mesh, const MeshDefinition& before) {
-        const auto rebuilt = refresh_mesh_triangles(before.vertices, before.triangles, mesh.vertices);
+        std::erase_if(mesh.edges, [&](const auto& edge) {
+            return std::ranges::any_of(edge, [&](MeshVertexId id) {
+                return std::ranges::find(mesh.vertices, id, &MeshVertex::id) == mesh.vertices.end();
+            });
+        });
+        const auto rebuilt = refresh_mesh_triangles(before.vertices, before.triangles, mesh.vertices, mesh.edges);
         if (!rebuilt) return std::unexpected(rebuilt.error());
         return replace_faces(mesh, *rebuilt);
+    }
+    /// Drops the own edges that no longer lie between two faces.
+    static void keep_inner_edges(MeshDefinition& mesh) {
+        if (mesh.edges.empty()) return;
+        std::map<std::pair<MeshVertexId, MeshVertexId>, int> uses;
+        for (const auto& face : mesh.triangles)
+            for (std::size_t i = 0; i < 3; ++i) ++uses[std::minmax(face.vertices[i], face.vertices[(i + 1) % 3])];
+        for (auto& edge : mesh.edges) std::ranges::sort(edge);
+        std::ranges::sort(mesh.edges);
+        const auto [first, last] = std::ranges::unique(mesh.edges);
+        mesh.edges.erase(first, last);
+        std::erase_if(mesh.edges, [&](const auto& edge) {
+            const auto found = uses.find({edge[0], edge[1]});
+            return found == uses.end() || found->second != 2;
+        });
     }
     /// Gives a mesh other faces. A face with the same corners as before keeps its identity and place.
     [[nodiscard]] ProjectResult<void> replace_faces(MeshDefinition& mesh, std::span<const std::array<MeshVertexId, 3>> faces) {
@@ -1052,6 +1074,10 @@ struct Project::State::Draft {
         // sample identical inputs and parameters on both endpoints in every attachment.
         auto welded = weld_mesh_boundary(command.mesh, *mesh, command.pairs);
         if (!welded) return std::unexpected(welded.error());
+        for (auto& edge : welded->edges)
+            for (auto& end : edge)
+                if (const auto pair = std::ranges::find(command.pairs, end, &MeshWeldPair::retired); pair != command.pairs.end())
+                    end = pair->survivor;
         return apply(UpdateRig{command.mesh, std::move(*welded)}, true);
     }
     [[nodiscard]] ProjectResult<void> apply(const TriangulateMesh& command) {
@@ -1256,6 +1282,32 @@ struct Project::State::Draft {
         }
         return follow_character_weights(command.mesh);
     }
+    [[nodiscard]] ProjectResult<void> apply(const EditMeshEdges& command) {
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        if (command.add.empty() && command.remove.empty()) return fail(empty_transaction, "Mesh edge edit is empty");
+        const auto sorted = [](std::array<MeshVertexId, 2> edge) {
+            std::ranges::sort(edge);
+            return edge;
+        };
+        for (const auto& edge : command.remove)
+            if (!std::erase(mesh->edges, sorted(edge))) return fail(invalid_reference, "Mesh edge to remove does not exist");
+        for (const auto& edge : command.add) {
+            for (const auto id : edge)
+                if (std::ranges::find(mesh->vertices, id, &MeshVertex::id) == mesh->vertices.end())
+                    return fail(invalid_reference, "Mesh edge endpoints are invalid");
+            if (edge[0] == edge[1]) return fail(invalid_reference, "Mesh edge endpoints are invalid");
+            if (std::ranges::contains(mesh->edges, sorted(edge))) return fail(duplicate, "This edge is already there");
+            const auto sides = std::ranges::count_if(mesh->triangles, [&](const MeshTriangle& face) {
+                return std::ranges::contains(face.vertices, edge[0]) && std::ranges::contains(face.vertices, edge[1]);
+            });
+            if (sides == 1) return fail(duplicate, "This edge is part of the outline");
+            mesh->edges.push_back(sorted(edge));
+        }
+        if (auto refreshed = refresh_faces(*mesh, MeshDefinition{*mesh}); !refreshed) return refreshed;
+        if (auto applied = apply(UpdateRig{command.mesh, std::move(*mesh)}, true); !applied) return applied;
+        return follow_character_weights(command.mesh);
+    }
     [[nodiscard]] ProjectResult<void> apply(const SplitMeshEdge& command) {
         const auto record = object(command.mesh);
         const auto source = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
@@ -1303,6 +1355,14 @@ struct Project::State::Draft {
         if (new_faces.empty())
             return fail(invalid_reference, "No face contains the requested mesh edge");
         updated.triangles.insert(updated.triangles.end(), new_faces.begin(), new_faces.end());
+        // Both halves of an own edge stay own edges.
+        const auto own = std::ranges::find_if(updated.edges, [&](const auto& edge) {
+            return edge == std::array{command.first, command.second} || edge == std::array{command.second, command.first};
+        });
+        if (own != updated.edges.end()) {
+            *own = {command.first, midpoint};
+            updated.edges.push_back({command.second, midpoint});
+        }
         if (command.refresh)
             if (auto refreshed = refresh_faces(updated, MeshDefinition{updated}); !refreshed) return refreshed;
         if (auto applied = apply(UpdateRig{command.mesh, std::move(updated)}, true); !applied) return applied;

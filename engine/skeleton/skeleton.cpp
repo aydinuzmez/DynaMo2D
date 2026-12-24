@@ -550,6 +550,12 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             for (const auto& bone : mesh.bones)
                 if (kind(bone.id) != 2 || owner(bone.id) != r.parent)
                     return error(invalid_reference, "Mesh bind bones must belong to the same skeleton");
+            std::set<std::array<MeshVertexId, 2>> edges;
+            for (const auto& edge : mesh.edges)
+                if (!(edge[0] < edge[1]) || !edges.insert(edge).second || std::ranges::any_of(edge, [&](MeshVertexId id) {
+                        return std::ranges::find(mesh.vertices, id, &MeshVertex::id) == mesh.vertices.end();
+                    }))
+                    return error(malformed, "Invalid mesh edge");
             std::set<std::uint64_t> operations;
             std::set<DeformerKind> unique;
             for (const auto& operation : mesh.stack) {
