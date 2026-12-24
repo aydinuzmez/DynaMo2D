@@ -277,20 +277,17 @@ class RigControls {
         tree_ = authoring_tree;
         tree_->setAccessibleName("Project hierarchy");
         tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind"), QStringLiteral("Keys"), QString{}});
-        tree_->header()->setSectionResizeMode(2, QHeaderView::Fixed);
-        tree_->header()->resizeSection(2, 72);
-        tree_->setColumnHidden(2, true);
+        tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind"), QString{}});
         tree_->header()->setStretchLastSection(false);
         tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         // Icons and tooltips name the type. The hidden text still serves search and the type filter.
         tree_->setColumnHidden(1, true);
         tree_->header()->setMinimumSectionSize(20);
-        tree_->header()->setSectionResizeMode(3, QHeaderView::Fixed);
-        tree_->header()->resizeSection(3, 24);
-        tree_->header()->moveSection(3, 0);
-        tree_->headerItem()->setData(3, Qt::AccessibleTextRole, "Visibility");
+        tree_->header()->setSectionResizeMode(eye_column, QHeaderView::Fixed);
+        tree_->header()->resizeSection(eye_column, 24);
+        tree_->header()->moveSection(eye_column, 0);
+        tree_->headerItem()->setData(eye_column, Qt::AccessibleTextRole, "Visibility");
         tree_->setHeaderHidden(true);
         tree_->setIconSize({16, 16});
         tree_->setItemDelegate(new QuietRows(*authoring_tree, animating_));
@@ -336,10 +333,9 @@ class RigControls {
         const auto reserve_name_column = [tree = tree_] {
             constexpr int name_minimum = 120;
             const auto* header = tree->header();
-            const auto kind = header->sectionSize(3);
-            const auto keys = tree->isColumnHidden(2) ? 0 : header->sectionSize(2);
+            const auto eye = header->sectionSize(eye_column);
             const auto frame_and_scrollbar = tree->verticalScrollBar()->sizeHint().width() + 2 * tree->frameWidth();
-            tree->setMinimumWidth(name_minimum + kind + keys + frame_and_scrollbar);
+            tree->setMinimumWidth(name_minimum + eye + frame_and_scrollbar);
         };
         QObject::connect(tree_->header(), &QHeaderView::sectionResized, tree_,
                          [reserve_name_column](int column, int, int) {
@@ -1211,22 +1207,20 @@ class RigControls {
             project.object(bone) != setup || !keyed_here_(bone, AnimationChannel::translation_x))
             return fail(__LINE__);
         refresh();
-        if (tree_->isColumnHidden(2) || !items_.at(bone)->toolTip(2).contains("Translate X (key at playhead)") ||
+        if (!keyed_here_(bone, AnimationChannel::translation_x) ||
             !scrub_labels_[0]->text().endsWith(QStringLiteral("◆")) ||
             !actions_.invoke("animation.next_frame")) return fail(__LINE__);
         refresh();
-        if (keyed_here_(bone, AnimationChannel::translation_x) ||
-            items_.at(bone)->toolTip(2).contains("Translate X (key at playhead)")) return fail(__LINE__);
+        if (keyed_here_(bone, AnimationChannel::translation_x)) return fail(__LINE__);
         const auto alternate = other->created_objects.front();
         for (std::size_t attempts = 0; attempts < project.children().size(); ++attempts) {
             if (!actions_.invoke("animation.next_clip")) return fail(__LINE__);
             refresh();
-            if (items_.at(alternate)->text(2) == "Active") break;
+            if (tree_clip_ && tree_clip_->id() == alternate) break;
         }
-        if (items_.at(alternate)->text(2) != "Active" ||
-            !items_.at(bone)->text(2).isEmpty() || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        if (!tree_clip_ || tree_clip_->id() != alternate || tree_keys_.authored().contains(bone) || !actions_.invoke("animation.mode")) return fail(__LINE__);
         refresh();
-        if (!tree_->isColumnHidden(2) || !project.validate() ||
+        if (short_list_rig_ || !project.validate() ||
             !viewport_.save_project(viewport_.project_path())) return fail(__LINE__);
         qInfo("Integration verified Create, transforms, topology, FFD, constraints, linked previews, key indicators and save");
         return true;
@@ -1787,13 +1781,13 @@ class RigControls {
         tree_->doItemsLayout();
         const auto revision = project.revision();
         const auto visible = [&] { return std::get<BoneDefinition>(project.object(ids[2])->rig).visible; };
-        click({tree_->columnViewportPosition(3) + tree_->columnWidth(3) / 2,
+        click({tree_->columnViewportPosition(eye_column) + tree_->columnWidth(eye_column) / 2,
                tree_->visualItemRect(items_.at(ids[2])).center().y()});
         if (visible() || project.revision() != revision + 1 || viewport_.selected_object() != ids[0] ||
-            items_.at(ids[2])->toolTip(3) != "Show") return fail(__LINE__);
+            items_.at(ids[2])->toolTip(eye_column) != "Show") return fail(__LINE__);
         if (!project.undo() || !visible()) return fail(__LINE__);
         refresh();
-        if (items_.at(ids[2])->toolTip(3) != "Hide") return fail(__LINE__);
+        if (items_.at(ids[2])->toolTip(eye_column) != "Hide") return fail(__LINE__);
         // Clicking a folder selects no object and keeps the row menu away.
         click(tree_->visualItemRect(folder).center());
         if (viewport_.selected_objects().size() > 1 || (viewport_.selected_object() && viewport_.selected_object() != ids[0]))
@@ -1906,6 +1900,115 @@ class RigControls {
         return true;
     }
 
+    /// Animate lists the rig of the open clip with its bones, constraints and controls. Search still finds everything.
+    bool exercise_short_list() {
+        const auto fail = [](int line) { qWarning() << "Short Animate list failed" << line; return false; };
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto pictures = project.execute(std::array<ProjectCommand, 2>{RegisterAsset{"one.png", {}}, RegisterAsset{"two.png", {}}});
+        if (!pictures) return fail(__LINE__);
+        const auto ref = [](std::size_t index) { return rig_transaction_ref(index); };
+        const auto made = project.execute(std::array<ProjectCommand, 11>{
+            CreateObject{"Actor", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Arm", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Hand", ref(1), {}, {}, BoneDefinition{}},
+            CreateObject{"Arm slot", ref(1), {}, {}, SlotDefinition{.key = "one"}},
+            CreateObject{"Arm art", ref(3), {}, pictures->created_assets[0], RegionDefinition{.dimensions = {4, 4}}},
+            CreateObject{"Actor skin", ref(0), {}, {}, SkinDefinition{false, {{ref(3), "one", ref(4)}}}},
+            CreateObject{"Smile", ref(0), {}, {}, ControlDefinition{}},
+            CreateObject{"Other", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Other bone", ref(7), {}, {}, BoneDefinition{}},
+            CreateObject{"Actor link", {}, {}, {}, CharacterDefinition{ref(0), {}, {}}},
+            CreateObject{"Hand rule", ref(0), {}, {}, ConstraintDefinition{.kind = ConstraintKind::transform, .bone = ref(2), .target = ref(1)}}});
+        if (!made) return fail(__LINE__);
+        const auto& ids = made->created_objects;
+        const auto actor = ids[0], arm = ids[1], hand = ids[2], slot = ids[3], art = ids[4], skin = ids[5], control = ids[6],
+                   other = ids[7], other_bone = ids[8], link = ids[9], rule = ids[10];
+        const auto clip_of = [](ObjectId rig, ObjectId bone) {
+            AnimationDefinition clip{rig, 48000, 24};
+            clip.tracks = {{bone, AnimationChannel::rotation, {{1, 0, 0.0}}}};
+            return clip;
+        };
+        const auto clips = project.execute(std::array<ProjectCommand, 2>{
+            CreateObject{"Actor clip", {}, {}, {}, clip_of(actor, arm)},
+            CreateObject{"Other clip", {}, {}, {}, clip_of(other, other_bone)}});
+        if (!clips) return fail(__LINE__);
+        const auto synchronize = [&] { property_animation_->refresh(); refresh(); };
+        const auto listed = [&](std::vector<ObjectId> expected) {
+            std::ranges::sort(expected);
+            std::vector<ObjectId> shown;
+            for (const auto& [id, item] : items_)
+                if (const QTreeWidgetItem* row = item; true) {
+                    while (row && !row->isHidden()) row = row->parent();
+                    if (!row) shown.push_back(id);
+                }
+            std::ranges::sort(shown);
+            return shown == expected;
+        };
+        const auto folder_shown = [&](ObjectId owner, int type) {
+            const auto folder = folders_.find({owner, type});
+            return folder != folders_.end() && !folder->second->isHidden();
+        };
+        std::vector<ObjectId> all(ids.begin(), ids.end());
+        all.insert(all.end(), clips->created_objects.begin(), clips->created_objects.end());
+        const std::vector short_rows{actor, arm, hand, control, rule};
+        viewport_.select_object(slot);
+        synchronize();
+        if (!listed(all) || !images_folder() || images_folder()->isHidden()) return fail(__LINE__);
+        items_.at(arm)->setExpanded(false);
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        synchronize();
+        // The slot stays selected without a row, and its closed bone does not open.
+        if (!listed(short_rows) || !images_folder()->isHidden() || !folder_shown(actor, 0) || !folder_shown(actor, 1) ||
+            folder_shown(actor, 2) || viewport_.selected_object() != slot || tree_->currentItem() || items_.at(arm)->isExpanded() ||
+            !selection_notice_->isHidden()) return fail(__LINE__);
+        viewport_.select_object(hand);
+        synchronize();
+        if (tree_->currentItem() != items_.at(hand) || !items_.at(arm)->isExpanded()) return fail(__LINE__);
+        // Search and the type filter look through the whole project, and the short list returns after them.
+        search_->setText("Arm art");
+        if (items_.at(art)->isHidden() || items_.at(slot)->isHidden() || selection_notice_->isHidden()) return fail(__LINE__);
+        search_->setText("Other bone");
+        if (items_.at(other_bone)->isHidden() || items_.at(other)->isHidden()) return fail(__LINE__);
+        search_->clear();
+        kind_filter_->setCurrentText("Skin");
+        if (items_.at(skin)->isHidden()) return fail(__LINE__);
+        kind_filter_->setCurrentIndex(0);
+        if (!listed(short_rows) || !selection_notice_->isHidden()) return fail(__LINE__);
+        // New rows follow the same rule.
+        const auto added = project.execute(std::array<ProjectCommand, 2>{
+            CreateObject{"Late bone", hand, {}, {}, BoneDefinition{}}, CreateObject{"Late slot", hand, {}, {}, SlotDefinition{}}});
+        if (!added) return fail(__LINE__);
+        synchronize();
+        auto with_late = short_rows;
+        with_late.push_back(added->created_objects[0]);
+        if (!listed(with_late) || !project.undo()) return fail(__LINE__);
+        synchronize();
+        // An open question shows everything, because the answer can be any row.
+        pick_bar_->open_image("Pick an image.", [](AssetId) { return QString{}; });
+        synchronize();
+        if (!listed(all) || images_folder()->isHidden()) return fail(__LINE__);
+        pick_bar_->cancel();
+        synchronize();
+        if (!listed(short_rows)) return fail(__LINE__);
+        // The clip decides which rig is listed.
+        for (int step = 0; step < 2 && short_list_rig_ != other; ++step) {
+            if (!actions_.invoke("animation.next_clip")) return fail(__LINE__);
+            synchronize();
+        }
+        if (!listed({other, other_bone})) return fail(__LINE__);
+        // Other tabs list the whole project, with the selected row.
+        viewport_.select_object(art);
+        synchronize();
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        synchronize();
+        if (!listed(all) || tree_->currentItem() != items_.at(art) || items_.at(link)->isHidden() || images_folder()->isHidden())
+            return fail(__LINE__);
+        qInfo("Short Animate list verified rows, folders, selection, search, new rows, questions, clips and the other tabs");
+        return true;
+    }
+
     bool exercise_mode_tree() {
         const auto fail = [](int line) { qWarning() << "Mode-aware Tree workflow failed" << line; return false; };
         // Establish native keyboard focus before creating the fixture document.
@@ -1962,24 +2065,32 @@ class RigControls {
             QCoreApplication::processEvents();
             const auto* header = tree_->header();
             const auto name = header->sectionSize(0);
-            const auto eye = header->sectionSize(3);
-            const auto keys = header->sectionSize(2);
+            const auto eye = header->sectionSize(eye_column);
             const auto name_rect = tree_->visualItemRect(row);
             const bool readable = header->sectionResizeMode(0) == QHeaderView::Stretch &&
                 tree_->isColumnHidden(1) && row->toolTip(0).startsWith(row->text(1)) && !row->icon(0).isNull() &&
-                header->visualIndex(3) == 0 && header->sectionResizeMode(2) == QHeaderView::Fixed &&
-                name >= 120 && eye == 24 && keys == (animate ? 72 : 0) &&
-                tree_->minimumWidth() >= 120 + eye + keys + tree_->verticalScrollBar()->sizeHint().width() +
+                header->visualIndex(eye_column) == 0 && header->count() == 3 && name >= 120 && eye == 24 &&
+                tree_->minimumWidth() >= 120 + eye + tree_->verticalScrollBar()->sizeHint().width() +
                     2 * tree_->frameWidth() &&
                 name_rect.isValid() && name_rect.left() < eye + name;
             qInfo() << "Native Rig Hierarchy columns" << (animate ? "Animate" : "Setup")
-                    << "Name" << name << "Eye" << eye << "Keys" << keys
+                    << "Name" << name << "Eye" << eye
                     << "dock" << hierarchy_dock->width() << "minimum" << tree_->minimumWidth()
                     << "nested item x" << name_rect.left();
             window_.resizeDocks({hierarchy_dock}, {previous_width}, Qt::Horizontal);
             return readable;
         };
-        if (!std::ranges::equal(viewport_.selected_objects(), expected) || !tree_->isColumnHidden(2) ||
+        // The channels with keys of an object, at the playhead and in the whole clip.
+        using KeyCount = std::pair<std::size_t, std::size_t>;
+        const auto keys = [&](ObjectId object) {
+            const auto count = [&](const TreeKeyState::Rows& rows) {
+                const auto found = rows.find(object);
+                return found == rows.end() ? std::size_t{} : found->second.size();
+            };
+            return KeyCount{count(tree_keys_.at(tree_key_tick_)), count(tree_keys_.authored())};
+        };
+        const auto active = [&](ObjectId clip) { return tree_clip_ && tree_clip_->id() == clip; };
+        if (!std::ranges::equal(viewport_.selected_objects(), expected) ||
             !readable_columns(false)) return fail(__LINE__);
         const auto selection_context = [&](bool animate, ObjectId character) {
             const bool viewport_matches = viewport_.selected_object() == parent &&
@@ -2051,13 +2162,12 @@ class RigControls {
         synchronize();
         if (!selection_context(true, created[2]) || !reveal_check()) return fail(__LINE__);
         qInfo("Native Hierarchy Reveal Selection preserves Animate selection and history");
-        if (!readable_columns(true) || tree_->isColumnHidden(2) || row->text(2) != "2 / 2" || !row->toolTip(2).contains("key at playhead") ||
-            items_.at(created[0])->text(2) != "Active" || tree_->currentItem() != parent_row ||
+        if (!readable_columns(true) || keys(bone) != KeyCount{2, 2} || !active(created[0]) || tree_->currentItem() != parent_row ||
             !std::ranges::equal(viewport_.selected_objects(), expected) || !parent_row->isExpanded())
             return fail(__LINE__);
         if (!actions_.invoke("animation.next_frame")) return fail(__LINE__);
         synchronize();
-        if (row->text(2) != "1 / 2" || items_.at(bone) != row) return fail(__LINE__);
+        if (keys(bone) != KeyCount{1, 2} || items_.at(bone) != row) return fail(__LINE__);
         search_->setText("Other parent");
         if (!row->isHidden() || !std::ranges::equal(viewport_.selected_objects(), expected)) return fail(__LINE__);
         const EditAnimationKeys edit{created[0], {
@@ -2066,20 +2176,19 @@ class RigControls {
             {bone, AnimationChannel::translation_y, 4, AnimationKey{4, 2000, 7.0}}}};
         if (!project.execute(edit)) return fail(__LINE__);
         synchronize();
-        if (row->text(2) != "1 / 2" || row->toolTip(2).contains("Rotation") ||
-            !row->toolTip(2).contains("Translate Y (key at playhead)") || !project.undo())
+        const auto rotation = [&] { return std::ranges::contains(tree_keys_.authored().at(bone), AnimationChannel::rotation); };
+        if (keys(bone) != KeyCount{1, 2} || rotation() || !project.undo())
             return fail(__LINE__);
         synchronize();
-        if (!row->toolTip(2).contains("Rotation") || !project.redo()) return fail(__LINE__);
+        if (!rotation() || !project.redo()) return fail(__LINE__);
         synchronize();
-        if (row->toolTip(2).contains("Rotation")) return fail(__LINE__);
+        if (rotation()) return fail(__LINE__);
         search_->clear();
         viewport_.preview_character(created[3]);
         viewport_.select_objects({parent, bone});
         if (!actions_.invoke("animation.next_clip")) return fail(__LINE__);
         synchronize();
-        if (!row->text(2).isEmpty() || parent_row->text(2) != "1 / 1" ||
-            items_.at(created[1])->text(2) != "Active" || viewport_.previewed_character() != created[3] ||
+        if (keys(bone).second || keys(parent) != KeyCount{1, 1} || !active(created[1]) || viewport_.previewed_character() != created[3] ||
             !std::ranges::equal(viewport_.selected_objects(), expected))
             return fail(__LINE__);
         const auto parent_transform = viewport_.authoring_transform(parent);
@@ -2097,7 +2206,7 @@ class RigControls {
         const auto added = temporary->created_objects.front();
         if (!items_.contains(added) || !project.execute(ReparentObject{bone, other, ReparentMode::preserve_world}) ||
             items_.at(bone) != row || row->parent() != items_.at(other) ||
-            !project.execute(DeleteObject{added}) || items_.contains(added) || !tree_->isColumnHidden(2))
+            !project.execute(DeleteObject{added}) || items_.contains(added))
             return fail(__LINE__);
         synchronize();
         if (!row->isSelected() || tree_->currentItem() != parent_row ||
@@ -2110,9 +2219,10 @@ class RigControls {
         if (items_.at(bone)->parent() != items_.at(other) || !actions_.invoke("animation.mode"))
             return fail(__LINE__);
         synchronize();
-        if (items_.at(bone)->text(2) != "1 / 2" || !actions_.invoke("animation.mode"))
+        if (keys(bone) != KeyCount{1, 2} || !actions_.invoke("animation.mode"))
             return fail(__LINE__);
         qInfo("Native mode-aware Tree verified clip and key edits, linked selection, filtering and reopen");
+        if (!exercise_short_list()) return fail(__LINE__);
         return !qEnvironmentVariableIsSet("DYNAMO_MEASURE_TREE_KEYS") || measure_tree_keys();
     }
 
@@ -9304,7 +9414,7 @@ class RigControls {
                 }
                 if (!resequence.empty()) inspected_revision_ = 0;
                 revision_ = change.revision;
-                if (kind_filter_->currentIndex() || !search_->text().isEmpty()) filter();
+                if (filtering() || (short_list_rig_ && (!resequence.empty() || !insertions.empty() || !removals.empty()))) filter();
             });
             needs_rebuild_ = true;
         }
@@ -9357,6 +9467,7 @@ class RigControls {
         refresh_images(rebuilt);
         refresh_control_selection(project, rebuilt);
         refresh_tree_keys(rebuilt);
+        update_short_list();
         const auto animate = animating_();
         const auto stack_selection = viewport_.selected_stack_stage();
         const bool posed = viewport_.authoring_pose();
@@ -9403,7 +9514,10 @@ class RigControls {
             hierarchy_selection_dirty_ = false;
             follow_selected_image(selected_ids);
             tree_->clearSelection();
-            tree_->setCurrentItem(items_.contains(id) ? items_.at(id) : nullptr, 0, QItemSelectionModel::NoUpdate);
+            // A row that the short list leaves out must not open its parents.
+            const auto current = items_.find(id);
+            const bool listed = current != items_.end() && (filtering() || in_short_list(*current->second));
+            tree_->setCurrentItem(listed ? current->second : nullptr, 0, QItemSelectionModel::NoUpdate);
             for (const auto selected_id : selected_ids)
                 if (const auto row = items_.find(selected_id); row != items_.end())
                     row->second->setSelected(true);
@@ -12143,6 +12257,8 @@ class RigControls {
     }
 
     enum class DropPosition { above, onto, below };
+    /// The tree has the name, the hidden type and the eye, which is drawn first.
+    static constexpr int eye_column = 2;
     /// A short dim text at the end of a hierarchy row.
     static constexpr int note_role = Qt::UserRole + 6;
     /// 2 on the row of an object that was put away, 1 on the rows it took along.
@@ -12310,9 +12426,9 @@ class RigControls {
                 event->accept();
                 return;
             }
-            if (event->button() == Qt::LeftButton && item && columnAt(at.x()) == 3) {
+            if (event->button() == Qt::LeftButton && item && columnAt(at.x()) == eye_column) {
                 // The eye never changes the selection.
-                if (item->data(3, Qt::UserRole).toInt()) toggle_visibility(item_id(*item));
+                if (item->data(eye_column, Qt::UserRole).toInt()) toggle_visibility(item_id(*item));
                 event->accept();
                 return;
             }
@@ -12349,7 +12465,7 @@ class RigControls {
                 event->accept();
                 return;
             }
-            if (columnAt(event->position().toPoint().x()) == 3) mousePressEvent(event);
+            if (columnAt(event->position().toPoint().x()) == eye_column) mousePressEvent(event);
             else QTreeWidget::mouseDoubleClickEvent(event);
         }
         void startDrag(Qt::DropActions) override {
@@ -12510,7 +12626,7 @@ class RigControls {
         void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
             QStyledItemDelegate::initStyleOption(option, index);
             const bool lit = option->state & (QStyle::State_MouseOver | QStyle::State_Selected);
-            if (index.column() == 3) {
+            if (index.column() == eye_column) {
                 // Animate cannot change the setup, so it only tells what is hidden there.
                 if (index.data(Qt::UserRole).toInt() != 2 && (!lit || animating_())) option->icon = {};
                 return;
@@ -12582,9 +12698,9 @@ class RigControls {
         return actions_.invoke("animation.mode");
     }
 
+    /// Marks the keyed controls in the Rig Controls list. The Animation panel shows the keys of everything else.
     void refresh_tree_keys(bool rebuilt) {
         const bool animate = animating_();
-        if (tree_->isColumnHidden(2) == animate) tree_->setColumnHidden(2, !animate);
         auto clip = property_animation_ ? property_animation_->hierarchy_clip() : nullptr;
         const auto tick = viewport_.authoring_tick();
         const auto update = [&](ObjectId id, const TreeKeyState::Channels* authored,
@@ -12597,25 +12713,9 @@ class RigControls {
                 control->second->setData(Qt::UserRole + 3, state);
                 update_control_key_label(*control->second);
             }
-            const auto row = items_.find(id);
-            if (row == items_.end()) return;
-            QStringList lines;
-            if (authored) {
-                for (const auto channel : *authored) {
-                    auto label = QString::fromLatin1(animation_channel_info(channel).label);
-                    if (keyed && std::ranges::find(*keyed, channel) != keyed->end())
-                        label += QStringLiteral(" (key at playhead)");
-                    lines.append(label);
-                }
-            }
-            row->second->setText(2, authored ? QStringLiteral("%1 / %2")
-                .arg(keyed ? keyed->size() : 0).arg(authored->size()) : QString{});
-            row->second->setToolTip(2, lines.join(QLatin1Char('\n')));
         };
         if (rebuilt || clip != tree_clip_) {
             auto previous = std::move(tree_keys_);
-            if (tree_clip_ && (!clip || tree_clip_->id() != clip->id()))
-                update(tree_clip_->id(), nullptr, nullptr);
             tree_clip_ = std::move(clip);
             tree_keys_.assign(tree_clip_ ? &tree_clip_->clip() : nullptr);
             for (const auto& [id, channels] : previous.authored()) {
@@ -12626,14 +12726,6 @@ class RigControls {
             for (const auto& [id, channels] : tree_keys_.authored()) {
                 const auto here = keyed.find(id);
                 update(id, &channels, here == keyed.end() ? nullptr : &here->second);
-            }
-            if (tree_clip_) {
-                const auto source = viewport_.document().object(tree_clip_->clip().rig);
-                const auto owner = source ? QString::fromStdString(source->name) : QString{};
-                if (const auto row = items_.find(tree_clip_->id()); row != items_.end()) {
-                    row->second->setText(2, "Active");
-                    row->second->setToolTip(2, QStringLiteral("Active animation clip\nSource rig: %1").arg(owner));
-                }
             }
         } else if (tick != tree_key_tick_) {
             const auto& keyed = tree_keys_.at(tick);
@@ -13299,7 +13391,7 @@ class RigControls {
             folder->setExpanded(expanded);
             pictures_pending_ = true;
         }
-        if (kind_filter_->currentIndex() || !search_->text().isEmpty()) filter();
+        if (filtering() || short_list_rig_) filter();
     }
     /// Pictures load one at a time and only for an open folder, so many images do not hold up the editor.
     void load_next_picture() {
@@ -13710,10 +13802,10 @@ class RigControls {
         item.setIcon(0, ui::hierarchy_icon(record.rig.index(), bone ? bone->display_rgb : 0));
         auto definition = record.rig;
         const auto* visible = visibility(definition);
-        item.setData(3, Qt::UserRole, visible ? *visible ? 1 : 2 : 0);
-        item.setIcon(3, visible ? ui::hierarchy_eye_icon(*visible, true) : QIcon{});
-        item.setData(3, Qt::AccessibleTextRole, visible ? *visible ? "Visible" : "Hidden" : "");
-        item.setToolTip(3, visible ? *visible ? "Hide" : "Show" : "");
+        item.setData(eye_column, Qt::UserRole, visible ? *visible ? 1 : 2 : 0);
+        item.setIcon(eye_column, visible ? ui::hierarchy_eye_icon(*visible, true) : QIcon{});
+        item.setData(eye_column, Qt::AccessibleTextRole, visible ? *visible ? "Visible" : "Hidden" : "");
+        item.setToolTip(eye_column, visible ? *visible ? "Hide" : "Show" : "");
         item.setForeground(0, visible && !*visible ? QBrush(QColor(0x7d, 0x89, 0x98)) : QBrush{});
     }
     /// What Put Away acts on: the selected bones, slots, objects and rigs. Artwork stands for its slot, so that a later
@@ -13889,11 +13981,46 @@ class RigControls {
             }
         }
     }
+    /// Whether a search or a type filter chooses the rows. Both look through the whole project, in every tab.
+    bool filtering() const { return kind_filter_->currentIndex() || !search_->text().trimmed().isEmpty(); }
+    /// Animate lists only what an animator picks: the rig of the open clip with its bones, constraints and controls. Slots
+    /// and images are at the top of the Inspector, and other tabs list the whole project.
+    bool in_short_list(const QTreeWidgetItem& item) const {
+        const auto rig = items_.find(short_list_rig_);
+        if (!short_list_rig_ || rig == items_.end()) return true;
+        for (const auto* row = rig->second; row; row = row->parent())
+            if (row == &item) return true;
+        if (image_id(item)) return false;
+        for (const auto* parent = item.parent(); parent != rig->second; parent = parent->parent())
+            if (!parent) return false;
+        if (is_folder(item)) {
+            const auto kind = folder_types[static_cast<std::size_t>(item.data(0, Qt::UserRole + 2).toInt())].name;
+            return kind == std::string_view{"Constraints"} || kind == std::string_view{"Controls"};
+        }
+        const auto kind = item.text(1);
+        return kind == QLatin1String("Bone") || kind == QLatin1String("Constraint") || kind == QLatin1String("Rig control") ||
+            kind == QLatin1String("Driven parameter");
+    }
+    /// Follows the open clip. The list is complete again outside Animate and while the editor asks for an object or image.
+    void update_short_list() {
+        const auto clip = animating_() && property_animation_ && pick_bar_->isHidden() ? property_animation_->hierarchy_clip() : nullptr;
+        const auto rig = clip ? clip->clip().rig : ObjectId{};
+        if (rig == short_list_rig_) return;
+        if (!short_list_rig_) full_list_scroll_ = tree_->verticalScrollBar()->value();
+        const bool complete = !rig;
+        short_list_rig_ = rig;
+        if (!filtering()) {
+            filter();
+            tree_->doItemsLayout();
+            if (complete) tree_->verticalScrollBar()->setValue(full_list_scroll_);
+        }
+        hierarchy_selection_dirty_ = true;
+    }
     void update_selection_visibility() {
         const auto selection = viewport_.selected_objects();
         const auto hidden = std::ranges::count_if(selection, [&](ObjectId id) {
             const auto item = items_.find(id);
-            return item != items_.end() && item->second->isHidden();
+            return item != items_.end() && item->second->isHidden() && in_short_list(*item->second);
         });
         const auto count = static_cast<qlonglong>(selection.size());
         const auto summary = selection.size() == 1 ? QStringLiteral("1 object selected")
@@ -13942,7 +14069,7 @@ class RigControls {
         search_matches_.clear();
         if (!active) {
             for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
-                (*it)->setHidden(false);
+                if (const bool hidden = !in_short_list(**it); hidden != (*it)->isHidden()) (*it)->setHidden(hidden);
                 if (filter_expansion_) (*it)->setExpanded(filter_expansion_->contains(row_key(**it)));
             }
             if (filter_expansion_) tree_->verticalScrollBar()->setValue(filter_scroll_);
@@ -14992,6 +15119,7 @@ class RigControls {
         pick_bar_->open_image(request + QStringLiteral(" Double-click it in the Images folder."), pick);
         search_->clear();
         kind_filter_->setCurrentIndex(0);
+        update_short_list();
         if (auto* dock = window_.findChild<QDockWidget*>("hierarchy")) {
             dock->show();
             dock->raise();
@@ -15690,6 +15818,9 @@ class RigControls {
     std::shared_ptr<const CompiledAnimation> tree_clip_;
     AnimationTick tree_key_tick_{};
     bool hierarchy_selection_dirty_{};
+    /// The rig that the list is limited to in Animate, and where the complete list was scrolled to.
+    ObjectId short_list_rig_{};
+    int full_list_scroll_{};
     /// The single-image slot that a selection opened, not the user.
     ObjectId opened_slot_;
     QObject connection_context_;

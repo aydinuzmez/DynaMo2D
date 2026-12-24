@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Animate lists only the bones, constraints and controls of the open clip's rig. Search still finds everything, and the other tabs list the whole project.
+- The hierarchy no longer counts keys in Animate. The Animation panel shows them.
 - The Animation list follows the selection. It scrolls to the selected part and marks its row in blue, in the list and beside its keys.
 - The ruler, the summary row and the playback buttons stay at the top of the Dopesheet while its rows scroll.
 - A bone shows all its slots at the top of the Inspector, and artwork shows its own, with small pictures of the images and the draw order. One click changes the image and keeps the selection, also as a key in Animate.

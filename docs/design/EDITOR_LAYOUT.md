@@ -142,13 +142,18 @@ counts several, and its × brings all back. **Put Away Others** keeps only the s
 This is a view state. It is never saved, exported or undoable, and another project starts without it. H is a different command,
 **Hide in Setup**, which changes the project.
 
-### Next steps of the calm hierarchy
+### Animate
 
-Accepted after an animator and a designer review that used the editor. Planned work, not implemented:
+Animate lists only what an animator picks: the rig of the open clip with its bones, constraints and controls. Slots and
+images are at the top of Properties, and the Animation panel marks the selected part and shows its keys, so the list has no
+key counts. A selected slot or image has no row here, and its closed bone stays closed.
 
-- **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
-  the Animation panel shows the same. The slots in Properties and the selected row in the Animation panel replace what it
-  removes, and both are implemented.
+- Search and the type filter still look through the whole project.
+- Another clip lists its own rig. Without a clip, or while the editor asks for an object or image, the list is complete.
+- Other tabs list the whole project and return to their scroll position.
+
+The Rig Controls list still marks controls with keys. This completes the calm hierarchy that an animator and a designer
+agreed on after using the editor.
 
 Implemented under [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313): colored type icons
 (`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand commands, and folders for
