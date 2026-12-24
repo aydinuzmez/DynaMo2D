@@ -328,6 +328,13 @@ class RigControls {
             const auto* folder = images_folder();
             if (pictures_pending_ && folder && folder->isExpanded() && !image_loader_->isActive()) image_loader_->start(0);
         };
+        authoring_tree->hovered = [this](const QTreeWidgetItem* item) { point_at_row(item); };
+        point_delay_ = new QTimer(tree_);
+        point_delay_->setSingleShot(true);
+        point_delay_->setInterval(120);
+        QObject::connect(point_delay_, &QTimer::timeout, tree_, [this] { viewport_.point_at(parts_of(pointed_row_)); });
+        // The rows move under a pointer that stays.
+        QObject::connect(tree_->verticalScrollBar(), &QScrollBar::valueChanged, tree_, [this] { point_at_row(nullptr); });
         tree_->setIndentation(12);
         tree_->setTextElideMode(Qt::ElideRight);
         const auto reserve_name_column = [tree = tree_] {
@@ -2044,6 +2051,86 @@ class RigControls {
         return true;
     }
 
+    /// The row under the pointer shows its parts on the character, and a part under the pointer lights its row.
+    bool exercise_hover_link() {
+        const auto fail = [](int line) { qWarning() << "Hierarchy hover link failed" << line; return false; };
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto picture = project.execute(RegisterAsset{"one.png", {}});
+        if (!picture) return fail(__LINE__);
+        const auto ref = [](std::size_t index) { return rig_transaction_ref(index); };
+        const auto made = project.execute(std::array<ProjectCommand, 6>{
+            CreateObject{"Actor", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Arm", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Hand", ref(1), {}, {}, BoneDefinition{}},
+            CreateObject{"Arm slot", ref(1), {}, {}, SlotDefinition{.key = "one"}},
+            CreateObject{"Arm art", ref(3), {}, picture->created_assets[0], RegionDefinition{.dimensions = {4, 4}}},
+            CreateObject{"Hand rule", ref(0), {}, {}, ConstraintDefinition{.kind = ConstraintKind::transform, .bone = ref(2), .target = ref(1)}}});
+        if (!made) return fail(__LINE__);
+        const auto& ids = made->created_objects;
+        const auto arm = ids[1], hand = ids[2], slot = ids[3], art = ids[4], rule = ids[5];
+        viewport_.select_object(hand);
+        refresh();
+        tree_->expandAll();
+        tree_->doItemsLayout();
+        const auto revision = project.revision();
+        auto* tree = static_cast<HierarchyTree*>(tree_);
+        const auto hover = [&](const QTreeWidgetItem* item) {
+            const auto at = item ? QPointF(tree_->visualItemRect(item).center()) : QPointF(-1, -1);
+            QHoverEvent event(item ? QEvent::HoverMove : QEvent::HoverLeave, at, tree_->viewport()->mapToGlobal(at), QPointF(-1, -1));
+            QCoreApplication::sendEvent(tree_->viewport(), &event);
+        };
+        const auto shows = [&](std::vector<ObjectId> expected) {
+            auto parts = viewport_.pointed_at();
+            std::ranges::sort(parts);
+            std::ranges::sort(expected);
+            return parts == expected;
+        };
+        // The first row waits, the next ones follow at once, and nothing stays when the pointer leaves.
+        tree_->scrollToItem(items_.at(arm));
+        hover(items_.at(arm));
+        if (!shows({}) || !point_delay_->isActive()) return fail(__LINE__);
+        hover(nullptr);
+        if (point_delay_->isActive() || !shows({})) return fail(__LINE__);
+        hover(items_.at(arm));
+        QEventLoop wait;
+        QTimer::singleShot(300, &wait, &QEventLoop::quit);
+        wait.exec();
+        if (!shows({arm})) return fail(__LINE__);
+        hover(items_.at(slot));
+        if (!shows({art})) return fail(__LINE__);
+        hover(items_.at(rule));
+        if (!shows({arm, hand})) return fail(__LINE__);
+        hover(folders_.at({ids[0], 0}));
+        if (!shows({})) return fail(__LINE__);
+        hover(nullptr);
+        if (viewport_.selected_object() != hand || project.revision() != revision) return fail(__LINE__);
+        // A closed or left out row lights the row above it, and the list neither opens nor scrolls.
+        if (shown_row(art) != items_.at(art) || shown_row({})) return fail(__LINE__);
+        items_.at(slot)->setExpanded(false);
+        if (shown_row(art) != items_.at(slot)) return fail(__LINE__);
+        items_.at(arm)->setExpanded(false);
+        if (shown_row(art) != items_.at(arm) || items_.at(arm)->isExpanded()) return fail(__LINE__);
+        items_.at(arm)->setExpanded(true);
+        items_.at(slot)->setHidden(true);
+        if (shown_row(art) != items_.at(arm)) return fail(__LINE__);
+        items_.at(slot)->setHidden(false);
+        const auto pixel = [&] {
+            const auto row = tree_->visualItemRect(items_.at(arm));
+            return tree_->viewport()->grab().toImage().pixelColor(
+                static_cast<int>((tree_->viewport()->width() - 4) * tree_->devicePixelRatioF()),
+                static_cast<int>(row.center().y() * tree_->devicePixelRatioF()));
+        };
+        const auto plain = pixel();
+        tree->light(items_.at(arm));
+        if (pixel() == plain) return fail(__LINE__);
+        tree->light(nullptr);
+        if (pixel() != plain) return fail(__LINE__);
+        qInfo("Hierarchy hover link verified rows, slots, constraints, folders, the wait, closed rows and the light");
+        return true;
+    }
+
     bool exercise_mode_tree() {
         const auto fail = [](int line) { qWarning() << "Mode-aware Tree workflow failed" << line; return false; };
         // Establish native keyboard focus before creating the fixture document.
@@ -2257,7 +2344,7 @@ class RigControls {
         if (keys(bone) != KeyCount{1, 2} || !actions_.invoke("animation.mode"))
             return fail(__LINE__);
         qInfo("Native mode-aware Tree verified clip and key edits, linked selection, filtering and reopen");
-        if (!exercise_short_list()) return fail(__LINE__);
+        if (!exercise_short_list() || !exercise_hover_link()) return fail(__LINE__);
         return !qEnvironmentVariableIsSet("DYNAMO_MEASURE_TREE_KEYS") || measure_tree_keys();
     }
 
@@ -9503,6 +9590,7 @@ class RigControls {
         refresh_control_selection(project, rebuilt);
         refresh_tree_keys(rebuilt);
         update_short_list();
+        follow_pointer();
         const auto animate = animating_();
         const auto stack_selection = viewport_.selected_stack_stage();
         const bool posed = viewport_.authoring_pose();
@@ -12407,6 +12495,16 @@ class RigControls {
         std::function<void(AssetId)> use_image;
         std::function<void()> painted;
         std::function<void(ObjectId)> bring_back;
+        /// The row under the pointer changed. Without a row, the item is null.
+        std::function<void(const QTreeWidgetItem*)> hovered;
+        /// Lights the row of the part under the pointer in the viewport.
+        void light(const QTreeWidgetItem* item) {
+            const auto index = item ? indexFromItem(item) : QModelIndex{};
+            if (index == lit_) return;
+            lit_ = index;
+            viewport()->update();
+        }
+        bool is_lit(const QModelIndex& index) const { return lit_.isValid() && index.siblingAtColumn(0) == lit_; }
         /// The grey text after a name: what tells it apart, and whether it is away.
         static QString row_note(const QModelIndex& index) {
             const auto note = index.data(note_role).toString();
@@ -12438,6 +12536,13 @@ class RigControls {
         }
 
       protected:
+        bool viewportEvent(QEvent* event) override {
+            if (event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverMove)
+                hovered(itemAt(static_cast<QHoverEvent*>(event)->position().toPoint()));
+            else if (event->type() == QEvent::HoverLeave || event->type() == QEvent::Leave || event->type() == QEvent::Hide || event->type() == QEvent::DragEnter)
+                hovered(nullptr);
+            return QTreeWidget::viewportEvent(event);
+        }
         void resizeEvent(QResizeEvent* event) override {
             // A tab with less room for the list keeps the selected row in it.
             const auto* item = currentItem();
@@ -12583,6 +12688,7 @@ class RigControls {
                 event->ignore();
         }
         void drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+            if (is_lit(index)) painter->fillRect(option.rect, QColor(0x2e, 0x36, 0x42));
             // An image is never selected as an object, but its row shows that it was clicked.
             if (const auto* item = itemFromIndex(index); item && item == currentItem() && image_id(*item)) {
                 auto color = palette().highlight().color();
@@ -12615,6 +12721,7 @@ class RigControls {
         }
 
       private:
+        QPersistentModelIndex lit_;
         void drag_image() {
             const auto* item = currentItem();
             const auto file = item ? image_file(image_id(*item)) : QString{};
@@ -12662,6 +12769,7 @@ class RigControls {
         void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
             QStyledItemDelegate::initStyleOption(option, index);
             const bool lit = option->state & (QStyle::State_MouseOver | QStyle::State_Selected);
+            const bool bright = lit || tree_.is_lit(index);
             if (index.column() == eye_column) {
                 // Animate cannot change the setup, so it only tells what is hidden there.
                 if (index.data(Qt::UserRole).toInt() != 2 && (!lit || animating_())) option->icon = {};
@@ -12675,7 +12783,7 @@ class RigControls {
             if (const auto note = HierarchyTree::row_note(index); !note.isEmpty())
                 option->text = tree_.short_name(index, note, option->rect.width(), option->state & QStyle::State_Selected);
             // A picture of an image is no type icon.
-            if (!lit && index.data(Qt::DecorationRole).typeId() == QMetaType::QIcon) option->icon = dim(option->icon);
+            if (!bright && index.data(Qt::DecorationRole).typeId() == QMetaType::QIcon) option->icon = dim(option->icon);
         }
 
       private:
@@ -14017,6 +14125,40 @@ class RigControls {
             }
         }
     }
+    /// The bones and images that a row stands for on the character. A constraint shows the bones it works with.
+    std::vector<ObjectId> parts_of(ObjectId id) const {
+        const auto record = id ? viewport_.document().object(id) : std::nullopt;
+        if (!record) return {};
+        if (std::holds_alternative<SlotDefinition>(record->rig)) return viewport_.document().children(id);
+        if (const auto* constraint = std::get_if<ConstraintDefinition>(&record->rig)) {
+            auto parts = constraint->path_bones;
+            for (const auto part : {constraint->bone, constraint->child, constraint->target})
+                if (part) parts.push_back(part);
+            return parts;
+        }
+        return {id};
+    }
+    /// Highlights the parts of a row on the character. A short wait keeps the character still while the pointer crosses the list.
+    void point_at_row(const QTreeWidgetItem* item) {
+        const auto id = item && !is_folder(*item) && !image_id(*item) ? item_id(*item) : ObjectId{};
+        if (id == pointed_row_) return;
+        pointed_row_ = id;
+        if (id && viewport_.pointed_at().empty()) return point_delay_->start();
+        point_delay_->stop();
+        viewport_.point_at(parts_of(id));
+    }
+    /// The row that shows an object without opening or scrolling anything: its own, or the closed row above it.
+    const QTreeWidgetItem* shown_row(ObjectId id) const {
+        const auto found = items_.find(id);
+        if (!id || found == items_.end()) return nullptr;
+        const QTreeWidgetItem* shown = found->second;
+        for (const auto* row = shown; row; row = row->parent()) {
+            if (row->isHidden()) shown = row->parent();
+            else if (row->parent() && !row->parent()->isExpanded()) shown = row->parent();
+        }
+        return shown && !is_folder(*shown) ? shown : nullptr;
+    }
+    void follow_pointer() { static_cast<HierarchyTree*>(tree_)->light(shown_row(viewport_.hovered_object())); }
     /// Whether a search or a type filter chooses the rows. Both look through the whole project, in every tab.
     bool filtering() const { return kind_filter_->currentIndex() || !search_->text().trimmed().isEmpty(); }
     /// Animate lists only what an animator picks: the rig of the open clip with its bones, constraints and controls. Slots
@@ -15856,6 +15998,9 @@ class RigControls {
     bool hierarchy_selection_dirty_{};
     /// The rig that the list is limited to in Animate, and where the complete list was scrolled to.
     ObjectId short_list_rig_{};
+    /// The row under the pointer and the wait before the character shows it.
+    ObjectId pointed_row_{};
+    QTimer* point_delay_{};
     int full_list_scroll_{};
     std::vector<ObjectId> full_list_selection_;
     bool restore_full_scroll_{};

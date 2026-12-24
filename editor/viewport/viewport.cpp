@@ -245,6 +245,16 @@ ObjectId Viewport::hovered_bone() const {
     if (const auto bone = pick_bone(world)) return bone;
     return hovered_label_;
 }
+ObjectId Viewport::hovered_object() const {
+    if (const auto bone = hovered_bone()) return bone;
+    const auto* item = hovered_attachment();
+    return item ? item->id : ObjectId{};
+}
+void Viewport::point_at(std::vector<ObjectId> ids) {
+    if (ids == pointed_) return;
+    pointed_ = std::move(ids);
+    schedule_draw();
+}
 bool Viewport::can_step_pose(bool redo) const {
     return deformation_animation_ && deformation_animation_->can_step_pose(redo);
 }
@@ -294,9 +304,10 @@ void Viewport::draw_bones(double unit) {
                                        {0.35f, 0.42f, 0.55f, 0.75f * strength_of(bone)});
     }
     // Selected and hovered bones stay on top of their neighbors.
+    const auto is_hovered = [&](ObjectId id) { return id == hovered || std::ranges::contains(pointed_, id); };
     for (const bool emphasized : {false, true})
         for (const auto& bone : scene_.bones) {
-            const bool selected = is_selected(bone.id), hover = bone.id == hovered;
+            const bool selected = is_selected(bone.id), hover = is_hovered(bone.id);
             if ((selected || hover) != emphasized) continue;
             render::Color fill{linear_component(bone.rgb >> 16), linear_component(bone.rgb >> 8),
                                linear_component(bone.rgb), 0.92f * strength_of(bone)};
@@ -1908,6 +1919,19 @@ bool Viewport::exercise_attachment_outlines() {
     QEvent leave(QEvent::Leave);
     QCoreApplication::sendEvent(this, &leave);
     if (hovered_attachment()) return false;
+    // A row of the hierarchy outlines its image like the pointer does.
+    const auto chosen = std::exchange(selected_, {});
+    const auto outlined = [&] {
+        geometry_.rebuild({});
+        draw_attachment_outlines(1 / camera_.zoom);
+        return geometry_.vertices.size() > 1 && geometry_.vertices[1].color == render::white;
+    };
+    if (outlined()) return false;
+    point_at({mesh});
+    const bool pointed = outlined();
+    point_at({});
+    if (!pointed || outlined()) return false;
+    selected_ = chosen;
     const auto end = document().history_usage();
     if (document().revision() != revision || document().dirty() != was_dirty ||
         end.undo_entries != usage.undo_entries || end.redo_entries != usage.redo_entries ||
@@ -3048,14 +3072,14 @@ const render::Item* Viewport::hovered_attachment() const {
 void Viewport::draw_attachment_outlines(double unit) {
     const auto hovered = hovered_attachment();
     const auto* editing = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
-    if (!hovered && !editing && selected_.empty()) return;
+    if (!hovered && !editing && selected_.empty() && pointed_.empty()) return;
     constexpr render::Color selection{0.055f, 0.76f, 0.62f, 1};
     constexpr std::size_t cache_limit = 128;
     const auto fringe = unit * 0.7 / devicePixelRatio();
     for (const auto& item : scene_.items) {
         if (!item.id || !item.visible || !item.mesh || item.tint[3] <= 0) continue;
         const bool selected = &item == editing || std::ranges::find(selected_, item.id) != selected_.end();
-        if (!selected && &item != hovered) continue;
+        if (!selected && &item != hovered && !std::ranges::contains(pointed_, item.id)) continue;
         const auto color = selected ? selection : render::white;
         const auto line = [&](Vector2 a, Vector2 b) {
             geometry_.antialiased_line(a, b, 1.5 * unit, fringe, color);

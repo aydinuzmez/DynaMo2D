@@ -132,6 +132,13 @@ The list stays calm, so names carry it:
 - The list scrolls to what is selected on the character, and a tab with less room keeps the selected row in view.
 - Escape empties the search.
 
+The list and the character point at each other, without a click:
+
+- A row under the pointer highlights its bone or outlines its image after a short wait. A slot outlines its image, and a
+  constraint shows the bones it works with.
+- A part under the pointer lights its row, or the closed row above it. The list never opens or scrolls for it, and the
+  selection stays.
+
 **Put Away** (Shift+H, `selection.put_away`) takes the selected bones, slots, objects or rigs and everything below them off
 the screen, in every tab. They are not drawn and cannot be clicked or dragged, but still animate. Constraints that move only
 these parts go too, with a target bone that nothing else uses. The part stays selected. Its row turns grey, closes and ends

@@ -342,6 +342,11 @@ class Viewport final : public QWindow {
         scene_.show_put_away(show);
         schedule_draw();
     }
+    /// Highlights bones and outlines images as if the pointer were on them. The hierarchy uses it for the row under the pointer.
+    void point_at(std::vector<ObjectId> ids);
+    [[nodiscard]] const std::vector<ObjectId>& pointed_at() const noexcept { return pointed_; }
+    /// The bone or image under the pointer that a click would select, or an empty ID.
+    [[nodiscard]] ObjectId hovered_object() const;
     [[nodiscard]] const std::set<ObjectId>& put_away_roots() const noexcept { return scene_.put_away_roots(); }
     [[nodiscard]] const std::set<ObjectId>& put_away_parts() const { return scene_.put_away_parts(); }
     /// Whether the viewport draws any part of this object now. For tests.
@@ -742,6 +747,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] const render::Item* hovered_attachment() const;
     [[nodiscard]] bool outline_matches_prepared_mesh(const render::Item& item);
     std::optional<Vector2> outline_pointer_;
+    std::vector<ObjectId> pointed_;
     std::optional<bool> outline_benchmark_;
     std::function<void()> outline_observer_;
     double outline_preparation_ms_ = 0;

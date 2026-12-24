@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A row under the pointer in the hierarchy shows its part on the character, and a part under the pointer lights its row.
 - Animate lists only the bones, constraints and controls of the open clip's rig. Search still finds everything, and the other tabs list the whole project.
 - The hierarchy no longer counts keys in Animate. The Animation panel shows them.
 - The Animation list follows the selection. It scrolls to the selected part and marks its row in blue, in the list and beside its keys.
