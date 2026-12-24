@@ -8575,6 +8575,35 @@ bool AnimationPanel::exercise_mesh_shape(ObjectId mesh, const std::function<bool
     s.delete_keys();
     if (!keyed({0, 48000, 72000}) || !s.actions.invoke("history.undo") || !keyed({0, 24000, 48000, 72000})) return fail(__LINE__);
     refresh();
+    // Each ghost shows the mesh as it is at its own time.
+    s.viewport.ghosting(true);
+    auto ghosts = s.ghost_options;
+    ghosts.previous = 1;
+    ghosts.next = 2;
+    ghosts.spacing = 12;
+    ghosts.textured = true;
+    s.viewport.configure_ghosts(ghosts);
+    s.seek(24000);
+    s.draw();
+    static_cast<void>(s.viewport.exercise_mesh_points(mesh));
+    std::vector<std::tuple<AnimationTick, ObjectId, std::vector<Vector2>>> ghost_meshes;
+    for (const auto& sample : s.viewport.ghost_samples())
+        for (const auto& item : sample.items)
+            if (item.mesh_attachment) {
+                std::vector<Vector2> positions;
+                for (const auto& vertex : item.mesh->vertices) positions.push_back({vertex.x, vertex.y});
+                ghost_meshes.emplace_back(sample.time, item.id, std::move(positions));
+            }
+    s.viewport.ghosting(s.ghosting);
+    s.viewport.configure_ghosts(s.ghost_options);
+    std::set<AnimationTick> ghost_times;
+    for (const auto& [time, attachment, positions] : ghost_meshes) {
+        s.seek(time);
+        s.draw();
+        if (positions.empty() || positions != s.viewport.exercise_mesh_points(attachment)) return fail(__LINE__);
+        ghost_times.insert(time);
+    }
+    if (ghost_times != std::set<AnimationTick>{0, 48000, 72000}) return fail(__LINE__);
     // The key button of the row keys or clears the whole shape at the playhead.
     s.seek(12000);
     s.draw();
@@ -9024,6 +9053,7 @@ bool AnimationPanel::exercise_ghosting() {
         project.history_usage().undo_entries != history.undo_entries ||
         project.history_usage().redo_entries != history.redo_entries)
         return fail("pending edit isolation");
+    if (!s.viewport.exercise_ghost_images()) return fail("images behind the character");
     s.mode();
     if (!s.viewport.ghost_bones().empty() || !s.ghost_bar->isHidden()) return fail("Setup clears ghosts");
     qInfo("Native configurable skeleton ghost sampling verified during playback and pending edits");

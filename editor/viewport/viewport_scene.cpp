@@ -855,10 +855,11 @@ void ViewportScene::evaluate_rigs() {
             const auto duration = animation_->clip().duration;
             for (const bool future : {false, true}) {
                 const auto count = future ? ghost_options_.next : ghost_options_.previous;
-                for (int sample = 1; sample <= count; ++sample) {
+                // The furthest pose comes first, so the nearest one is drawn over it.
+                for (int sample = count; sample >= 1; --sample) {
                     const auto offset = animation_time(sample * ghost_options_.spacing, fps);
                     if (!offset || *offset <= 0 ||
-                        *offset > (future ? duration - animation_time_ : animation_time_)) break;
+                        *offset > (future ? duration - animation_time_ : animation_time_)) continue;
                     const auto time = animation_time_ + (future ? *offset : -*offset);
                     const AnimationLayer layer{animation_.get(), time};
                     if (!animation_mixer_.sample(*rig.ghost, std::span{&layer, std::size_t{1}})) continue;
@@ -867,6 +868,8 @@ void ViewportScene::evaluate_rigs() {
                     GhostSample ghost_sample;
                     ghost_sample.time = time;
                     ghost_sample.future = future;
+                    ghost_sample.strength = static_cast<float>(count + 1 - sample) / static_cast<float>(count);
+                    if (ghost_samples.empty()) ghost_layer = items.size();
                     for (std::size_t index = 0; index < world.size(); ++index)
                         if (bone_view[index].definition.visible && !is_put_away(bone_view[index].id)) {
                             ghosts.push_back({
@@ -881,7 +884,8 @@ void ViewportScene::evaluate_rigs() {
                             static_cast<float>((tint >> 16) & 255U) / 255.0f,
                             static_cast<float>((tint >> 8) & 255U) / 255.0f,
                             static_cast<float>(tint & 255U) / 255.0f,
-                            static_cast<float>(ghost_options_.opacity) / 100.0f};
+                            ghost_sample.strength * static_cast<float>(ghost_options_.opacity) / 100.0f};
+                        std::map<ObjectId, std::pair<int, ObjectId>> order;
                         const auto rgb = [&](AssetId asset, ObjectId attachment) -> render::TextureKey {
                             if (const auto image = external_images_.find(asset); image != external_images_.end())
                                 return image->second;
@@ -908,18 +912,16 @@ void ViewportScene::evaluate_rigs() {
                                 }
                                 found = region_meshes_.emplace(region.id, std::move(geometry)).first;
                             }
+                            order.emplace(region.id, std::pair{region.order, region.slot});
                             ghost_sample.items.push_back({region.id, region.world, &found->second,
                                 rgb(region.asset, region.id), static_cast<render::Blend>(region.material.blend),
                                 render::Filter::linear, color});
                         }
                         for (const auto& attachment : rig.ghost->meshes()) {
-                            auto [entry, inserted] = rig.mesh_geometry.try_emplace(attachment.id);
-                            auto& geometry = entry->second;
-                            if (inserted) {
-                                const auto indices = attachment.definition->indices();
-                                geometry.indices.assign(indices.begin(), indices.end());
-                                geometry.vertices.resize(attachment.definition->vertices().size());
-                            }
+                            auto& geometry = *ghost_sample.meshes.emplace_back(std::make_unique<render::Mesh>());
+                            const auto indices = attachment.definition->indices();
+                            geometry.indices.assign(indices.begin(), indices.end());
+                            geometry.vertices.resize(attachment.definition->vertices().size());
                             const auto positions = rig.ghost->mesh_positions(attachment.id);
                             for (std::size_t i = 0; i < positions.size(); ++i) {
                                 const auto uv = attachment.uv_transform.local_to_world(
@@ -929,14 +931,16 @@ void ViewportScene::evaluate_rigs() {
                                                         static_cast<float>(uv.x), static_cast<float>(uv.y),
                                                         render::white};
                             }
-                            const auto deformation = rig.ghost->mesh_deformation(attachment.id);
+                            order.emplace(attachment.id, std::pair{attachment.order, attachment.slot});
+                            // The positions are final. A skin would read the pose that is sampled next.
                             ghost_sample.items.push_back({attachment.id, {}, &geometry,
                                 rgb(attachment.asset, attachment.id),
                                 static_cast<render::Blend>(attachment.blend), render::Filter::linear, color,
-                                true, render::SkinInput{attachment.definition, rig.ghost->world(),
-                                    deformation.offsets, attachment.attachment_local, deformation.warps,
-                                    deformation.controls, deformation.warp_linear}, true});
+                                true, {}, true});
                         }
+                        std::ranges::sort(ghost_sample.items, {}, [&](const render::Item& item) {
+                            return order.at(item.id);
+                        });
                     }
                     std::erase_if(ghost_sample.items, [&](const auto& item) { return is_put_away(item.id); });
                     ghost_samples.push_back(std::move(ghost_sample));

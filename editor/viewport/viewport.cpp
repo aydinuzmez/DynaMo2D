@@ -250,6 +250,102 @@ ObjectId Viewport::hovered_object() const {
     const auto* item = hovered_attachment();
     return item ? item->id : ObjectId{};
 }
+std::vector<Vector2> Viewport::exercise_mesh_points(ObjectId attachment) {
+    scene_.prepare();
+    std::vector<Vector2> result;
+    const auto item = std::ranges::find(scene_.items, attachment, &render::Item::id);
+    if (item != scene_.items.end() && item->mesh)
+        for (const auto& vertex : item->mesh->vertices) result.push_back({vertex.x, vertex.y});
+    return result;
+}
+bool Viewport::exercise_ghost_images() {
+    QTemporaryDir captures;
+    const auto pixels = [&](const char* name) {
+        const auto path = captures.filePath(QString::fromLatin1(name));
+        QEventLoop wait;
+        const auto result = std::make_shared<std::optional<bool>>();
+        capture(path, [guard = QPointer(&wait), result](bool ok) {
+            *result = ok;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+        if (!result->has_value()) wait.exec();
+        QFile file(path);
+        QByteArray bytes;
+        if (result->value_or(false) && file.open(QIODevice::ReadOnly)) bytes = file.readAll();
+        return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                   static_cast<std::size_t>(bytes.size())});
+    };
+    const auto settings = scene_.ghost_settings();
+    const auto grid = std::exchange(grid_, false), bones = std::exchange(show_bones_, false),
+               names = std::exchange(bone_names_, false), background = std::exchange(alternate_background_, false);
+    const auto selected = std::exchange(selected_, {});
+    const auto shown = [&](bool images) {
+        auto options = settings;
+        options.textured = images;
+        options.opacity = 100;
+        if (!images) options.previous = options.next = 0;
+        configure_ghosts(options);
+    };
+    shown(false);
+    const auto plain = pixels("plain.png");
+    alternate_background_ = true;
+    const auto other = pixels("other.png");
+    alternate_background_ = false;
+    shown(true);
+    const auto ghosts = pixels("ghosts.png");
+    grid_ = grid;
+    show_bones_ = bones;
+    bone_names_ = names;
+    alternate_background_ = background;
+    selected_ = selected;
+    configure_ghosts(settings);
+    if (!plain || !other || !ghosts || plain->rgba.size() != other->rgba.size() ||
+        plain->rgba.size() != ghosts->rgba.size()) {
+        qWarning("Ghost images could not be captured");
+        return false;
+    }
+    const auto differs = [&](const render::Image& image, std::size_t at, int limit) {
+        for (std::size_t c = 0; c < 3; ++c)
+            if (std::abs(int{image.rgba[at * 4 + c]} - int{plain->rgba[at * 4 + c]}) > limit) return true;
+        return false;
+    };
+    std::size_t solid = 0, changed = 0, outside = 0;
+    const std::size_t columns = plain->width, rows = plain->height;
+    for (std::size_t y = 1; y + 1 < rows; ++y)
+        for (std::size_t x = 1; x + 1 < columns; ++x) {
+            // A pixel is a solid part of the character when the background shows neither in it nor beside it.
+            bool covered = true;
+            for (std::size_t near = 0; near < 9 && covered; ++near)
+                covered = !differs(*other, (y + near / 3 - 1) * columns + x + near % 3 - 1, 0);
+            const bool different = differs(*ghosts, y * columns + x, 2);
+            solid += covered;
+            (covered ? changed : outside) += different;
+        }
+    qInfo() << "Ghost images solid, changed and outside pixels" << solid << changed << outside;
+    return solid > 100 && changed == 0 && outside > 20;
+}
+render::Color Viewport::ghost_color(bool future, float strength) const {
+    const auto& settings = scene_.ghost_settings();
+    const auto rgb = future ? settings.future_rgb : settings.past_rgb;
+    return {static_cast<float>((rgb >> 16) & 255U) / 255.0f, static_cast<float>((rgb >> 8) & 255U) / 255.0f,
+            static_cast<float>(rgb & 255U) / 255.0f, strength * static_cast<float>(settings.opacity) / 100.0f};
+}
+void Viewport::append_artwork(std::size_t first, std::span<const render::Item> items) {
+    const auto layer = scene_.ghost_layer;
+    if (!overlays_ || !scene_.ghost_settings().textured || scene_.ghost_samples.empty() || layer < first ||
+        layer >= first + items.size()) {
+        geometry_.append(items);
+        return;
+    }
+    geometry_.append(items.first(layer - first));
+    for (const auto& sample : scene_.ghost_samples) {
+        geometry_.append(sample.items);
+        for (const auto& [origin, tip] : sample.bone_lines)
+            geometry_.line(origin, tip, 1 / camera_.zoom, ghost_color(sample.future, sample.strength));
+    }
+    geometry_.append(items.subspan(layer - first));
+}
 void Viewport::point_at(std::vector<ObjectId> ids) {
     if (ids == pointed_) return;
     pointed_ = std::move(ids);
@@ -844,25 +940,9 @@ void Viewport::draw() {
                 geometry_.line(hitbox.vertices[i], hitbox.vertices[(i + 1) % hitbox.vertices.size()],
                                (selected ? 2 : 1.5) * unit, color);
         }
-        const auto ghost_alpha = static_cast<float>(scene_.ghost_opacity()) / 100.0f;
-        const auto ghost_color = [&](std::uint32_t rgb) {
-            return render::Color{static_cast<float>((rgb >> 16) & 255U) / 255.0f,
-                                 static_cast<float>((rgb >> 8) & 255U) / 255.0f,
-                                 static_cast<float>(rgb & 255U) / 255.0f, ghost_alpha};
-        };
-        const auto& ghost_settings = scene_.ghost_settings();
-        if (ghost_settings.textured) {
-            for (const auto& sample : scene_.ghost_samples) {
-                geometry_.append(sample.items);
-                const auto color = ghost_color(sample.future ? ghost_settings.future_rgb : ghost_settings.past_rgb);
-                for (const auto& [origin, tip] : sample.bone_lines)
-                    geometry_.line(origin, tip, unit, color);
-            }
-        } else
+        if (const auto& ghosts = scene_.ghost_settings(); !ghosts.textured)
             for (const auto& ghost : scene_.ghosts)
-                geometry_.line(ghost.origin, ghost.tip, 2 * unit,
-                               ghost.future ? ghost_color(ghost_settings.future_rgb)
-                                            : ghost_color(ghost_settings.past_rgb));
+                geometry_.line(ghost.origin, ghost.tip, 2 * unit, ghost_color(ghost.future, 1));
         hovered_label_ = {};
         if (bone_names_ && outline_pointer_ && pressed_button_ == Qt::NoButton)
             for (const auto& label : std::views::reverse(bone_label_hits_))

@@ -329,6 +329,10 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_outline_frame();
     [[nodiscard]] bool exercise_bind_overlay_frame(bool visible) const;
     [[nodiscard]] bool exercise_visible_mesh(ObjectId attachment) const;
+    /// Compares pictures with and without ghost images. Solid parts of the character must stay the same.
+    [[nodiscard]] bool exercise_ghost_images();
+    /// Prepares the scene and returns the evaluated points of a mesh attachment, or nothing when it is not shown.
+    [[nodiscard]] std::vector<Vector2> exercise_mesh_points(ObjectId attachment);
     void observe_outline_frames(std::function<void()> observer) { outline_observer_ = std::move(observer); }
     enum class StartupDraw { waiting, unexposed };
     void observe_startup_draw(std::function<void(StartupDraw)> observer) {
@@ -609,6 +613,9 @@ class Viewport final : public QWindow {
     void show_weights();
     void draw_weight_points(double unit);
     void draw_mesh_edit();
+    /// Adds artwork that starts at `first` in the scene, with the ghost images behind the ghosted character.
+    void append_artwork(std::size_t first, std::span<const render::Item> items);
+    [[nodiscard]] render::Color ghost_color(bool future, float strength) const;
     /// The mesh whose edges are drawn because it is selected in the Mesh tab while no mesh tool is on.
     [[nodiscard]] const render::Item* shown_mesh() const;
     void draw_shown_mesh(double unit);

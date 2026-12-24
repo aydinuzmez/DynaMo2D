@@ -3141,7 +3141,7 @@ void Viewport::draw_weight_points(double unit) {
 void Viewport::draw_mesh_edit() {
     const auto* active = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
     if (!active) {
-        geometry_.append(scene_.items);
+        append_artwork(0, scene_.items);
         draw_weight_points(1 / camera_.zoom);
         return;
     }
@@ -3150,9 +3150,9 @@ void Viewport::draw_mesh_edit() {
     auto edited = *active;
     auto items = std::span(scene_.items);
     const auto index = static_cast<std::size_t>(active - items.data());
-    geometry_.append(items.first(index));
-    geometry_.append(std::span(&edited, 1));
-    geometry_.append(items.subspan(index + 1));
+    append_artwork(0, items.first(index));
+    append_artwork(index, std::span(&edited, 1));
+    append_artwork(index + 1, items.subspan(index + 1));
     const auto unit = 1 / camera_.zoom;
     // Inner edges appear once in each direction, so one direction is enough. The outline shows the border.
     const auto draw_triangles = [&] {

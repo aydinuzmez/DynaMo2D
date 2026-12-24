@@ -165,11 +165,17 @@ class ViewportScene {
     struct GhostSample {
         AnimationTick time{};
         bool future{};
+        /// 1 for the pose next to the current one. Poses further away are fainter.
+        float strength = 1;
         std::vector<render::Item> items;
+        /// Each pose owns its deformed meshes, because `items` of several poses are drawn together.
+        std::vector<std::unique_ptr<render::Mesh>> meshes;
         std::vector<std::pair<Vector2, Vector2>> bone_lines;
     };
     std::vector<GhostBone> ghosts;
     std::vector<GhostSample> ghost_samples;
+    /// Place in `items` of the first part of the ghosted character. Ghost images are drawn just before it.
+    std::size_t ghost_layer = 0;
     void ghosting(bool enabled);
     void configure_ghosts(GhostOptions options);
     [[nodiscard]] const GhostOptions& ghost_settings() const noexcept { return ghost_options_; }
