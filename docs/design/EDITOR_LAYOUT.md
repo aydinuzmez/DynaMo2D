@@ -259,7 +259,10 @@ the viewport and never covers the artwork.
   show and edit the same local values as the Inspector, except that X and Y for Move are the world position while the
   World axes are chosen. When a parent and its child are selected together, X and Y stay local. ≠ marks objects with different values. In Animate the key
   button keys the shown values (`animation.key_transform`).
-- The **View** button holds display switches, camera commands and image reload.
+- The **View** button holds display switches, camera commands and image reload. Rows that belong to one kind of work show
+  only in its tab: the motion path and the ghosts at the top in Animate, the reference image in Rig, and the mesh checks in
+  Mesh and with the point and warp tools of Animate. The rows of every tab keep their order. A row that is only
+  unavailable for the moment, such as Frame Selection, stays visible.
 
 ## Animation panel
 

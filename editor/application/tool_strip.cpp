@@ -1,4 +1,5 @@
 #include "tool_strip.hpp"
+#include "menu_organizer.hpp"
 #include "transform_values.hpp"
 
 #include "../input/command_catalog.hpp"
@@ -216,7 +217,8 @@ std::vector<QWidget*> focus_targets(QWidget* cell) {
 
 QString text(const char* value) { return QString::fromUtf8(value); }
 
-void fill_menu(QMenu& menu, std::span<const input::ToolItem> items, input::ActionRegistry& actions) {
+template <class Item>
+void fill_menu(QMenu& menu, std::span<const Item> items, input::ActionRegistry& actions) {
     for (const auto& item : items) {
         if (!item.id) {
             menu.addSeparator();
@@ -363,7 +365,12 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
     view_button_->setAccessibleDescription("Display and camera commands");
     view_menu_ = view_button_->menu();
     view_menu_->setObjectName("dynamo.view-button.menu");
-    fill_menu(*view_menu_, input::view_items, actions);
+    connect(view_menu_, &QMenu::aboutToShow, this, [this] {
+        for (const auto& item : input::view_items)
+            if (item.id)
+                if (auto* action = ui::find_menu_action(*view_menu_, text(item.id))) action->setVisible(item.shown(tab_, context()));
+    });
+    fill_menu(*view_menu_, std::span<const input::ViewItem>{input::view_items}, actions);
 
     toggle_ = new QToolButton(this);
     toggle_->setObjectName("dynamo.tool-strip.toggle");

@@ -30,6 +30,8 @@ class ToolStrip final : public QWidget {
 
     void show_tab(input::EditorTab tab);
     [[nodiscard]] input::EditorTab tab() const noexcept { return tab_; }
+    /// The kind of element that the active tool of Animate edits.
+    [[nodiscard]] input::ToolContext context() const;
     /// Hides the tools and leaves the Tools and View buttons.
     void set_collapsed(bool collapsed);
     [[nodiscard]] bool collapsed() const noexcept { return collapsed_; }
@@ -73,7 +75,6 @@ class ToolStrip final : public QWidget {
         input::ToolContext context;
         std::size_t group;
     };
-    [[nodiscard]] input::ToolContext context() const;
     [[nodiscard]] bool shown(const Cell& cell, input::ToolContext context) const;
     int arrange(int width, input::ToolContext context, bool apply);
     void refresh();

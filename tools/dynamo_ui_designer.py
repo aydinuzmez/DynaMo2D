@@ -71,10 +71,10 @@ def tool_layout() -> dict:
 
     def rows(body: str) -> list[dict]:
         return [{"id": m.group(1), "label": m.group(2)}
-                for m in re.finditer(r'\{"([a-z][a-z0-9_.]+)"(?:\s*,\s*"([^"]+)")?\}', body)]
+                for m in re.finditer(r'\{"([a-z][a-z0-9_.]+)"(?:\s*,\s*"([^"]+)")?(?:\s*,[^{}]*)?\}', body)]
 
     items = {m.group(1): rows(m.group(2)) for m in re.finditer(
-        r"inline constexpr ToolItem (\w+)\[\] = \{(.*?)\};", text, re.S)}
+        r"inline constexpr (?:Tool|View)Item (\w+)\[\] = \{(.*?)\};", text, re.S)}
     tabs = {m.group(1): m.group(2) for m in re.finditer(r'\{EditorTab::(\w+), "([^"]+)", "workspace\.', text)}
     groups = []
     for m in re.finditer(r'\{EditorTab::(\w+), "([^"]+)", ToolContext::(\w+), tool_items::(\w+)'

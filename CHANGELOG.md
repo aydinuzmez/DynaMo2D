@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The View menu shows the rows of the open tab only. In Animate, Show Motion Path and the ghosts are at the top (#319).
 - Ghost poses use the shown skin and the controls of a linked character. Before, they showed the plain rig (#319).
 - Motion Path in the View button shows the way of the selected part through the open clip in Animate, with one dot per frame, larger dots at keys and a ring at the playhead. It is off at first (#319).
 - Trace image follows the outline of the artwork instead of a grid of squares. Holes and separate parts stay open, long sides get points and even triangles fill the inside (#318).

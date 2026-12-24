@@ -71,6 +71,9 @@ Context limits a group to the element being edited: bones, mesh points or warp g
 
 | Action | Label |
 |---|---|
+| `viewport.motion_path` | Show Motion Path |
+| `animation.ghosting` |  |
+| `animation.ghost_options` |  |
 | `viewport.frame_all` | Zoom To Fit |
 | `viewport.frame_selection` | Frame Selection |
 | `viewport.zoom_100` | Zoom To 100% |
@@ -85,9 +88,6 @@ Context limits a group to the element being edited: bones, mesh points or warp g
 | `viewport.world_axes` | Use World Axes |
 | `viewport.filter` | Use Nearest-Neighbor Filtering |
 | `viewport.background` | Use Lighter Background |
-| `animation.ghosting` |  |
-| `animation.ghost_options` |  |
-| `viewport.motion_path` | Show Motion Path |
 | `rig.reference_visibility` |  |
 | `mesh.viewport_bind_overlay` |  |
 | `mesh.stack_preview` |  |

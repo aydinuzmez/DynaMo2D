@@ -1,8 +1,11 @@
 #include "../editor/input/command_catalog.hpp"
 #include "../editor/input/tool_layout.hpp"
 #include <algorithm>
+#include <array>
 #include <gtest/gtest.h>
 #include <set>
+#include <string>
+#include <vector>
 
 using namespace foundation::input;
 namespace {
@@ -66,6 +69,37 @@ TEST(CommandCatalog, ToolTablesUseTheirHomes) {
         EXPECT_EQ(static_cast<std::size_t>(editor_tabs[index].tab), index);
         EXPECT_EQ(command_home(editor_tabs[index].action), CommandHome::project_bar);
     }
+}
+
+TEST(CommandCatalog, ViewMenuFollowsTheTab) {
+    const auto rows = [](EditorTab tab, ToolContext context) {
+        std::vector<std::string> result;
+        for (const auto& item : view_items)
+            if (item.id && item.shown(tab, context)) result.emplace_back(item.id);
+        return result;
+    };
+    const std::vector<std::string> motion{"viewport.motion_path", "animation.ghosting", "animation.ghost_options"};
+    const auto animate = rows(EditorTab::animate, ToolContext::bones);
+    ASSERT_GT(animate.size(), motion.size());
+    EXPECT_TRUE(std::equal(motion.begin(), motion.end(), animate.begin()));
+    EXPECT_EQ(animate[3], "viewport.frame_all");
+    // Animate has no other rows of its own, and the rest keeps its order in every tab.
+    const std::vector common(animate.begin() + 3, animate.end());
+    for (const auto& tab : editor_tabs) {
+        auto shown = rows(tab.tab, ToolContext::bones);
+        if (tab.tab != EditorTab::animate) EXPECT_EQ(shown.front(), "viewport.frame_all") << tab.title;
+        auto rest = shown;
+        std::erase_if(rest, [&](const auto& id) { return std::ranges::count(common, id) == 0; });
+        EXPECT_EQ(rest, common) << tab.title;
+        if (tab.tab != EditorTab::animate)
+            for (const auto& id : motion) EXPECT_EQ(std::ranges::count(shown, id), 0) << tab.title;
+    }
+    // The checks of a mesh return in Animate with the tools that edit its points.
+    EXPECT_EQ(std::ranges::count(animate, "ffd.foldover_overlay"), 0);
+    for (const auto context : {ToolContext::points, ToolContext::warp})
+        EXPECT_EQ(std::ranges::count(rows(EditorTab::animate, context), "ffd.foldover_overlay"), 1);
+    // Every row has a tab.
+    for (const auto& item : view_items) EXPECT_TRUE(!item.id || (item.tabs & 0b1111U)) << item.id;
 }
 
 TEST(CommandCatalog, ExplainsUnavailableCommands) {

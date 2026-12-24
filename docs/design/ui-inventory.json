@@ -7667,6 +7667,18 @@
  ],
  "view_button": [
   {
+   "id": "viewport.motion_path",
+   "label": "Show Motion Path"
+  },
+  {
+   "id": "animation.ghosting",
+   "label": null
+  },
+  {
+   "id": "animation.ghost_options",
+   "label": null
+  },
+  {
    "id": "viewport.frame_all",
    "label": "Zoom To Fit"
   },
@@ -7721,18 +7733,6 @@
   {
    "id": "viewport.background",
    "label": "Use Lighter Background"
-  },
-  {
-   "id": "animation.ghosting",
-   "label": null
-  },
-  {
-   "id": "animation.ghost_options",
-   "label": null
-  },
-  {
-   "id": "viewport.motion_path",
-   "label": "Show Motion Path"
   },
   {
    "id": "rig.reference_visibility",

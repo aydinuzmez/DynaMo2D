@@ -1101,6 +1101,18 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     const bool view_opened = view.isVisible();
     view.hide();
     if (!view_opened) return fail(__LINE__);
+    // The menu shows the rows of the open tab, and the others return with their tab.
+    const auto open_tab = strip_->tab();
+    for (const auto& tab : input::editor_tabs) {
+        strip_->show_tab(tab.tab);
+        Q_EMIT view.aboutToShow();
+        for (const auto& item : input::view_items)
+            if (item.id && ui::find_menu_action(view, QString::fromLatin1(item.id))->isVisible() !=
+                    item.shown(tab.tab, strip_->context())) return fail(__LINE__);
+        if (ui::find_menu_action(view, "viewport.motion_path")->isVisible() != (tab.tab == input::EditorTab::animate) ||
+            !ui::find_menu_action(view, "viewport.frame_selection")->isVisible()) return fail(__LINE__);
+    }
+    strip_->show_tab(open_tab);
     const auto menu_has = [&](const QString& name, const char* id) {
         auto* source = window_.findChild<QMenu*>(name);
         return source && ui::find_menu_action(*source, QString::fromLatin1(id));

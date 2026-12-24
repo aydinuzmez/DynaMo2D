@@ -105,19 +105,38 @@ inline constexpr std::array<ToolGroup, 15> tool_groups{{
     {EditorTab::animate, "Warp grid", ToolContext::warp, tool_items::warp_shape, "More", tool_items::warp_more},
 }};
 
-/// Display switches and camera commands in the View menu.
-inline constexpr ToolItem view_items[] = {
+/// A row of the View menu. A row that belongs to some tabs is hidden in the others.
+struct ViewItem {
+    const char* id;
+    const char* label = nullptr;
+    /// Bits of `EditorTab`.
+    unsigned tabs = 0b1111;
+    /// Also shown in Animate while mesh points or a warp grid are edited there.
+    bool with_mesh_tool = false;
+
+    [[nodiscard]] constexpr bool shown(EditorTab tab, ToolContext context) const noexcept {
+        return (tabs >> static_cast<unsigned>(tab) & 1U) != 0 ||
+            (with_mesh_tool && tab == EditorTab::animate && (context == ToolContext::points || context == ToolContext::warp));
+    }
+};
+[[nodiscard]] constexpr unsigned only(EditorTab tab) noexcept { return 1U << static_cast<unsigned>(tab); }
+
+/// Display switches and camera commands in the View menu. The rows of Animate come first. The rows of every tab keep
+/// their order, and a row that is only unavailable for the moment stays visible.
+inline constexpr ViewItem view_items[] = {
+    {"viewport.motion_path", "Show Motion Path", only(EditorTab::animate)},
+    {"animation.ghosting", nullptr, only(EditorTab::animate)}, {"animation.ghost_options", nullptr, only(EditorTab::animate)}, {nullptr},
     {"viewport.frame_all", "Zoom To Fit"}, {"viewport.frame_selection", "Frame Selection"},
     {"viewport.zoom_100", "Zoom To 100%"}, {"viewport.flip_horizontal", "Flip Horizontally"},
     {"workspace.maximize_viewport", "Focus View"}, {"selection.bring_back_all", "Bring All Back"}, {nullptr},
     {"viewport.grid", "Show Grid"}, {"viewport.overlays", "Show Selection Overlays"},
     {"editor.options.show_bones", "Show Bones"}, {"editor.options.bone_names", "Show Bone Names"},
     {"viewport.wireframe", "Show Wireframe"}, {"viewport.world_axes", "Use World Axes"},
-    {"viewport.filter", "Use Nearest-Neighbor Filtering"}, {"viewport.background", "Use Lighter Background"},
-    {nullptr},
-    {"animation.ghosting"}, {"animation.ghost_options"}, {"viewport.motion_path", "Show Motion Path"},
-    {"rig.reference_visibility"},
-    {"mesh.viewport_bind_overlay"}, {"mesh.stack_preview"}, {"ffd.foldover_overlay"}, {nullptr},
+    {"viewport.filter", "Use Nearest-Neighbor Filtering"}, {"viewport.background", "Use Lighter Background"}, {nullptr},
+    {"rig.reference_visibility", nullptr, only(EditorTab::rig)},
+    {"mesh.viewport_bind_overlay", nullptr, only(EditorTab::mesh) | only(EditorTab::weights), true},
+    {"mesh.stack_preview", nullptr, only(EditorTab::mesh), true},
+    {"ffd.foldover_overlay", nullptr, only(EditorTab::mesh), true}, {nullptr},
     {"viewport.reload_images", "Reload Images"}};
 
 } // namespace foundation::input
