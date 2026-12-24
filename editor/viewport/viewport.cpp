@@ -403,7 +403,7 @@ bool Viewport::exercise_ghost_images() {
 }
 const ViewportScene::MotionPath& Viewport::motion_path() {
     scene_.prepare();
-    return scene_.motion_path(motion_path_ && !selected_.empty() ? selected_.back() : ObjectId{});
+    return scene_.motion_path(motion_path_ && !selected_.empty() ? selected_.front() : ObjectId{});
 }
 void Viewport::draw_motion_path(double unit) {
     const auto& path = motion_path();
@@ -412,18 +412,18 @@ void Viewport::draw_motion_path(double unit) {
     const auto now = scene_.authoring_tick();
     const auto present = path.at(now);
     constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.7f};
-    const auto color = [&](AnimationTick time) {
+    const auto color = [&](AnimationTick time, float strength = 1) {
         auto result = ghost_color(time > now, 1);
-        result[3] = 1;
+        result[3] = strength;
         return result;
     };
-    // The line changes its color at the playhead, also between two points.
+    // The line is faint, so that the dots carry the speed. It changes its color at the playhead, also between two points.
     const auto lines = [&](double width, std::optional<render::Color> flat) {
         for (std::size_t i = 1; i < path.points.size(); ++i) {
             const auto& from = path.points[i - 1];
             const auto& to = path.points[i];
             const auto part = [&](Vector2 a, Vector2 b, AnimationTick time) {
-                if (a != b) geometry_.antialiased_line(a, b, width * unit, fringe, flat ? *flat : color(time));
+                if (a != b) geometry_.antialiased_line(a, b, width * unit, fringe, flat ? *flat : color(time, 0.6f));
             };
             if (from.time < now && now < to.time) {
                 part(from.position, present, from.time);
@@ -433,25 +433,28 @@ void Viewport::draw_motion_path(double unit) {
             }
         }
     };
-    lines(3.5, edge);
-    lines(1.5, {});
-    // Dots that would lie on top of each other say no more than one.
-    std::optional<Vector2> last;
-    for (const auto& point : path.points) {
-        if (last && std::hypot(point.position.x - last->x, point.position.y - last->y) < unit) continue;
-        last = point.position;
+    lines(2.5, render::Color{0.004f, 0.006f, 0.01f, 0.4f});
+    lines(1, {});
+    const auto apart = [&](Vector2 a, Vector2 b, double pixels) { return std::hypot(a.x - b.x, a.y - b.y) >= pixels * unit; };
+    // Dots that would touch their neighbors say nothing about the speed. The plain line shows that part.
+    for (std::size_t i = 0; i < path.points.size(); ++i) {
+        const auto& point = path.points[i];
+        if ((i > 0 && !apart(point.position, path.points[i - 1].position, 5)) ||
+            (i + 1 < path.points.size() && !apart(point.position, path.points[i + 1].position, 5))) continue;
         geometry_.disc(point.position, 1.8 * unit, fringe, color(point.time));
     }
-    last.reset();
+    std::optional<Vector2> last;
     for (const auto time : path.keys) {
+        if (time > path.points.back().time) break;
         const auto place = path.at(time);
-        if (last && std::hypot(place.x - last->x, place.y - last->y) < unit) continue;
+        if (last && !apart(place, *last, 1)) continue;
         last = place;
-        geometry_.disc(place, 4 * unit, fringe, edge);
-        geometry_.disc(place, 3.2 * unit, fringe, color(time));
+        geometry_.disc(place, 3.6 * unit, fringe, edge);
+        geometry_.disc(place, 2.8 * unit, fringe, color(time));
     }
-    geometry_.ring(present, 6 * unit, 3.5 * unit, fringe, edge);
-    geometry_.ring(present, 6 * unit, 1.8 * unit, fringe, {1, 1, 1, 1});
+    if (now > path.points.back().time) return;
+    geometry_.ring(present, 5 * unit, 3 * unit, fringe, edge);
+    geometry_.ring(present, 5 * unit, 1.5 * unit, fringe, {1, 1, 1, 1});
 }
 render::Color Viewport::ghost_color(bool future, float strength) const {
     const auto& settings = scene_.ghost_settings();
@@ -4578,7 +4581,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             preferences.motion_path = !preferences.motion_path;
             set_display_preferences(preferences);
             if (preferences.motion_path && selected_.empty())
-                show_notice(QStringLiteral("Select a bone or an image to see its way through the clip."));
+                show_notice(QStringLiteral("Select a bone, an image or a constraint to see its way through the clip."));
         }, InputContext::viewport, EditorMode::animate, {}, shown(&DisplayPreferences::motion_path));
     add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; },
         InputContext::viewport, {}, {}, [this] { return world_axes_; });

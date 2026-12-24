@@ -43,9 +43,11 @@ if(FOUNDATION_TESTS AND TARGET foundation_format)
     set_tests_properties(editor.runtime-export PROPERTIES TIMEOUT 25 LABELS background)
     add_test(NAME editor.agent-panel COMMAND foundation_editor --agent-panel-smoke)
     set_tests_properties(editor.agent-panel PROPERTIES TIMEOUT 25 LABELS background)
+    add_test(NAME editor.motion-path COMMAND foundation_editor --motion-path-smoke)
+    set_tests_properties(editor.motion-path PROPERTIES TIMEOUT 25 LABELS background)
     if(WIN32)
         # These run without a window. Qt cannot find its minimal plugin beside the program and would wait in an error window.
-        set_tests_properties(editor.runtime-export editor.agent-panel PROPERTIES ENVIRONMENT
+        set_tests_properties(editor.runtime-export editor.agent-panel editor.motion-path PROPERTIES ENVIRONMENT
             "QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QMinimalIntegrationPlugin>")
     endif()
     if(APPLE)
@@ -128,7 +130,7 @@ target_link_libraries(foundation_editor PRIVATE foundation_core foundation_rende
 foundation_target(foundation_editor)
 target_compile_definitions(foundation_editor PRIVATE QT_NO_KEYWORDS)
 if(TARGET foundation_format)
-    target_sources(foundation_editor PRIVATE application/clip_reducer.cpp application/runtime_preview.cpp application/agent_panel.cpp application/agent_link.cpp application/skill_section.cpp application/agent_panel_smoke.cpp)
+    target_sources(foundation_editor PRIVATE application/clip_reducer.cpp application/runtime_preview.cpp application/agent_panel.cpp application/agent_link.cpp application/skill_section.cpp application/agent_panel_smoke.cpp viewport/motion_path_smoke.cpp)
     target_link_libraries(foundation_editor PRIVATE foundation_format foundation_mcp)
     target_compile_definitions(foundation_editor PRIVATE FOUNDATION_VIEWPORT_FORMAT)
 endif()

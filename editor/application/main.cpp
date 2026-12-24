@@ -3634,6 +3634,11 @@ int main(int argc, char** argv) {
         QApplication app(argc, argv);
         return foundation::run_agent_panel_smoke();
     }
+    if (argc > 1 && std::string_view(argv[1]) == "--motion-path-smoke") {
+        if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
+        QGuiApplication app(argc, argv);
+        return foundation::run_motion_path_smoke();
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--runtime-export-smoke") {
         if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
         QApplication app(argc, argv);

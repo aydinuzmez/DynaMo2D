@@ -10,6 +10,9 @@
 namespace foundation {
 
 /// Host-owned document adapter. Its CPU images and presentation attributes are transient.
+/// Checks motion paths and ghosts without a window. Returns the exit code of the program.
+[[nodiscard]] int run_motion_path_smoke();
+
 class ViewportScene {
   public:
     static constexpr render::TextureKey missing_artwork_texture = 4;
@@ -192,9 +195,10 @@ class ViewportScene {
             friend bool operator==(const Point&, const Point&) = default;
         };
         ObjectId bone;
-        /// One point per frame in the order of time. A very long clip, and a long clip with physics, has fewer points.
+        /// One point per frame in the order of time. A clip of more than 1,200 frames has fewer points. The points of a
+        /// clip that is too long for physics end where the character cannot be posed any more.
         std::vector<Point> points;
-        /// Times of the keys of the bone, and of the constraint and its target when a constraint was asked for.
+        /// Times of the keys of the bone, of the IK target of its limb, and of the constraint that was asked for.
         std::vector<AnimationTick> keys;
         /// The place on the path at a time inside the clip.
         [[nodiscard]] Vector2 at(AnimationTick time) const;
@@ -367,6 +371,8 @@ class ViewportScene {
     ObjectId motion_part_;
     std::shared_ptr<const CompiledAnimation> motion_clip_;
     std::shared_ptr<const CompiledRig> motion_rig_;
+    /// A copy of a shown pose with its skin, controls and weights, but without unkeyed edits and previews.
+    [[nodiscard]] RigPose clip_pose(ObjectId owner, const RigPose& shown) const;
     std::shared_ptr<const CompiledAnimation> animation_;
     std::vector<PreviewLayer> preview_layers_;
     std::uint64_t pose_generation_{};

@@ -2,6 +2,8 @@
 
 #include "foundation/skeleton.hpp"
 
+#include <functional>
+
 namespace foundation {
 
 enum class AnimationTarget { invalid, bone, slot, constraint, ffd, warp, warp_point, control, stack, sequence };
@@ -149,8 +151,18 @@ class AnimationMixer {
     [[nodiscard]] ProjectResult<void> sample(RigPose& pose, std::span<const AnimationLayer> layers,
                                              AnimationSampleTiming* timing = nullptr,
                                              std::span<const AnimationPreviewValue> preview = {});
+    /// Samples one clip at many times and calls `visit` with the place in `times` after each of them. `times` must not
+    /// decrease. Every pose equals that of `sample` at the same time, but a rig with physics is replayed only once. Stops at
+    /// the first time that cannot be sampled and returns its error. The times before it have been visited. `visit` must not
+    /// use this mixer or change the pose.
+    [[nodiscard]] ProjectResult<void> sample_times(RigPose& pose, const CompiledAnimation& clip,
+                                                   std::span<const AnimationTick> times,
+                                                   const std::function<void(std::size_t)>& visit);
 
   private:
+    [[nodiscard]] static bool has_physics(const CompiledRig& rig);
+    static constexpr AnimationTick physics_step = animation_ticks_per_second / 60;
+    static constexpr AnimationTick maximum_physics_steps = 36000;
     std::vector<std::array<double, 7>> bones_;
     bool replaying_physics_{};
 };

@@ -514,6 +514,7 @@ void ViewportScene::park_character_preview() {
     active_configuration_.reset();
 }
 void ViewportScene::refresh_rigs() {
+    motion_clip_.reset();
     park_character_preview();
     inspector_source_.reset();
     inspector_source_character_ = {};
@@ -723,9 +724,23 @@ Vector2 ViewportScene::MotionPath::at(AnimationTick time) const {
     const auto part = static_cast<double>(time - before.time) / static_cast<double>(next->time - before.time);
     return lerp(before.position, next->position, part);
 }
+RigPose ViewportScene::clip_pose(ObjectId owner, const RigPose& shown) const {
+    auto pose = shown;
+    pose.preview_warp_points({});
+    pose.preview_ffd_points({});
+    pose.preview_ffd_vertices({}, {});
+    pose.preview_mesh_rest({}, {});
+    pose.preview_mesh_placements({});
+    pose.preview_stack({});
+    pose.preview_drives({});
+    pose.preview_lengths({});
+    pose.reset();
+    static_cast<void>(pose.select_skin(active_skin(owner)));
+    return pose;
+}
 const ViewportScene::MotionPath& ViewportScene::motion_path(ObjectId part) {
     static const MotionPath none;
-    if (!part || !animation_ || !preview_layers_.empty() || animation_instances || dirty_) return none;
+    if (!part || !animation_ || clip_preview_ || !preview_layers_.empty() || animation_instances || dirty_) return none;
     const auto record = project_->object(part);
     const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
     const auto bone = !constraint ? bone_of(part) : !constraint->path_bones.empty() ? constraint->path_bones.back() :
@@ -747,35 +762,35 @@ const ViewportScene::MotionPath& ViewportScene::motion_path(ObjectId part) {
     if (found == bone_view.end()) return motion_path_;
     const auto index = static_cast<std::size_t>(found - bone_view.begin());
     const auto& clip = animation_->clip();
-    // A rig with physics replays the clip from its start for every sample, so a long clip gets fewer of them.
-    const bool physics = std::ranges::any_of(definition->constraints(), [](const auto& entry) {
-        const auto& settings = std::get<ConstraintDefinition>(entry.rig);
-        return settings.kind == ConstraintKind::physics && settings.enabled;
-    });
-    const auto replay = clip.duration / (animation_ticks_per_second / 60) + 1;
-    const auto limit = physics ? std::clamp<AnimationTick>(12000 / replay, 2, 1200) : AnimationTick{1200};
+    constexpr AnimationTick limit = 1200;
     const auto frames = clip.duration * clip.frames_per_second / animation_ticks_per_second;
-    const auto step = frames / limit + 1;
-    RigPose pose(definition);
-    AnimationMixer mixer;
-    const auto sample = [&](AnimationTick time) {
-        const AnimationLayer layer{animation_.get(), time};
-        if (!mixer.sample(pose, std::span{&layer, std::size_t{1}})) return false;
-        motion_path_.points.push_back({time, pose.world()[index].local_to_world({pose.bone_length(index), 0})});
-        return true;
-    };
-    bool complete = true;
-    for (AnimationTick frame = 0; complete && frame <= frames; frame += step)
+    const auto step = std::max<AnimationTick>(1, (frames + limit - 1) / limit);
+    std::vector<AnimationTick> times;
+    for (AnimationTick frame = 0; frame <= frames; frame += step)
         if (const auto time = animation_time(static_cast<double>(frame), clip.frames_per_second);
             time && *time < clip.duration)
-            complete = sample(*time);
-    if (!complete || !sample(clip.duration)) {
-        motion_path_.points.clear();
-        return motion_path_;
+            times.push_back(*time);
+    times.push_back(clip.duration);
+    auto pose = clip_pose(rig->first, *rig->second.pose);
+    if (!pose.bone_active(index)) return motion_path_;
+    AnimationMixer mixer;
+    // A clip that is too long for physics keeps the part that can be sampled.
+    static_cast<void>(mixer.sample_times(pose, *animation_, times, [&](std::size_t i) {
+        motion_path_.points.push_back({times[i], pose.world()[index].local_to_world({pose.bone_length(index), 0})});
+    }));
+    // An IK limb is keyed on its target, so those keys belong to the bones of the limb and to the bone at its end.
+    std::set<ObjectId> sources{bone, part};
+    const auto parent = found->parent ? bone_view[*found->parent].id : ObjectId{};
+    for (const auto& entry : definition->constraints()) {
+        const auto& settings = std::get<ConstraintDefinition>(entry.rig);
+        if (entry.id != part && (!settings.enabled || settings.kind != ConstraintKind::two_bone ||
+                                 (settings.bone != bone && settings.child != bone && settings.child != parent))) continue;
+        sources.insert(entry.id);
+        sources.insert(settings.target);
     }
     std::set<AnimationTick> keys;
     for (const auto& track : clip.tracks)
-        if (track.target == bone || (constraint && (track.target == part || track.target == constraint->target)))
+        if (sources.contains(track.target))
             for (const auto& key : track.keys) keys.insert(key.time);
     motion_path_.keys.assign(keys.begin(), keys.end());
     return motion_path_;
@@ -916,7 +931,7 @@ void ViewportScene::evaluate_rigs() {
         if (ghosting_ && animation_ && animation_->clip().rig == rig.definition->skeleton() &&
             animation_time_ >= 0 && animation_time_ <= animation_->clip().duration) {
             if (!rig.ghost)
-                rig.ghost = std::make_unique<RigPose>(rig.definition);
+                rig.ghost = std::make_unique<RigPose>(clip_pose(id, *rig.pose));
             const auto fps = animation_->clip().frames_per_second;
             const auto duration = animation_->clip().duration;
             for (const bool future : {false, true}) {
@@ -1434,6 +1449,8 @@ void ViewportScene::skin(ObjectId id, ObjectId owner) {
     for (auto& [key, rig] : rigs_) {
         if (owner && key != owner) continue;
         if (!rig.pose->select_skin(id)) continue;
+        rig.ghost.reset();
+        motion_clip_.reset();
         if (key == character_ || id) preview_skins_[key] = id;
         else preview_skins_.erase(key);
     }

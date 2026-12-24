@@ -66,6 +66,62 @@ TEST(KeepChildren, HoldsChildBonesAndImagesForEveryInheritance) {
     }
 }
 
+TEST(Rig, SampleTimesEqualsSingleSamples) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto arm = add(project, "Arm", rig, BoneDefinition{100});
+    const auto tail = add(project, "Tail", arm, BoneDefinition{40});
+    ConstraintDefinition settings;
+    settings.kind = ConstraintKind::physics;
+    settings.bone = tail;
+    settings.physics_force = {300, -200};
+    const auto physics = add(project, "Physics", rig, settings);
+    // The resets lie on and between the fixed steps of 800 ticks.
+    const auto clip = add(project, "Clip", {}, AnimationDefinition{rig, 48000, 24, {},
+        {{arm, AnimationChannel::rotation, {{1, 0, 0.}, {2, 20000, 2.}, {3, 48000, -1.}}},
+         {physics, AnimationChannel::physics_reset,
+          {{4, 0, 1., Interpolation::stepped}, {5, 8000, 1., Interpolation::stepped}, {6, 21300, 1., Interpolation::stepped}}}}});
+    for (const bool enabled : {true, false}) {
+        settings.enabled = enabled;
+        ASSERT_TRUE(project.execute(UpdateRig{physics, settings}));
+        const auto compiled = compile_rig(project, rig);
+        const auto animation = compile_animation(project, clip);
+        ASSERT_TRUE(compiled);
+        ASSERT_TRUE(animation);
+        RigPose replayed(*compiled), single(*compiled);
+        AnimationMixer mixer, reference;
+        const std::vector<AnimationTick> times{0, 0, 1, 799, 800, 2000, 2000, 7999, 8000, 8001, 21299, 21300, 21301, 30000, 48000, 50000};
+        std::size_t visited = 0;
+        const auto result = mixer.sample_times(replayed, **animation, times, [&](std::size_t i) {
+            EXPECT_EQ(i, visited++);
+            const AnimationLayer layer{animation->get(), times[i]};
+            ASSERT_TRUE(reference.sample(single, std::span{&layer, 1}));
+            for (std::size_t bone = 0; bone < 2; ++bone) {
+                EXPECT_EQ(replayed.world()[bone].translation, single.world()[bone].translation) << times[i];
+                EXPECT_EQ(replayed.world()[bone].local_to_world({40, 0}), single.world()[bone].local_to_world({40, 0})) << times[i];
+            }
+        });
+        EXPECT_TRUE(result);
+        EXPECT_EQ(visited, times.size());
+        const std::array<AnimationTick, 2> backward{800, 0};
+        EXPECT_FALSE(mixer.sample_times(replayed, **animation, backward, [](std::size_t) {}));
+    }
+    // Physics replays at most ten minutes. The times before the limit are still visited.
+    settings.enabled = true;
+    ASSERT_TRUE(project.execute(UpdateRig{physics, settings}));
+    const auto lengthy = add(project, "Long", {}, AnimationDefinition{rig, 700 * 48000, 24});
+    const auto compiled = compile_rig(project, rig);
+    const auto animation = compile_animation(project, lengthy);
+    ASSERT_TRUE(compiled);
+    ASSERT_TRUE(animation);
+    RigPose pose(*compiled);
+    AnimationMixer mixer;
+    const std::array<AnimationTick, 3> times{0, 48000, 700 * 48000};
+    std::size_t visited = 0;
+    EXPECT_FALSE(mixer.sample_times(pose, **animation, times, [&](std::size_t) { ++visited; }));
+    EXPECT_EQ(visited, 2U);
+}
+
 TEST(Rig, KeyedPhysicsResetUsesExactTickAndLayerWeight) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});

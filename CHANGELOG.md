@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ghost poses use the shown skin and the controls of a linked character. Before, they showed the plain rig (#319).
 - Motion Path in the View button shows the way of the selected part through the open clip in Animate, with one dot per frame, larger dots at keys and a ring at the playhead. It is off at first (#319).
 - Trace image follows the outline of the artwork instead of a grid of squares. Holes and separate parts stay open, long sides get points and even triangles fill the inside (#318).
 - A drag from a selected image in Animate or a Test pose says that the image moves with its bone. The light near the origin of a selected image shows the image that a drag moves. A click on a tool handle beside the artwork keeps a multiple selection.

@@ -519,6 +519,75 @@ ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const 
     return result;
 }
 
+bool AnimationMixer::has_physics(const CompiledRig& rig) {
+    return std::ranges::any_of(rig.constraints(), [](const auto& record) {
+        const auto& constraint = std::get<ConstraintDefinition>(record.rig);
+        return constraint.kind == ConstraintKind::physics && constraint.enabled;
+    });
+}
+
+ProjectResult<void> AnimationMixer::sample_times(RigPose& pose, const CompiledAnimation& clip,
+                                                 std::span<const AnimationTick> times,
+                                                 const std::function<void(std::size_t)>& visit) {
+    if (!std::ranges::is_sorted(times)) return invalid("Expected sample times in ascending order");
+    AnimationLayer layer{&clip, 0};
+    const auto sample_at = [&](AnimationTick time) {
+        layer.time = time;
+        return sample(pose, std::span{&layer, std::size_t{1}});
+    };
+    if (!has_physics(*pose.definition_)) {
+        for (std::size_t i = 0; i < times.size(); ++i) {
+            if (auto result = sample_at(times[i]); !result) return result;
+            visit(i);
+        }
+        return {};
+    }
+    std::map<AnimationTick, std::set<ObjectId>> resets;
+    for (const auto& track : clip.clip_.tracks)
+        if (track.channel == AnimationChannel::physics_reset)
+            for (const auto& key : track.keys) resets[key.time].insert(track.target);
+    pose.physics_states_.clear();
+    pose.physics_active_ = false;
+    replaying_physics_ = true;
+    const auto step_to = [&](AnimationTick tick, bool integrate) {
+        pose.physics_reset_targets_.clear();
+        if (const auto reset = resets.find(tick); reset != resets.end()) {
+            pose.physics_reset_targets_ = reset->second;
+            for (const auto constraint : reset->second) pose.physics_states_.erase(constraint);
+        }
+        pose.physics_tick_ = tick;
+        pose.physics_integrate_ = integrate;
+        return sample_at(tick);
+    };
+    ProjectResult<void> result;
+    AnimationTick next = 0;
+    for (std::size_t i = 0; result && i < times.size(); ++i) {
+        const auto time = std::clamp(times[i], AnimationTick{0}, clip.clip_.duration);
+        if (time > physics_step * maximum_physics_steps) {
+            result = invalid("Physics replay exceeds the supported fixed-step budget");
+            break;
+        }
+        pose.physics_active_ = time > 0;
+        while (result && next < time) {
+            result = step_to(next, next % physics_step == 0);
+            const auto reset = resets.upper_bound(next);
+            next = (next / physics_step + 1) * physics_step;
+            if (reset != resets.end()) next = std::min(next, reset->first);
+        }
+        if (!result) break;
+        // The last step of a sample may lie between two fixed steps, so the replay goes on from the state before it.
+        const auto states = pose.physics_states_;
+        result = step_to(time, true);
+        if (!result) break;
+        visit(i);
+        pose.physics_states_ = states;
+    }
+    pose.physics_integrate_ = false;
+    pose.physics_reset_targets_.clear();
+    replaying_physics_ = false;
+    return result;
+}
+
 ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const AnimationLayer> layers,
                                            AnimationSampleTiming* timing,
                                            std::span<const AnimationPreviewValue> preview) {
@@ -533,13 +602,10 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
         if (!(layer.weight >= 0 && layer.weight <= 1))
             return invalid("Expected animation weight in [0,1]");
     }
-    if (!replaying_physics_ && std::ranges::any_of(rig.constraints(), [](const auto& record) {
-            const auto& constraint = std::get<ConstraintDefinition>(record.rig);
-            return constraint.kind == ConstraintKind::physics && constraint.enabled;
-        })) {
+    if (!replaying_physics_ && has_physics(rig)) {
         // Replay from the clip origin on integer ticks so seek and playback have identical results.
-        constexpr AnimationTick step = animation_ticks_per_second / 60;
-        constexpr AnimationTick maximum_steps = 36000;
+        constexpr auto step = physics_step;
+        constexpr auto maximum_steps = maximum_physics_steps;
         AnimationTick elapsed = 0;
         for (const auto& layer : layers)
             if (layer.weight > 0) elapsed = std::max(elapsed, std::clamp(layer.time, AnimationTick{0}, layer.clip->clip_.duration));

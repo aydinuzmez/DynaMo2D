@@ -9014,6 +9014,16 @@ bool AnimationPanel::exercise_ghosting() {
         return fail("posing from images");
     const auto pose = s.viewport.inspector_bone_tip(bone);
     if (!pose || !s.actions.invoke("animation.ghosting")) return fail("enable");
+    // The test leaves the ghost settings of the user as they were.
+    struct KeepGhosts {
+        State& state;
+        ViewportScene::GhostOptions options = state.ghost_options;
+        ~KeepGhosts() {
+            state.ghost_options = options;
+            state.write_ghost_preferences();
+        }
+    };
+    const KeepGhosts keep{s};
     if (!s.actions.invoke("animation.ghost_options") || QApplication::activeModalWidget() || !s.ghosting ||
         s.ghost_bar->isHidden()) return fail("open options");
     for (const auto& [name, value] : std::array{std::pair{"ghost.previous", 2}, std::pair{"ghost.next", 1},
@@ -9120,6 +9130,14 @@ bool AnimationPanel::exercise_motion_path() {
     if (!s.actions.invoke("history.undo")) return fail("undo");
     s.draw();
     if (s.viewport.motion_path().points != path.points) return fail("undo the key");
+    // Of several parts the active one shows its path.
+    const auto other = std::ranges::find_if(s.data->tracks, [&](const auto& track) {
+        const auto record = project.object(track.target);
+        return track.target != bone && record && std::holds_alternative<BoneDefinition>(record->rig);
+    });
+    const auto shown = s.viewport.motion_path().bone;
+    if (other != s.data->tracks.end()) s.viewport.select_objects({bone, other->target});
+    if (shown != bone || s.viewport.motion_path().bone != bone) return fail("active part");
     s.viewport.select_objects({});
     if (!s.viewport.motion_path().points.empty()) return fail("nothing selected");
     s.viewport.set_display_preferences(preferences);
