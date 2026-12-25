@@ -71,6 +71,8 @@ The tabs are **Rig, Mesh, Weights, Animate**, in the order an author normally wo
 edit the setup. Animate edits the active clip. The tab decides the mode, so the viewport has no separate
 Setup/Animate switch. The status line states what an edit affects.
 
+The editor starts in Rig with Move, so that a click shows the handles at once. A custom layout opens again as it was left.
+
 The other two presets are absorbed:
 
 - **Deformation:** Animate offers Edit: Bones, Mesh points or Warp grid. Deformers are added and edited in Properties.

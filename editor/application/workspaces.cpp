@@ -224,7 +224,7 @@ Workspaces::Workspaces(QMainWindow& window, Viewport& viewport, input::ActionReg
     viewport_.set_display_preferences(preferences);
     // View menu checkmarks read the viewport state through the registry.
     viewport_.on_display_preferences_changed([this] { actions_->refresh_availability(); });
-    load_mode();
+    load_mode(true);
 }
 
 Workspaces::~Workspaces() {
@@ -612,7 +612,7 @@ void Workspaces::migrate_layouts() {
         settings_.setValue(settings_key() + "active", active);
 }
 
-void Workspaces::load_mode() {
+void Workspaces::load_mode(bool starting) {
     migrate_layouts();
     layouts_.clear();
     custom_tabs_.clear();
@@ -623,7 +623,8 @@ void Workspaces::load_mode() {
         if (const auto state = it.value().toByteArray(); !state.isEmpty())
             layouts_.insert(it.key(), state);
     const auto fallback = animate_ ? QStringLiteral("Animation") : presets.front();
-    const auto start = settings_.value(settings_key() + "active", fallback).toString();
+    auto start = settings_.value(settings_key() + "active", fallback).toString();
+    if (starting && setup_preset(start)) start = presets.front();
     if (preset_mode(start).value_or(animate_) != animate_ || !activate(start)) activate(fallback);
 }
 
@@ -2216,6 +2217,18 @@ bool Workspaces::exercise_migration() {
     active_.clear();
     load_mode();
     if (active_ != "Deformation" || layouts_.size() != 2) return fail(__LINE__);
+    // The editor starts in Rig with Move, also when it was closed in Mesh. Coming back from Animate keeps the last tab.
+    if (!open_tab(input::EditorTab::mesh)) return fail(__LINE__);
+    persist();
+    active_.clear();
+    load_mode(true);
+    const auto buttons = strip_->findChildren<QToolButton*>();
+    const bool move = std::ranges::any_of(buttons, [](const auto* button) {
+        return button->text() == "Move" && button->isChecked() && !button->isHidden();
+    });
+    if (active_ != "Rigging" || tab_ != input::EditorTab::rig || !move) return fail(__LINE__);
+    if (!open_tab(input::EditorTab::mesh) || !open_tab(input::EditorTab::animate)) return fail(__LINE__);
+    if (!actions_->invoke("animation.mode") || animate_ || active_ != "Mesh Editing") return fail(__LINE__);
     if (!activate("Rigging")) return fail(__LINE__);
     settings_.remove("workspace/v1");
     settings_.remove("workspace/v2");

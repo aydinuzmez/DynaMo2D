@@ -96,7 +96,8 @@ class Workspaces {
     void show_rig_controls();
     void show_deformation_tools();
     void persist();
-    void load_mode();
+    /// Opens the last layout of the mode. The editor starts in Rig instead of Mesh or Weights, where nothing can be moved.
+    void load_mode(bool starting = false);
     /// Copies layouts saved by the dock version. Their original keys stay as a backup.
     void migrate_layouts();
     QString settings_key() const;
