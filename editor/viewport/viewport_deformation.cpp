@@ -11529,8 +11529,22 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
             std::shared_ptr<const render::Image>{};
     };
     const auto feedback_color_error = [&](const render::Image& frame, Vector2 projected, double influence) {
-        const auto srgb = [](double linear) { return 255 * (1.055 * std::pow(linear, 1.0 / 2.4) - 0.055); };
-        const std::array expected{srgb(0.18 + 0.82 * influence), srgb(0.25), srgb(0.93 - 0.75 * influence)};
+        // The documented scale from dark to bright, mixed in linear light and written here on its own.
+        constexpr std::array<std::array<double, 3>, 5> scale_colors{{
+            {26, 20, 48}, {90, 33, 80}, {168, 62, 69}, {240, 138, 44}, {255, 224, 138}}};
+        const auto linear = [](double value) {
+            value /= 255;
+            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        const auto srgb = [](double value) {
+            return 255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * std::pow(value, 1.0 / 2.4) - 0.055);
+        };
+        const double place = influence * 4;
+        const auto low = std::min(static_cast<std::size_t>(place), scale_colors.size() - 2);
+        std::array<double, 3> expected{};
+        for (std::size_t c = 0; c < expected.size(); ++c)
+            expected[c] = srgb(std::lerp(linear(scale_colors[low][c]), linear(scale_colors[low + 1][c]),
+                                         place - static_cast<double>(low)));
         const double scale = devicePixelRatio();
         const int x = static_cast<int>((projected.x + 2.5) * scale);
         const int y = static_cast<int>(projected.y * scale);
