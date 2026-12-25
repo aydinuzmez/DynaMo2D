@@ -192,6 +192,7 @@ QString Viewport::export_png_frames(const QString& destination, ObjectId clip, i
 namespace {
 constexpr auto bone_name_texture = std::numeric_limits<render::TextureKey>::max();
 constexpr auto pose_frame_texture = bone_name_texture - 1;
+constexpr auto image_steps_texture = pose_frame_texture - 1;
 constexpr int label_width = 184;
 constexpr int label_height = 18;
 constexpr int label_columns = 4;
@@ -255,7 +256,7 @@ ObjectId Viewport::hovered_bone() const {
     if (const auto bone = pick_bone(world)) return held_image(world) ? ObjectId{} : bone;
     if (pick_link(world)) return {};
     if (hovered_label_) return hovered_label_;
-    const auto* image = scene_.pick_attachment(world, picked_rig());
+    const auto* image = image_at(world);
     return image ? posed_from(image->id) : ObjectId{};
 }
 ObjectId Viewport::posed_from(ObjectId image) const {
@@ -296,7 +297,53 @@ const render::Item* Viewport::held_image(Vector2 world) const {
     const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
     if (selected == scene_.items.end() || !selected->visible) return nullptr;
     const auto away = world - selected->transform.translation;
-    return std::hypot(away.x, away.y) <= 42 / camera_.zoom ? &*selected : nullptr;
+    if (std::hypot(away.x, away.y) <= 42 / camera_.zoom) return &*selected;
+    if (!image_behind_ || pick_bone(world)) return nullptr;
+    const auto chosen = world - selected->transform.local_to_world(*image_behind_);
+    return std::hypot(chosen.x, chosen.y) <= 20 / camera_.zoom ? &*selected : nullptr;
+}
+std::vector<const render::Item*> Viewport::images_at(Vector2 world) const {
+    return scene_.images_at(world, picked_rig(), 3 / camera_.zoom);
+}
+const render::Item* Viewport::image_at(Vector2 world) const {
+    const auto found = scene_.images_at(world, picked_rig(), 3 / camera_.zoom, true);
+    return found.empty() ? nullptr : found.front();
+}
+bool Viewport::steps_images(Vector2 screen) const {
+    if (mesh_tool_ != MeshTool::none || mode_ == 'n' || pan_key_ || zoom_key_ || bone_picked_ || picks_paint_bone() ||
+        drawing_outline() || scene_.posed() || (input_actions_ && input_actions_->mode() == input::EditorMode::animate)) return false;
+    const auto world = camera_.world(screen);
+    if (pick_target(world) || pick_bone(world) || pick_link(world)) return false;
+    if (overlays_ && bone_names_ && std::ranges::any_of(bone_label_hits_, [&](const auto& label) {
+            return label.bone && label.bounds.contains(QPointF(screen.x, screen.y));
+        })) return false;
+    return image_at(world) != nullptr;
+}
+std::vector<const render::Item*> Viewport::stepped_images(Vector2 screen) const {
+    if (!image_steps_ || selected_.size() != 1 || camera_.zoom != image_steps_->zoom || camera_.center != image_steps_->center ||
+        camera_.flipped_x != image_steps_->flipped ||
+        std::hypot(screen.x - image_steps_->at.x, screen.y - image_steps_->at.y) > 4 || !steps_images(image_steps_->at)) return {};
+    auto images = images_at(camera_.world(image_steps_->at));
+    if (!std::ranges::contains(images, selected_.front(), &render::Item::id)) images.clear();
+    return images;
+}
+void Viewport::step_image(Vector2 screen) {
+    std::vector<ObjectId> ids;
+    for (const auto* image : stepped_images(screen)) ids.push_back(image->id);
+    std::size_t next = 0;
+    if (!ids.empty()) {
+        const auto now = std::ranges::find(ids, selected_.front());
+        next = (static_cast<std::size_t>(now - ids.begin()) + 1) % ids.size();
+    } else {
+        for (const auto* image : images_at(camera_.world(screen))) ids.push_back(image->id);
+        image_steps_ = ImageSteps{screen, camera_.center, camera_.zoom, camera_.flipped_x};
+    }
+    if (ids.empty()) return;
+    change_selection({ids[next]});
+    image_behind_.reset();
+    const auto chosen = std::ranges::find(scene_.items, ids[next], &render::Item::id);
+    if (next && chosen != scene_.items.end()) image_behind_ = chosen->transform.world_to_local(camera_.world(screen));
+    schedule_draw();
 }
 void Viewport::follow_mesh_tool() {
     if (mesh_attachment_ || (mesh_tool_ != MeshTool::vertex && mesh_tool_ != MeshTool::edge && mesh_tool_ != MeshTool::face)) return;
@@ -503,7 +550,9 @@ bool Viewport::images_first() const {
     return tab_ == input::EditorTab::mesh && !bone_picked_ && !scene_.posed() && !scene_.showing_put_away();
 }
 ObjectId Viewport::pick_bone(Vector2 world) const {
-    if (images_first() && scene_.pick_attachment(world, picked_rig())) return {};
+    // A hidden bone takes no click, except for a tool that asks for one and shows them.
+    if ((!show_bones_ || !overlays_) && !bone_picked_ && !picks_paint_bone()) return {};
+    if (images_first() && image_at(world)) return {};
     return scene_.pick_bone(world, 8 / camera_.zoom, bone_picked_ ? scene_.rig_of(mesh_attachment_) : picked_rig());
 }
 
@@ -611,6 +660,64 @@ void Viewport::draw_pose_frame(double unit) {
     const render::Item item{{}, {{}, corner(label_x + text_width / 2, label_y + text_height / 2)}, &mesh, pose_frame_texture};
     geometry_.append(std::span{&item, 1});
     scene_.images.emplace(pose_frame_texture, pose_label_);
+}
+
+void Viewport::draw_image_steps(double unit) {
+    if (!outline_pointer_ || moved_) return;
+    const auto images = stepped_images(*outline_pointer_);
+    if (images.size() < 2) return;
+    const auto record = document().object(selected_object());
+    if (!record) return;
+    auto name = QString::fromStdString(record->name).simplified();
+    if (name.size() > 24) name = name.left(23).trimmed() + QChar(0x2026);
+    const auto place = std::ranges::find(images, selected_object(), &render::Item::id) - images.begin() + 1;
+    const auto text = QStringLiteral("%1 %2/%3").arg(name).arg(place).arg(images.size());
+    const double dpr = devicePixelRatio();
+    constexpr double text_height = 22;
+    if (!image_steps_label_ || image_steps_text_ != text || image_steps_dpr_ != dpr) {
+        auto font = QApplication::font();
+        font.setPixelSize(qRound(12 * dpr));
+        font.setWeight(QFont::Medium);
+        const QFontMetrics metrics(font);
+        QImage raster(metrics.horizontalAdvance(text) + qRound(8 * dpr), qRound(text_height * dpr), QImage::Format_RGBA8888);
+        if (raster.isNull()) return;
+        raster.fill(Qt::transparent);
+        QPainter painter(&raster);
+        QPainterPath path;
+        path.addText(4 * dpr, 15.5 * dpr, font, text);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.strokePath(path, QPen(QColor(12, 15, 20, 245), 3.5 * dpr, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.fillPath(path, QColor(225, 231, 239));
+        painter.end();
+        image_steps_label_ = std::make_shared<render::Image>(render::Image{
+            static_cast<std::uint32_t>(raster.width()), static_cast<std::uint32_t>(raster.height()),
+            {raster.constBits(), raster.constBits() + static_cast<std::size_t>(raster.sizeInBytes())}});
+        image_steps_text_ = text;
+        image_steps_dpr_ = dpr;
+        image_steps_width_ = raster.width() / dpr;
+    }
+    // It stays where the steps began, right of and below the pointer, or on another side at a border or a handle.
+    const auto at = image_steps_->at;
+    std::optional<QRectF> spot;
+    for (const bool clear_of_handles : {true, false})
+        for (const auto side : {QPointF(at.x + 14, at.y + 14), QPointF(at.x - 14 - image_steps_width_, at.y + 14),
+                                QPointF(at.x + 14, at.y - 14 - text_height), QPointF(at.x - 14 - image_steps_width_, at.y - 14 - text_height)}) {
+            const QRectF place_there(side, QSizeF(image_steps_width_, text_height));
+            if (spot || !QRectF(0, 0, width(), height()).contains(place_there)) continue;
+            bool covers_handle = false;
+            for (int step = 0; clear_of_handles && step <= 12 && !covers_handle; ++step)
+                for (const auto y : {place_there.top(), place_there.center().y(), place_there.bottom()})
+                    covers_handle |= gizmo_part({place_there.left() + place_there.width() * step / 12, y}) != GizmoPart::none;
+            if (!covers_handle) spot = place_there;
+        }
+    if (!spot) return;
+    const auto left = spot->left(), top = spot->top();
+    auto mesh = render::quad(static_cast<float>(image_steps_width_ * unit), static_cast<float>(text_height * unit));
+    if (camera_.flipped_x)
+        for (auto& vertex : mesh.vertices) vertex.u = 1 - vertex.u;
+    const render::Item item{{}, {{}, camera_.world({left + image_steps_width_ / 2, top + text_height / 2})}, &mesh, image_steps_texture};
+    geometry_.append(std::span{&item, 1});
+    scene_.images.emplace(image_steps_texture, image_steps_label_);
 }
 
 void Viewport::append_bone_names(double unit) {
@@ -1237,6 +1344,7 @@ void Viewport::draw() {
                           {1, 1, 1, 0.9f});
     }
     if (overlays_ && scene_.posed() && !pixel_test_ && !benchmark_count_) draw_pose_frame(unit);
+    if (overlays_ && !pixel_test_ && !benchmark_count_) draw_image_steps(unit);
     bone_label_hits_.clear();
     if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && (hovered_bone() || (colored_bone_ && !bone_picked_))))) append_bone_names(unit);
     const auto background =
@@ -1277,6 +1385,7 @@ void Viewport::draw() {
         resize_timing_.reset();
     scene_.images.erase(bone_name_texture);
     scene_.images.erase(pose_frame_texture);
+    scene_.images.erase(image_steps_texture);
     switch (frame) {
     case FrameResult::waiting:
         if (pixel_test_) ++pixel_waits_;
@@ -1445,7 +1554,7 @@ bool Viewport::exercise_images_first() {
         const auto middle = bone.origin + (bone.tip - bone.origin) * 0.5;
         select_objects(std::vector<ObjectId>{});
         tab_ = input::EditorTab::rig;
-        const auto* image = scene_.pick_attachment(middle, picked_rig());
+        const auto* image = image_at(middle);
         if (!image || pick_bone(middle) != bone.id || pick_target(middle)) continue;
         const auto expected = image->id;
         const auto at = camera_.screen(middle);
@@ -1489,7 +1598,7 @@ bool Viewport::exercise_held_image(ObjectId image) {
             const Vector2 at{origin.x + x, origin.y + y};
             const auto world = camera_.world(at);
             if (std::hypot(x, y) > 40 || gizmo_part(at) != GizmoPart::none || pick_target(world)) continue;
-            const auto* below = scene_.pick_attachment(world, picked_rig());
+            const auto* below = image_at(world);
             if (!pick_bone(world) && (!below || below->id == image)) continue;
             // Another part lies here, but a press takes the selected image, and the light says so.
             outline_pointer_ = at;
@@ -1505,6 +1614,102 @@ bool Viewport::exercise_held_image(ObjectId image) {
             ++other_parts;
         }
     return other_parts > 0 || fail(__LINE__);
+}
+bool Viewport::exercise_image_steps() {
+    const auto fail = [](int line) { qWarning() << "Image step check failed" << line; return false; };
+    const auto selection = selected_;
+    const auto saved_mode = std::exchange(mode_, 'g');
+    const auto saved_pointer = outline_pointer_;
+    const auto restore = qScopeGuard([&] {
+        cancel_input();
+        mode_ = saved_mode;
+        outline_pointer_ = saved_pointer;
+        change_selection(selection);
+    });
+    change_selection({});
+    scene_.prepare();
+    std::vector<ObjectId> stack;
+    Vector2 at;
+    for (int y = 20; y < height() - 20 && stack.empty(); y += 4)
+        for (int x = 20; x < width() - 20 && stack.empty(); x += 4) {
+            const Vector2 here{double(x), double(y)};
+            const auto images = scene_.images_at(camera_.world(here));
+            if (images.size() < 2 || !steps_images(here)) continue;
+            // The handles of a chosen image must not lie over the place that is clicked.
+            if (std::ranges::any_of(images, [&](const auto* image) {
+                    const auto origin = camera_.screen(image->transform.translation);
+                    return std::hypot(origin.x - x, origin.y - y) < 60;
+                })) continue;
+            for (const auto* image : images) stack.push_back(image->id);
+            at = here;
+        }
+    if (stack.empty()) return fail(__LINE__);
+    const auto send = [&](QEvent::Type type, Vector2 to, bool down, Qt::KeyboardModifiers keys = {}) {
+        const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+        QMouseEvent event(type, QPointF{to.x, to.y}, QPointF{to.x, to.y}, button, down ? Qt::LeftButton : Qt::NoButton, keys);
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const auto click = [&](Vector2 to, bool quick = false, Qt::KeyboardModifiers keys = {}) {
+        send(quick ? QEvent::MouseButtonDblClick : QEvent::MouseButtonPress, to, true, keys);
+        send(QEvent::MouseButtonRelease, to, false, keys);
+    };
+    const auto revision = document().revision();
+    send(QEvent::MouseMove, at, false);
+    // Slow and quick clicks take one image after the other and begin again after the last.
+    for (std::size_t i = 0; i < 2 * stack.size() + 1; ++i) {
+        click(at, i % 2 == 1);
+        if (selected_ != std::vector{stack[i % stack.size()]}) return fail(__LINE__);
+        const auto images = stepped_images(at);
+        if (images.size() != stack.size() || hovered_attachment() != images[i % stack.size()]) return fail(__LINE__);
+        geometry_ = {};
+        draw_image_steps(1 / camera_.zoom);
+        if (!image_steps_text_.endsWith(QStringLiteral(" %1/%2").arg(i % stack.size() + 1).arg(stack.size())) ||
+            geometry_.vertices.empty()) return fail(__LINE__);
+    }
+    // Shift keeps the image, a small tremble goes on, and a move away starts over, also after the pointer came back.
+    click(at, false, Qt::ShiftModifier);
+    if (selected_ != std::vector{stack[0]}) return fail(__LINE__);
+    send(QEvent::MouseMove, at + Vector2{2, 1}, false);
+    click(at + Vector2{2, 1});
+    if (selected_ != std::vector{stack[1]}) return fail(__LINE__);
+    send(QEvent::MouseMove, at + Vector2{12, 0}, false);
+    send(QEvent::MouseMove, at, false);
+    if (!stepped_images(at).empty()) return fail(__LINE__);
+    click(at);
+    if (selected_ != std::vector{stack[0]}) return fail(__LINE__);
+    click(at);
+    // A view that moved starts over as well.
+    camera_.pan({9, 0});
+    if (!stepped_images(at).empty()) return fail(__LINE__);
+    camera_.pan({-9, 0});
+    image_steps_.reset();
+    // Hidden bones take no click. Far from the chosen place, and after another selection, the front image is held again.
+    const bool showed = std::exchange(show_bones_, false);
+    const bool hidden_answer = std::ranges::any_of(scene_.bones, [&](const auto& bone) { return bool(pick_bone(bone.origin)); });
+    show_bones_ = showed;
+    if (hidden_answer || held_image(camera_.world(at + Vector2{26, 0})) || !held_image(camera_.world(at + Vector2{9, 0}))) return fail(__LINE__);
+    change_selection({stack[0]});
+    change_selection({stack[1]});
+    if (held_image(camera_.world(at))) return fail(__LINE__);
+    change_selection({});
+    image_steps_.reset();
+    click(at);
+    click(at);
+    send(QEvent::MouseMove, at + Vector2{12, 0}, false);
+    send(QEvent::MouseMove, at, false);
+    // A drag takes the image that was chosen behind the others, although the pointer left the place before.
+    if (document().revision() != revision || hovered_attachment()->id != stack[1]) return fail(__LINE__);
+    const auto before = document().object(stack[1]);
+    const auto front = document().object(stack[0]);
+    send(QEvent::MouseButtonPress, at, true);
+    for (const double way : {8.0, 24.0, 40.0}) send(QEvent::MouseMove, at + Vector2{way, 0}, true);
+    send(QEvent::MouseButtonRelease, at + Vector2{40, 0}, false);
+    if (document().revision() != revision + 1 || document().object(stack[0]) != front || document().object(stack[1]) == before ||
+        selected_ != std::vector{stack[1]}) return fail(__LINE__);
+    if (!document().undo() || document().object(stack[1]) != before) return fail(__LINE__);
+    scene_.prepare();
+    qInfo("Clicks at one place step through %zu images", stack.size());
+    return true;
 }
 bool Viewport::exercise_posed_image(ObjectId image) {
     const auto fail = [](int line) { qWarning() << "Posed image check failed" << line; return false; };
@@ -1537,7 +1742,7 @@ bool Viewport::exercise_handle_click(std::size_t selected) {
         const auto at = camera_.screen(gizmo->center) + Vector2{std::cos(angle), std::sin(angle)} * handle_length;
         const auto world = camera_.world(at);
         if (gizmo_part(at) == GizmoPart::none || pick_bone(world) || pick_target(world) || pick_link(world) ||
-            scene_.pick_attachment(world, picked_rig())) continue;
+            image_at(world)) continue;
         const QPointF position(at.x, at.y);
         QMouseEvent press(QEvent::MouseButtonPress, position, position, Qt::LeftButton, Qt::LeftButton, {});
         QMouseEvent release(QEvent::MouseButtonRelease, position, position, Qt::LeftButton, {}, {});
@@ -2095,7 +2300,7 @@ bool Viewport::exercise_image_drag(ObjectId bone, ObjectId image, bool poses) {
                 const auto world = camera_.world(at);
                 if ((gizmo_part(at) != GizmoPart::none) != on_ring || pick_bone(world) ||
                     scene_.pick_target(world, 11 / camera_.zoom)) continue;
-                const auto* item = scene_.pick_attachment(world, picked_rig());
+                const auto* item = image_at(world);
                 if ((item ? item->id : ObjectId{}) == wanted) return at;
             }
         return {};
@@ -2165,7 +2370,7 @@ bool Viewport::exercise_posing_from_images() {
             for (int x = 6; x < width() && !reachable; x += 3) {
                 const Vector2 at{static_cast<double>(x), static_cast<double>(y)};
                 const auto world = camera_.world(at);
-                const auto* item = scene_.pick_attachment(world, picked_rig());
+                const auto* item = image_at(world);
                 reachable = item && item->id == image && gizmo_part(at) == GizmoPart::none && !pick_bone(world) &&
                     !scene_.pick_target(world, 11 / camera_.zoom);
             }
@@ -3390,6 +3595,7 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
     if (selection == selected_)
         return;
     clear_notice();
+    image_behind_.reset();
     if (scene_.dragging() || scene_.dragging_target() || bone_creation_ || paint_gesture_ || mesh_gesture_)
         cancel_input();
     ++mesh_edit_context_epoch_;
@@ -3513,6 +3719,7 @@ void Viewport::leave_tools_for(input::EditorTab tab) {
     using input::EditorTab;
     if (scene_.dragging() || scene_.dragging_target()) cancel_input();
     tab_ = tab;
+    image_steps_.reset();
     const bool offered = [&] {
         switch (mesh_tool_) {
         case MeshTool::none: return mode_ != 'n' || tab == EditorTab::rig;
@@ -3778,6 +3985,12 @@ void Viewport::press_below(QPointF at, Vector2 world) {
         pressed_target_ = pick_target(world);
     if (pressed_target_)
         return;
+    // A press between the clicks takes the image that is chosen, also behind others.
+    if (!command_drag_ && !stepped_images(press_at_).empty()) {
+        pressed_object_ = selected_object();
+        capture_transform_scope(pressed_object_);
+        return;
+    }
     pressed_object_ = pick_bone(world);
     // The mark can be chosen, but it has no position to drag.
     if (!pressed_object_ && !command_drag_)
@@ -3794,7 +4007,7 @@ void Viewport::press_below(QPointF at, Vector2 world) {
                 return;
             }
     if (!pressed_object_)
-        if (const auto* item = scene_.pick_attachment(world, picked_rig())) {
+        if (const auto* item = image_at(world)) {
             pressed_object_ = item->id;
             if (const auto bone = command_drag_ ? ObjectId{} : posed_from(item->id)) {
                 pressed_below_ = item->id;
@@ -3811,12 +4024,15 @@ const render::Item* Viewport::hovered_attachment() const {
         pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
     const auto world = camera_.world(*outline_pointer_);
+    // While clicks step through images the light stays on the chosen one.
+    for (const auto* image : stepped_images(*outline_pointer_))
+        if (image->id == selected_.front()) return image;
     if (hovered_label_ || gizmo_part(*outline_pointer_) != GizmoPart::none ||
         pick_target(world))
         return {};
     if (pick_bone(world)) return held_image(world);
     if (pick_link(world)) return {};
-    const auto* image = scene_.pick_attachment(world, picked_rig());
+    const auto* image = image_at(world);
     // The light shows what a drag moves. With hidden bones only the image can show it.
     if (image && posed_from(image->id)) return show_bones_ ? nullptr : image;
     const auto* held = held_image(world);
@@ -3936,6 +4152,11 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         const auto previous_target = hovered_target();
         const auto previous_part = outline_pointer_ ? gizmo_part(*outline_pointer_) : GizmoPart::none;
         outline_pointer_ = now;
+        // Moving away ends the steps, also when the pointer comes back.
+        if (image_steps_ && std::hypot(now.x - image_steps_->at.x, now.y - image_steps_->at.y) > 4) {
+            image_steps_.reset();
+            schedule_draw();
+        }
         if (previous != hovered_attachment() || previous_bone != hovered_bone() ||
             previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
@@ -3976,6 +4197,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         if (std::abs(delta.x) + std::abs(delta.y) < QApplication::startDragDistance())
             return;
         moved_ = true;
+        image_steps_.reset();
         pointer_mode_ = input::gesture(pressed_button_, command_drag_, pan_key_, zoom_key_, true,
                                        !pressed_object_ && !pressed_target_ && selected_.empty());
         if (pointer_mode_ == input::GestureBinding::box) {
@@ -4077,7 +4299,9 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
                 if (!std::erase(selection, id) && !subtract_drag_)
                     selection.push_back(id);
                 change_selection(std::move(selection));
-            } else if (id)
+            } else if (id && !event->modifiers() && std::ranges::contains(scene_.items, id, &render::Item::id) && steps_images(press_at_))
+                step_image(press_at_);
+            else if (id)
                 change_selection({id});
             else if (!command_drag_)
                 change_selection({});
@@ -4116,6 +4340,8 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
         else mousePressEvent(event);
         return;
     }
+    // Quick clicks step through the images like slow ones.
+    if (steps_images(point(event->position()))) return mousePressEvent(event);
     cancel_input();
     change_selection({});
 }

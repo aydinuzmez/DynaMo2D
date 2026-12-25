@@ -261,8 +261,13 @@ class ViewportScene {
     /// The nearest bone within the tolerance. `only` limits the search to these bones, unless it is empty.
     [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance, ObjectId preferred = {},
                                      std::span<const ObjectId> only = {}) const;
-    /// Topmost image at `position`. The rig of the shown clip, or `preferred`, comes before other rigs.
-    [[nodiscard]] const render::Item* pick_attachment(Vector2 position, ObjectId preferred = {}) const;
+    /// The images at `position` from front to back, without transparent parts. The rig of the shown clip, or `preferred`,
+    /// hides the images of other rigs, and loose images count for every rig. Without a hit, places up to `reach` beside
+    /// count. `front_only` stops at the first image.
+    [[nodiscard]] std::vector<const render::Item*> images_at(Vector2 position, ObjectId preferred = {}, double reach = 0,
+                                                             bool front_only = false) const;
+    /// Whether the image is visible at `position`. Its transparent parts do not count.
+    [[nodiscard]] bool shows_at(const render::Item& item, Vector2 position) const;
     [[nodiscard]] ObjectId pick_target(Vector2 position, double tolerance) const;
     /// Whether this target has a position of its own that can be moved now.
     [[nodiscard]] bool target_movable(ObjectId id) const;

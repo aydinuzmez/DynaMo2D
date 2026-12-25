@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Click again at the same place in the viewport to select the image behind, and once more for the next one. A label at the pointer shows the name and the place in the stack. A drag moves the chosen image, also behind others. Transparent parts of images and hidden bones do not take clicks any more, and a double click on an image keeps a selection (#313).
 - Draw in the Mesh tab starts a mesh over with an outline that is clicked point by point around the whole picture. A click on the first point closes it. Undo, `Delete` and `Escape` work inside the drawing, points near the old outline snap to it and keep their weights and keys, and Apply is one undo step (#313).
 - Fill also puts points on a long own mesh edge, and its parts stay own edges. A flipped own edge stays one, and Triangulate, Trace and Reset keep it where both ends stay. The bar for Trace and Reset names the points before and after, point offsets that go away and a bent picture that becomes straight. **Add a warp grid** in the Inspector opens the grid.
 - Undo and Redo step through the changes of a tested pose. Before, Undo took back the last project edit instead. A pose of turned bones also stays when weights are painted, and Test pose starts with Paint off.

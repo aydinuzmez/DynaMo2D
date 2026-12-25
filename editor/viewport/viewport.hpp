@@ -331,6 +331,8 @@ class Viewport final : public QWindow {
     }
     /// Points and presses near the origin of a selected image, where other parts lie. The image must light up and be taken.
     [[nodiscard]] bool exercise_held_image(ObjectId image);
+    /// Clicks through images that lie over each other in the shown scene.
+    [[nodiscard]] bool exercise_image_steps();
     /// Drags a selected image in a pose. Nothing may move, and the status bar must say why.
     [[nodiscard]] bool exercise_posed_image(ObjectId image);
     /// Clicks a tool handle beside the artwork. The whole selection must stay.
@@ -364,7 +366,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] ObjectId exercise_pick(Vector2 world) {
         scene_.prepare();
         if (const auto bone = pick_bone(world)) return bone;
-        const auto* item = scene_.pick_attachment(world, picked_rig());
+        const auto* item = image_at(world);
         return item ? item->id : ObjectId{};
     }
     [[nodiscard]] bool exercise_input(QWidget& host);
@@ -1055,6 +1057,15 @@ class Viewport final : public QWindow {
     [[nodiscard]] ObjectId pick_link(Vector2 world) const;
     /// The selected image that a press near its origin takes, whatever else lies there.
     [[nodiscard]] const render::Item* held_image(Vector2 world) const;
+    /// The images under the pointer from front to back. A thin line is found a few pixels beside it.
+    [[nodiscard]] std::vector<const render::Item*> images_at(Vector2 world) const;
+    [[nodiscard]] const render::Item* image_at(Vector2 world) const;
+    /// Whether a plain click at this point of the window steps through the images there.
+    [[nodiscard]] bool steps_images(Vector2 screen) const;
+    /// The images of the running steps, or none when the pointer, the view or the selection moved on.
+    [[nodiscard]] std::vector<const render::Item*> stepped_images(Vector2 screen) const;
+    void step_image(Vector2 screen);
+    void draw_image_steps(double unit);
     /// A point tool stays on for the next selected mesh.
     void follow_mesh_tool();
     [[nodiscard]] double left_edge() const;
@@ -1091,6 +1102,17 @@ class Viewport final : public QWindow {
     std::vector<double> bone_name_widths_;
     QStringList bone_name_lines_;
     bool keep_selection_ = false;
+    struct ImageSteps {
+        Vector2 at, center;
+        double zoom = 1;
+        bool flipped = false;
+    };
+    std::optional<ImageSteps> image_steps_;
+    /// The place in an image behind others where a further click chose it. A drag that starts near it moves the image.
+    std::optional<Vector2> image_behind_;
+    QString image_steps_text_;
+    std::shared_ptr<render::Image> image_steps_label_;
+    double image_steps_dpr_ = 0, image_steps_width_ = 0;
     std::shared_ptr<render::Image> pose_label_;
     double pose_label_dpr_ = 0;
     double bone_name_dpr_ = 0;

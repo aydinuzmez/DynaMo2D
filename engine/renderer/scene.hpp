@@ -74,6 +74,10 @@ struct Item {
     const ClipMask* clip{};
 };
 
+/// Whether the drawn part of `item` lies at `world`. With `rgba` pixels of its texture, a point counts only where the
+/// texture and the tint together have at least `minimum_alpha` of 255.
+[[nodiscard]] bool covers(const Item& item, Vector2 world, std::span<const std::uint8_t> rgba = {}, std::uint32_t width = 0,
+                          std::uint32_t height = 0, std::uint8_t minimum_alpha = 13) noexcept;
 /// Entries are painter ordered from back to front. The newest matching triangle wins.
 [[nodiscard]] const Item* pick_item(std::span<const Item> items, Vector2 world) noexcept;
 [[nodiscard]] ObjectId pick(std::span<const Item> items, Vector2 world) noexcept;

@@ -47,29 +47,41 @@ bool Mesh::valid() const noexcept {
                                           [](float c) { return std::isfinite(c) && c >= 0 && c <= 1; });
            });
 }
-const Item* pick_item(std::span<const Item> items, Vector2 p) noexcept {
-    for (auto it = items.rbegin(); it != items.rend(); ++it) {
-        if (!it->visible || !it->id || it->tint[3] <= 0 || !it->mesh || !it->mesh->valid())
-            continue;
-        if (it->clip) {
-            const auto& mask = it->clip->mesh;
-            if (!mask.valid()) continue;
-            bool inside = false;
-            for (std::size_t i = 0; i < mask.indices.size() && !inside; i += 3)
-                inside = triangle(p, point(mask.vertices[mask.indices[i]]), point(mask.vertices[mask.indices[i + 1]]),
-                                  point(mask.vertices[mask.indices[i + 2]]));
-            if (inside == it->clip->inverse) continue;
-        }
-        const auto local = it->transform.world_to_local(p);
-        if (!local)
-            continue;
-        const auto& m = *it->mesh;
-        for (std::size_t i = 0; i < m.indices.size(); i += 3) {
-            if (triangle(*local, point(m.vertices[m.indices[i]]), point(m.vertices[m.indices[i + 1]]),
-                         point(m.vertices[m.indices[i + 2]])))
-                return &*it;
-        }
+bool covers(const Item& item, Vector2 p, std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height,
+            std::uint8_t minimum_alpha) noexcept {
+    if (!item.visible || !item.id || item.tint[3] <= 0 || !item.mesh || !item.mesh->valid()) return false;
+    if (item.clip) {
+        const auto& mask = item.clip->mesh;
+        if (!mask.valid()) return false;
+        bool inside = false;
+        for (std::size_t i = 0; i < mask.indices.size() && !inside; i += 3)
+            inside = triangle(p, point(mask.vertices[mask.indices[i]]), point(mask.vertices[mask.indices[i + 1]]),
+                              point(mask.vertices[mask.indices[i + 2]]));
+        if (inside == item.clip->inverse) return false;
     }
+    const auto local = item.transform.world_to_local(p);
+    if (!local) return false;
+    const bool textured = width && height && rgba.size() / 4 / width >= height;
+    const auto& m = *item.mesh;
+    for (std::size_t i = 0; i < m.indices.size(); i += 3) {
+        const auto &a = m.vertices[m.indices[i]], &b = m.vertices[m.indices[i + 1]], &c = m.vertices[m.indices[i + 2]];
+        if (!triangle(*local, point(a), point(b), point(c))) continue;
+        if (!textured) return true;
+        const auto whole = cross(point(b) - point(a), point(c) - point(a));
+        const auto to_b = cross(*local - point(a), point(c) - point(a)) / whole,
+                   to_c = cross(point(b) - point(a), *local - point(a)) / whole;
+        const auto pixel = [](double at, std::uint32_t size) {
+            return static_cast<std::size_t>(std::clamp(at * size, 0.0, size - 1.0));
+        };
+        const auto u = pixel(a.u + to_b * (b.u - a.u) + to_c * (c.u - a.u), width),
+                   v = pixel(a.v + to_b * (b.v - a.v) + to_c * (c.v - a.v), height);
+        if (rgba[(v * width + u) * 4 + 3] * item.tint[3] >= static_cast<float>(minimum_alpha)) return true;
+    }
+    return false;
+}
+const Item* pick_item(std::span<const Item> items, Vector2 p) noexcept {
+    for (auto it = items.rbegin(); it != items.rend(); ++it)
+        if (covers(*it, p)) return &*it;
     return nullptr;
 }
 ObjectId pick(std::span<const Item> items, Vector2 p) noexcept {

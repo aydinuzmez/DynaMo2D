@@ -141,6 +141,28 @@ TEST(AttachmentOutline, CoverageFringesDoNotAlterPainterPicking) {
     EXPECT_EQ(pick(items, {0,0}), items.back().id);
     EXPECT_EQ(pick_item(items, {0,0}), &items.back());
 }
+TEST(RenderScene, TransparentPixelsAreNotCovered) {
+    // Two by two pixels. Only the one at the upper left is drawn, and a faint one lies beside it.
+    std::vector<std::uint8_t> rgba(16);
+    rgba[3] = 255;
+    rgba[7] = 5;
+    const auto mesh = quad(20, 20);
+    const Item item{{1, 1}, {}, &mesh};
+    EXPECT_TRUE(covers(item, {-5, 5}, rgba, 2, 2));
+    for (const auto at : {Vector2{5, 5}, Vector2{-5, -5}, Vector2{5, -5}, Vector2{-15, 5}}) EXPECT_FALSE(covers(item, at, rgba, 2, 2));
+    EXPECT_TRUE(covers(item, {5, 5}, rgba, 2, 2, 5));
+    auto faint = item;
+    faint.tint[3] = 0.01f;
+    EXPECT_FALSE(covers(faint, {-5, 5}, rgba, 2, 2));
+    EXPECT_TRUE(covers(faint, {-5, 5}));
+    // Without pixels, or with too few of them, the shape alone counts.
+    EXPECT_TRUE(covers(item, {5, -5}));
+    EXPECT_TRUE(covers(item, {5, -5}, rgba, 4, 4));
+    EXPECT_FALSE(covers(item, {15, 0}));
+    const Item turned{{1, 2}, Transform2D::from_components({100, 0}, std::numbers::pi / 2), &mesh};
+    EXPECT_TRUE(covers(turned, {95, -5}, rgba, 2, 2));
+    EXPECT_FALSE(covers(turned, {105, 5}, rgba, 2, 2));
+}
 /// Red, green and blue of one pixel.
 std::array<int, 3> pixel(const Image& image, std::size_t x, std::size_t y) {
     const auto at = (y * image.width + x) * 4;

@@ -1691,14 +1691,48 @@ ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance, ObjectId p
     }
     return selected;
 }
-const render::Item* ViewportScene::pick_attachment(Vector2 position, ObjectId preferred) const {
-    const auto* top = render::pick_item(items, position);
-    const auto rig = animation_ ? animation_->clip().rig : preferred;
-    if (!rig || (top && std::ranges::contains(loose_items_, top->id, &render::Item::id))) return top;
-    for (const auto* item = top; item;
-         item = render::pick_item(std::span(items).first(static_cast<std::size_t>(item - items.data())), position))
-        if (rig_of(item->id) == rig) return item;
-    return top;
+bool ViewportScene::shows_at(const render::Item& item, Vector2 position) const {
+    const auto found = images.find(item.texture);
+    if (found == images.end() || !found->second) return render::covers(item, position);
+    const auto& texture = *found->second;
+    return render::covers(item, position, texture.rgba, texture.width, texture.height);
+}
+std::vector<const render::Item*> ViewportScene::images_at(Vector2 position, ObjectId preferred, double reach,
+                                                         bool front_only) const {
+    const auto loose = [&](const render::Item* item) { return std::ranges::contains(loose_items_, item->id, &render::Item::id); };
+    auto rig = animation_ ? animation_->clip().rig : preferred;
+    std::vector<const render::Item*> found, around;
+    // Dense meshes far away are left out by their box. The others are kept for the places beside.
+    const auto beside = [&](const render::Item& item) {
+        const auto box = render::bounds(item);
+        return !box.empty() && position.x >= box.minimum.x - reach && position.x <= box.maximum.x + reach &&
+            position.y >= box.minimum.y - reach && position.y <= box.maximum.y + reach;
+    };
+    // True when this image is the one in front, whatever lies behind it.
+    const auto take = [&](const render::Item* item, Vector2 at) {
+        if (std::ranges::contains(found, item->id, &render::Item::id) || !shows_at(*item, at)) return false;
+        found.push_back(item);
+        return front_only && (!rig || (found.size() == 1 && loose(item)) || rig_of(item->id) == rig);
+    };
+    for (const auto& item : std::views::reverse(items)) {
+        if (!beside(item)) continue;
+        around.push_back(&item);
+        if (take(&item, position)) break;
+    }
+    for (int i = 0; i < 8 && reach > 0 && found.empty(); ++i) {
+        const auto angle = i * std::numbers::pi / 4;
+        const auto at = position + Vector2{std::cos(angle), std::sin(angle)} * reach;
+        for (const auto* item : around)
+            if (take(item, at)) break;
+    }
+    if (found.empty()) return found;
+    if (!rig || std::ranges::none_of(found, [&](const auto* item) { return !loose(item) && rig_of(item->id) == rig; })) {
+        const auto front = std::ranges::find_if_not(found, loose);
+        rig = front == found.end() ? ObjectId{} : rig_of((*front)->id);
+    }
+    std::erase_if(found, [&](const auto* item) { return !loose(item) && rig_of(item->id) != rig; });
+    if (front_only && found.size() > 1) found.resize(1);
+    return found;
 }
 bool ViewportScene::target_movable(ObjectId id) const {
     if (aside_ || target_drag_ || (animation_ ? clip_preview_ || !animation_target : character_ && !pose_mode_)) return false;

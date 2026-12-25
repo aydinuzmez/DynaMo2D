@@ -39,6 +39,14 @@ or the centralized `InputRouter` input model.
   bone lights up that bone, and a drag from the image moves the bone. A click there chooses the image. An image
   that is selected itself has no pose, so its drag moves nothing and the status bar says to select the bone. In Rig a
   drag always places the image. With hidden bones the image lights up instead.
+- A click takes the frontmost image. Each further click at the same place takes the image behind it, and after the last
+  one the front image again. Quick clicks count too. A label at the pointer names the image and its place, such as
+  `Iris 2/6`, from the first click on. It stays away when there is only one image.
+- The steps start over when the pointer moves 4 pixels, the view changes or something else is selected. A drag that
+  starts within 20 pixels of the clicked place moves the chosen image, also behind others. Farther away the front image wins.
+- Transparent parts of an image do not take clicks, and hidden images are left out. The steps stay in the rig of the
+  selection, or of the image in front, and loose images count for every rig. A bone or target under the pointer still
+  comes first. Hidden bones take no clicks. The steps are off in Animate, in a Test pose and while a mesh or weight tool is on.
 - Handles take drags. A click on a handle without a drag chooses the part below it, keeps the bone over an image of that
   bone, and keeps the selection beside the artwork. The arrows of Move can be dragged at the tip or along the shaft, and
   they travel with the part. The middle stays free for a drag in every direction.
