@@ -2741,10 +2741,12 @@ bool Viewport::exercise_attachment_outlines() {
         }
     }
     scene_.images[items.front().texture] = pattern;
-    const auto locate = [&](ObjectId id) -> std::optional<QPointF> {
+    const auto locate = [&](ObjectId id, bool visible = true) -> std::optional<QPointF> {
         for (int y = 16; y < height(); y += 7) {
             for (int x = 16; x < width(); x += 7) {
-                if (render::pick(items, camera_.world({static_cast<double>(x), static_cast<double>(y)})) == id)
+                const auto world = camera_.world({static_cast<double>(x), static_cast<double>(y)});
+                const auto item = std::ranges::find(items, id, &render::Item::id);
+                if (item != items.end() && render::pick(items, world) == id && scene_.shows_at(*item, world) == visible)
                     return QPointF{x * 1.0, y * 1.0};
             }
         }
@@ -2759,10 +2761,14 @@ bool Viewport::exercise_attachment_outlines() {
         return item ? item->id : ObjectId{};
     };
     const auto mesh_at = locate(mesh);
-    if (!mesh_at) return false;
+    const auto hole_at = locate(mesh, false);
+    if (!mesh_at || !hole_at) return false;
     const auto revision = document().revision();
     const auto was_dirty = document().dirty();
     const auto usage = document().history_usage();
+    // A transparent place of the image takes no pointer.
+    hover(*hole_at);
+    if (hovered_id() == mesh) return false;
     hover(*mesh_at);
     if (hovered_id() != mesh || !selected_.empty()) return false;
     geometry_.rebuild({});
@@ -3088,7 +3094,8 @@ bool Viewport::exercise_input(QWidget& host) {
     std::optional<QPointF> pick_point;
     for (int y = 12; y < height() - 12 && !pick_point; y += 8) {
         for (int x = 12; x < width() - 12; x += 8) {
-            if (render::pick(scene_.items, unflipped_camera.world({double(x), double(y)})) != id) continue;
+            const auto* visible = image_at(unflipped_camera.world({double(x), double(y)}));
+            if (!visible || visible->id != id) continue;
             pick_point = QPointF(width() - x, y);
             break;
         }
