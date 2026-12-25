@@ -339,6 +339,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_drag_anywhere(ObjectId bone, ObjectId target);
     /// Clicks through images that lie over each other in the shown scene.
     [[nodiscard]] bool exercise_image_steps();
+    /// Clicks one place of the scene three times and returns what each click selected.
+    [[nodiscard]] std::vector<ObjectId> exercise_steps_at(Vector2 world);
     /// Drags a selected image in a pose. Nothing may move, and the status bar must say why.
     [[nodiscard]] bool exercise_posed_image(ObjectId image);
     /// Clicks a tool handle beside the artwork. The whole selection must stay.
@@ -1063,7 +1065,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] ObjectId pick_link(Vector2 world) const;
     /// The selected image that a press near its origin takes, whatever else lies there.
     [[nodiscard]] const render::Item* held_image(Vector2 world) const;
-    /// The images under the pointer from front to back. A thin line is found a few pixels beside it.
+    /// The images of every rig under the pointer from front to back. A thin line is found a few pixels beside it.
     [[nodiscard]] std::vector<const render::Item*> images_at(Vector2 world) const;
     [[nodiscard]] const render::Item* image_at(Vector2 world) const;
     /// Whether a plain click at this point of the window steps through the images there.

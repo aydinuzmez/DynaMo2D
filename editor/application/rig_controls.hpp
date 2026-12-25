@@ -5468,6 +5468,10 @@ class RigControls {
             select((*ids)[3]);
             if (viewport_.exercise_pick(image) != (*ids)[6]) return fail(__LINE__);
         }
+        // Further clicks reach the image of the rig behind and come back.
+        if (const auto steps = viewport_.exercise_steps_at(image); steps[0] == steps[1] || steps[0] != steps[2] ||
+            std::ranges::any_of(steps, [&](ObjectId id) { return id != first[6] && id != second[6]; })) return fail(__LINE__);
+        select(first[3]);
         // A name never takes the click of a handle or bone below it.
         if (!viewport_.exercise_name_clicks({16, 0}, true)) return fail(__LINE__);
         // The light shows what a click takes. A drag from there moves the selected bone.

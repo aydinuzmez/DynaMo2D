@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Further clicks at one place also reach the images of another character that lies behind.
 - A drag anywhere in the viewport moves, turns or scales the selection with the active tool, also from empty space or from another image. A click chooses another image first, and other visible bones and targets can still be dragged directly. The change stands beside the pointer.
 - Click again at the same place in the viewport to select the image behind, and once more for the next one. A label at the pointer shows the name and the place in the stack. A drag moves the chosen image, also behind others. Transparent parts of images and hidden bones do not take clicks any more, and a double click on an image keeps a selection (#313).
 - Draw in the Mesh tab starts a mesh over with an outline that is clicked point by point around the whole picture. A click on the first point closes it. Undo, `Delete` and `Escape` work inside the drawing, points near the old outline snap to it and keep their weights and keys, and Apply is one undo step (#313).

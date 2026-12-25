@@ -1700,7 +1700,7 @@ bool ViewportScene::shows_at(const render::Item& item, Vector2 position) const {
     return render::covers(item, position, texture.rgba, texture.width, texture.height);
 }
 std::vector<const render::Item*> ViewportScene::images_at(Vector2 position, ObjectId preferred, double reach,
-                                                         bool front_only) const {
+                                                         bool front_only, bool every_rig) const {
     const auto loose = [&](const render::Item* item) { return std::ranges::contains(loose_items_, item->id, &render::Item::id); };
     auto rig = animation_ ? animation_->clip().rig : preferred;
     std::vector<const render::Item*> found, around;
@@ -1727,7 +1727,7 @@ std::vector<const render::Item*> ViewportScene::images_at(Vector2 position, Obje
         for (const auto* item : around)
             if (take(item, at)) break;
     }
-    if (found.empty()) return found;
+    if (found.empty() || every_rig) return found;
     if (!rig || std::ranges::none_of(found, [&](const auto* item) { return !loose(item) && rig_of(item->id) == rig; })) {
         const auto front = std::ranges::find_if_not(found, loose);
         rig = front == found.end() ? ObjectId{} : rig_of((*front)->id);

@@ -369,7 +369,7 @@ const render::Item* Viewport::held_image(Vector2 world) const {
     return std::hypot(away.x, away.y) <= 9 / camera_.zoom && transform_gizmo() ? &*selected : nullptr;
 }
 std::vector<const render::Item*> Viewport::images_at(Vector2 world) const {
-    return scene_.images_at(world, picked_rig(), 3 / camera_.zoom);
+    return scene_.images_at(world, {}, 3 / camera_.zoom, false, true);
 }
 const render::Item* Viewport::image_at(Vector2 world) const {
     const auto found = scene_.images_at(world, picked_rig(), 3 / camera_.zoom, true);
@@ -402,9 +402,13 @@ void Viewport::step_image(Vector2 screen) {
         next = (static_cast<std::size_t>(now - ids.begin()) + 1) % ids.size();
     } else {
         for (const auto* image : images_at(camera_.world(screen))) ids.push_back(image->id);
+        // The first click stays in the rig of the selection. The next ones reach every image below.
+        if (const auto* first = image_at(camera_.world(screen)))
+            next = static_cast<std::size_t>(std::ranges::find(ids, first->id) - ids.begin());
         image_steps_ = ImageSteps{screen, camera_.center, camera_.zoom, camera_.flipped_x};
     }
     if (ids.empty()) return;
+    if (next >= ids.size()) next = 0;
     change_selection({ids[next]});
     schedule_draw();
 }
@@ -1726,6 +1730,24 @@ bool Viewport::exercise_held_image(ObjectId image) {
         }
     return (other_parts > 0 && bones > 0) || fail(__LINE__);
 }
+std::vector<ObjectId> Viewport::exercise_steps_at(Vector2 world) {
+    change_selection({});
+    image_steps_.reset();
+    scene_.prepare();
+    const auto at = camera_.screen(world);
+    std::vector<ObjectId> chosen;
+    for (int i = 0; i < 3; ++i) {
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, QPointF{at.x, at.y}, QPointF{at.x, at.y}, Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+            QCoreApplication::sendEvent(this, &event);
+        }
+        chosen.push_back(selected_object());
+        scene_.prepare();
+    }
+    image_steps_.reset();
+    return chosen;
+}
 bool Viewport::exercise_image_steps() {
     const auto fail = [](int line) { qWarning() << "Image step check failed" << line; return false; };
     const auto selection = selected_;
@@ -1744,7 +1766,7 @@ bool Viewport::exercise_image_steps() {
     for (int y = 20; y < height() - 20 && stack.empty(); y += 4)
         for (int x = 20; x < width() - 20 && stack.empty(); x += 4) {
             const Vector2 here{double(x), double(y)};
-            const auto images = scene_.images_at(camera_.world(here));
+            const auto images = images_at(camera_.world(here));
             if (images.size() < 2 || !steps_images(here)) continue;
             // The handles of a chosen image must not lie over the place that is clicked.
             if (std::ranges::any_of(images, [&](const auto* image) {

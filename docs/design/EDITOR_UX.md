@@ -54,8 +54,8 @@ or the centralized `InputRouter` input model.
   `Iris 2/6`, from the first click on. It stays away when there is only one image.
 - The steps start over when the pointer moves 4 pixels, the view changes or something else is selected. A drag moves the
   chosen image, also behind others.
-- Transparent parts of an image do not take clicks, and hidden images are left out. The steps stay in the rig of the
-  selection, or of the image in front, and loose images count for every rig. A bone or target under the pointer still
+- Transparent parts of an image do not take clicks, and hidden images are left out. The first click takes the
+  image of the rig that is selected, and the further ones reach the images of every rig at that place. A bone or target under the pointer still
   comes first. Hidden bones take no clicks. The steps are off in Animate, in a Test pose and while a mesh or weight tool is on.
 - Handles take drags. A click on a handle without a drag chooses the part below it, keeps the bone over an image of that
   bone, and keeps the selection beside the artwork. The arrows of Move can be dragged at the tip or along the shaft, and
