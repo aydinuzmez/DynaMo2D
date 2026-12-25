@@ -154,7 +154,8 @@ class ViewportScene {
     void finish_numeric_transform(bool commit);
     bool apply_authoring_transforms(std::span<const UpdateTransform> values);
     [[nodiscard]] std::optional<Transform2D> bone_creation_parent(ObjectId parent) const;
-    void nudge(std::span<const ObjectId> selection, Vector2 offset);
+    /// Moves the selection by a distance in one undo step. False when it cannot move here.
+    bool nudge(std::span<const ObjectId> selection, Vector2 offset);
     void preview(Vector2 world);
     void finish(bool commit);
     void history(bool redo);

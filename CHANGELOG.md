@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `Escape` in Mesh points or Warp grid in Animate returns to the transform tool and keeps the image selected.
+- A selected image shows the handles of its bone in Animate and in a Test pose, and a drag or the arrow keys pose that bone.
 - Further clicks at one place also reach the images of another character that lies behind.
 - A drag anywhere in the viewport moves, turns or scales the selection with the active tool, also from empty space or from another image. A click chooses another image first, and other visible bones and targets can still be dragged directly. The change stands beside the pointer.
 - Click again at the same place in the viewport to select the image behind, and once more for the next one. A label at the pointer shows the name and the place in the stack. A drag moves the chosen image, also behind others. Transparent parts of images and hidden bones do not take clicks any more, and a double click on an image keeps a selection (#313).

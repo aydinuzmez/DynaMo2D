@@ -2754,6 +2754,11 @@ class RigControls {
             inspected_revision_ = 0;
             return refresh();
         }
+        if (const auto bone = displayed_bone()) {
+            edit_posed_bone(*bone, field, value);
+            inspected_revision_ = 0;
+            return refresh();
+        }
         if (field == TransformField::x || field == TransformField::y)
             if (const auto world = displayed_world_positions(); !world.empty())
                 return edit_world_position(field, value, world);
@@ -2767,12 +2772,29 @@ class RigControls {
         inspected_revision_ = 0;
         refresh();
     }
+    /// The strip shows and edits the bone of a selected image in a pose. The image stays as it is.
+    bool exercise_posed_values(ObjectId bone, ObjectId image) {
+        viewport_.select_object(image);
+        viewport_.prepare_authoring_frame();
+        refresh();
+        const auto before = displayed_bone();
+        const auto record = viewport_.document().object(image);
+        if (!before || before->bone != bone || published_bone_ != before) return false;
+        edit_transform_value(TransformField::rotation, 25);
+        edit_transform_value(TransformField::x, 40);
+        const auto after = displayed_bone();
+        const auto axes = after ? editable_linear_transform(after->local.linear) : std::nullopt;
+        return axes && std::abs(axes->rotation * 180 / std::numbers::pi - 25) < 1e-6 && std::abs(after->position().x - 40) < 1e-6 &&
+            std::abs(after->position().y - before->position().y) < 1e-6 && published_bone_ == after &&
+            viewport_.selected_object() == image && viewport_.document().object(image)->local == record->local;
+    }
     /// Keys these values of the selection at the playhead in one undo step.
     void key_transform_values(std::span<const TransformField> fields) {
         if (!animating_() || !property_animation_) return;
         std::vector<std::pair<ObjectId, AnimationChannel>> channels;
         const bool target = displayed_target().has_value();
-        for (const auto id : viewport_.selected_objects())
+        // An image keys the bone that it poses.
+        for (const auto id : viewport_.moved_objects())
             for (const auto field : fields)
                 if (target) channels.emplace_back(id, target_channel(field));
                 else channels.emplace_back(id, transform_channels[transform_numeric(field)]);
@@ -5485,7 +5507,8 @@ class RigControls {
                 CreateObject{"Top", {}, above, asset->created_assets.front(), ReferenceImageDefinition{true, true}}})) return fail(__LINE__);
         if (!viewport_.exercise_image_steps() || !project.undo()) return fail(__LINE__);
         viewport_.set_pose_mode(true);
-        const bool posed = viewport_.exercise_image_drag(first[1], first[6]) && viewport_.exercise_posed_image(first[6]);
+        const bool posed = viewport_.exercise_image_drag(first[1], first[6]) && viewport_.exercise_posed_image(first[6]) &&
+            exercise_posed_values(first[1], first[6]);
         viewport_.set_pose_mode(false);
         if (!posed) return fail(__LINE__);
         // A bent mesh follows an arrow and lands where the drag showed it.
@@ -9763,7 +9786,8 @@ class RigControls {
             channel == inspector_channel_ && (!animate || inspected_tick_ == tick)) {
             follow_displayed_transform();
             // The World switch, a posed parent and playback change the world position without a local change.
-            if (displayed_world_positions() != published_positions_ || displayed_target() != published_target_)
+            if (displayed_world_positions() != published_positions_ || displayed_target() != published_target_ ||
+                displayed_bone() != published_bone_)
                 publish_transform_state();
             // The frame that shows an edit is drawn after the edit refreshed this panel.
             if (!world_values_->isHidden()) refresh_world_values();
@@ -12383,6 +12407,45 @@ class RigControls {
     std::optional<Vector2> displayed_target() const {
         return inspected_objects_.size() == 1 ? viewport_.movable_target(inspected_objects_.front()) : std::nullopt;
     }
+    /// The bone that the inspected image poses. The strip shows and edits its values.
+    struct PosedBone {
+        ObjectId bone;
+        Transform2D local, parent;
+        bool world = false;
+        bool operator==(const PosedBone&) const = default;
+        [[nodiscard]] Vector2 position() const { return world ? parent.local_to_world(local.translation) : local.translation; }
+    };
+    std::optional<PosedBone> displayed_bone() const {
+        if (!std::ranges::equal(viewport_.selected_objects(), inspected_objects_)) return std::nullopt;
+        const auto bone = viewport_.posed_bone();
+        const auto local = bone ? viewport_.displayed_transform(bone, true) : std::nullopt;
+        if (!local) return std::nullopt;
+        const auto parent = viewport_.transform_parent(bone);
+        return PosedBone{bone, *local, parent.value_or(Transform2D{}), viewport_.world_axes() && parent};
+    }
+    /// Sets one value of the bone that the image poses, in one undo step.
+    void edit_posed_bone(const PosedBone& at, TransformField field, double value) {
+        if (refreshing_ || viewport_.document().id() != document_) return;
+        auto local = at.local;
+        if (field == TransformField::x || field == TransformField::y) {
+            auto position = at.position();
+            (field == TransformField::x ? position.x : position.y) = value;
+            const auto inverse = at.parent.inverse();
+            if (at.world && !inverse) return;
+            local.translation = at.world ? inverse->local_to_world(position) : position;
+        } else {
+            auto axes = editable_linear_transform(local.linear);
+            if (!axes) return;
+            if (field == TransformField::rotation) axes->rotation = value * std::numbers::pi / 180;
+            else if (field == TransformField::scale_x) axes->scale.x = value;
+            else if (field == TransformField::scale_y) axes->scale.y = value;
+            else axes->shear = value;
+            if (axes->scale.y == 0) return window_.statusBar()->showMessage("Scale Y must be nonzero.", 4000);
+            local = Transform2D::from_components(local.translation, axes->rotation, axes->scale, {axes->shear, 0});
+        }
+        if (local != at.local && !viewport_.apply_authoring_transforms(std::array{UpdateTransform{at.bone, local}}))
+            window_.statusBar()->showMessage("The selected pose changed before the edit could be applied.", 4000);
+    }
     struct WorldPosition {
         ObjectId object;
         Transform2D parent, local;
@@ -12450,6 +12513,26 @@ class RigControls {
                 value.value = field == TransformField::x ? published_target_->x : published_target_->y;
                 if (animate && keyed_here_(inspected_objects_.front(), target_channel(field)))
                     value.keys = TransformValue::Keys::all;
+            }
+            transform_state_changed_(state);
+            return;
+        }
+        published_bone_ = displayed_bone();
+        if (published_bone_) {
+            published_positions_.clear();
+            state.world = published_bone_->world;
+            ObjectRecord bone;
+            bone.rig = BoneDefinition{};
+            bone.local = published_bone_->local;
+            bone.local.translation = published_bone_->position();
+            for (std::size_t i = 0; i < transform_field_count; ++i) {
+                const auto index = transform_numeric(static_cast<TransformField>(i));
+                const auto shown = property_number(bone, index);
+                if (!shown) continue;
+                state.values[i].enabled = true;
+                state.values[i].value = *shown;
+                if (animate && keyed_here_(published_bone_->bone, transform_channels[index]))
+                    state.values[i].keys = TransformValue::Keys::all;
             }
             transform_state_changed_(state);
             return;
@@ -16286,6 +16369,7 @@ class RigControls {
     std::function<void(const TransformState&)> transform_state_changed_;
     std::vector<WorldPosition> published_positions_;
     std::optional<Vector2> published_target_;
+    std::optional<PosedBone> published_bone_;
     QLabel *inspector_ = nullptr, *inspector_context_ = nullptr, *inspector_edit_scope_ = nullptr;
     QGroupBox *transform_group_{}, *property_group_{};
     QFormLayout *transform_fields_{}, *property_fields_{};

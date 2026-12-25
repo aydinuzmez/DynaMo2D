@@ -259,6 +259,21 @@ ObjectId Viewport::hovered_bone() const {
     if (hovered_label_) return hovered_label_;
     return {};
 }
+bool Viewport::poses_bones() const {
+    return scene_.posed() || (input_actions_ && input_actions_->mode() == input::EditorMode::animate);
+}
+std::vector<ObjectId> Viewport::moved_objects() const {
+    if (!poses_bones()) return selected_;
+    std::vector<ObjectId> moved;
+    for (const auto id : selected_) {
+        // An image that is put away does not move what is still shown.
+        const auto bone = std::ranges::contains(scene_.items, id, &render::Item::id) && !scene_.is_put_away(id)
+            ? scene_.bone_of(id) : ObjectId{};
+        const auto object = bone ? bone : id;
+        if (!std::ranges::contains(moved, object)) moved.push_back(object);
+    }
+    return moved;
+}
 ObjectId Viewport::chosen_target() const {
     const auto id = selected_.size() == 1 ? selected_.front() : ObjectId{};
     return id && shows_targets() && transforms_enabled() && mesh_tool_ == MeshTool::none && scene_.target_movable(id) ? id : ObjectId{};
@@ -291,7 +306,7 @@ void Viewport::hold_selection() {
         drag_refused_ = true;
         return;
     }
-    pressed_object_ = selected_object();
+    pressed_object_ = moved_objects().front();
     if (const auto target = transform_gizmo() ? ObjectId{} : chosen_target()) {
         const auto overlay = std::ranges::find(scene_.targets, target, &ViewportScene::TargetOverlay::id);
         target_grab_ = overlay->position - world;
@@ -300,12 +315,17 @@ void Viewport::hold_selection() {
     }
     capture_transform_scope(selected_object());
 }
-void Viewport::refuse_drag(ObjectId id) {
-    const bool image = std::ranges::contains(scene_.items, id, &render::Item::id);
-    if (image && (scene_.posed() || (input_actions_ && input_actions_->mode() == input::EditorMode::animate)))
-        show_notice(QStringLiteral("An image moves with its bone. Select the bone to pose it."));
-    else if (drag_refused_)
-        show_notice(QStringLiteral("The selection cannot be dragged here. Click the part to move first."));
+void Viewport::refuse_move() {
+    for (const auto id : selected_) {
+        if (!poses_bones() || !std::ranges::contains(scene_.items, id, &render::Item::id)) continue;
+        const auto bone = scene_.bone_of(id);
+        if (scene_.is_put_away(id) || (bone && scene_.is_put_away(bone)))
+            return show_notice(QStringLiteral("The selected image or its bone is put away."));
+        if (!bone) return show_notice(QStringLiteral("This image has no bone to pose."));
+        if (!scene_.authoring_transform(bone))
+            return show_notice(QStringLiteral("This image belongs to a character that is not being posed."));
+    }
+    show_notice(QStringLiteral("The selection cannot be moved here. Click the part to move first."));
 }
 void Viewport::update_cursor() {
     const bool drags = outline_pointer_ && pressed_button_ == Qt::NoButton ? drags_selection(*outline_pointer_)
@@ -362,7 +382,8 @@ Vector2 Viewport::link_mark(const ViewportScene::TargetOverlay& target) const {
     return middle;
 }
 const render::Item* Viewport::held_image(Vector2 world) const {
-    if (selected_.empty() || mode_ == 'n' || !transforms_enabled()) return nullptr;
+    // In a pose the handles are those of the bone, so nothing covers it.
+    if (selected_.empty() || mode_ == 'n' || !transforms_enabled() || poses_bones()) return nullptr;
     const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
     if (selected == scene_.items.end() || !selected->visible) return nullptr;
     const auto away = world - selected->transform.translation;
@@ -660,14 +681,18 @@ void Viewport::draw_bones(double unit) {
     }
     // Selected and hovered bones stay on top of their neighbors.
     const auto is_hovered = [&](ObjectId id) { return id == hovered || std::ranges::contains(pointed_, id); };
+    // The bones that the selected images pose take half the color of a selected bone.
+    const auto posed = bone_picked_ || shaping_mesh() || !transform_gizmo() ? std::vector<ObjectId>{} : moved_objects();
     for (const bool emphasized : {false, true})
         for (const auto& bone : scene_.bones) {
             const bool selected = is_selected(bone.id), hover = is_hovered(bone.id);
-            if ((selected || hover) != emphasized) continue;
+            const bool through = !selected && std::ranges::contains(posed, bone.id);
+            if ((selected || hover || through) != emphasized) continue;
             render::Color fill{linear_component(bone.rgb >> 16), linear_component(bone.rgb >> 8),
                                linear_component(bone.rgb), 0.92f * strength_of(bone)};
             render::Color outline{0.004f, 0.006f, 0.01f, 0.95f * strength_of(bone)};
             if (selected) fill = {1, 0.36f, 0.04f, 1};
+            if (through) fill = {0.5f * (fill[0] + 1), 0.5f * (fill[1] + 0.36f), 0.5f * (fill[2] + 0.04f), 1};
             if (hover) {
                 if (!selected)
                     for (std::size_t i = 0; i < 3; ++i) fill[i] += (1 - fill[i]) * 0.45f;
@@ -1963,29 +1988,55 @@ bool Viewport::exercise_drag_anywhere(ObjectId bone, ObjectId target) {
 }
 bool Viewport::exercise_posed_image(ObjectId image) {
     const auto fail = [](int line) { qWarning() << "Posed image check failed" << line; return false; };
-    select_object(image);
-    scene_.prepare();
-    const auto item = std::ranges::find(scene_.items, image, &render::Item::id);
-    if (item == scene_.items.end()) return fail(__LINE__);
-    const auto saved_mode = std::exchange(mode_, 'g');
-    const auto before = item->transform;
-    const auto revision = document().revision();
-    clear_notice();
-    // Away from the bones, which a drag takes directly.
-    std::optional<Vector2> place;
-    for (int y = 6; y < height() - 6 && !place; y += 4)
-        for (int x = 6; x < width() - 50 && !place; x += 4)
-            if (free_place({double(x), double(y)})) place = camera_.world({double(x), double(y)});
-    if (!place) return fail(__LINE__);
-    const auto from = *place;
-    const std::array path{from, from + Vector2{20 / camera_.zoom, 0}, from + Vector2{40 / camera_.zoom, 0}};
-    exercise_drag(path);
-    mode_ = saved_mode;
-    scene_.prepare();
-    const auto after = std::ranges::find(scene_.items, image, &render::Item::id);
-    if (after == scene_.items.end() || after->transform != before || document().revision() != revision) return fail(__LINE__);
-    if (!notice_.startsWith(QStringLiteral("An image moves with its bone."))) return fail(__LINE__);
-    clear_notice();
+    const auto bone = scene_.bone_of(image);
+    const auto saved_mode = mode_;
+    const auto restore = qScopeGuard([&] {
+        cancel_input();
+        mode_ = saved_mode;
+    });
+    for (const char tool : {'g', 'r'}) {
+        mode_ = tool;
+        select_object(bone);
+        scene_.prepare();
+        const auto handles = transform_gizmo();
+        select_object(image);
+        scene_.prepare();
+        // The image shows the handles of its bone, and the tool stays.
+        const auto shown = transform_gizmo();
+        if (!handles || !shown || shown->center != handles->center || shown->x != handles->x || mode_ != tool ||
+            moved_objects() != std::vector{bone} || posed_bone() != bone) return fail(__LINE__);
+        // An image that is put away moves nothing that is still shown, and the arrow keys say why.
+        scene_.put_away({image});
+        const auto untouched = scene_.authoring_transform(bone);
+        const bool hidden = transform_gizmo() || scene_.nudge(moved_objects(), {5, 0});
+        refuse_move();
+        const bool told = status().contains(QStringLiteral("put away"));
+        scene_.put_away({});
+        scene_.prepare();
+        if (hidden || !told || scene_.authoring_transform(bone) != untouched) return fail(__LINE__);
+        std::optional<Vector2> place;
+        for (int y = 6; y < height() - 6 && !place; y += 4)
+            for (int x = 6; x < width() - 50 && !place; x += 4) {
+                const auto away = Vector2{double(x), double(y)} - camera_.screen(shown->center);
+                if (drags_selection({double(x), double(y)}) && std::hypot(away.x, away.y) > 25) place = Vector2{double(x), double(y)};
+            }
+        if (!place) return fail(__LINE__);
+        const auto revision = document().revision();
+        const auto item = std::ranges::find(scene_.items, image, &render::Item::id);
+        const auto before = item->transform;
+        const auto corner = item->mesh ? item->mesh->vertices.front() : render::Vertex{};
+        const auto from = camera_.world(*place);
+        const std::array path{from, from + Vector2{20 / camera_.zoom, 0}, from + Vector2{40 / camera_.zoom, 24 / camera_.zoom}};
+        exercise_drag(path, false);
+        scene_.prepare();
+        const auto moved = std::ranges::find(scene_.items, image, &render::Item::id);
+        const bool follows = moved != scene_.items.end() && (moved->transform != before ||
+            (moved->mesh && (moved->mesh->vertices.front().x != corner.x || moved->mesh->vertices.front().y != corner.y)));
+        const bool drags = (scene_.dragging() || scene_.dragging_target()) && selected_ == std::vector{image};
+        cancel_input();
+        scene_.prepare();
+        if (!follows || !drags || document().revision() != revision) return fail(__LINE__);
+    }
     return true;
 }
 bool Viewport::exercise_handle_click(std::size_t selected) {
@@ -2575,13 +2626,13 @@ bool Viewport::exercise_image_drag(ObjectId bone, ObjectId image) {
     send(QEvent::MouseMove, *at + Vector2{24, 12}, Qt::NoButton, Qt::LeftButton);
     if (!(scene_.dragging() || scene_.dragging_target()) || selected_object() != bone) return failed(__LINE__);
     cancel_input();
-    // A click still chooses the image. A drag then moves that image, or says that it has no pose.
+    // A click still chooses the image. A drag then moves that image, or its bone in a pose.
     select(bone);
     click(*at);
     if (selected_object() != image) return failed(__LINE__);
     scene_.prepare();
     send(QEvent::MouseButtonPress, *at, Qt::LeftButton, Qt::LeftButton);
-    if (transform_gizmo() ? pressed_object_ != image : !drag_refused_) return failed(__LINE__);
+    if (pressed_object_ != (poses_bones() ? scene_.bone_of(image) : image)) return failed(__LINE__);
     cancel_input();
     // A click on the ring chooses the part below it, but keeps the bone over its own image and beside the artwork.
     select(bone);
@@ -3807,15 +3858,20 @@ QString Viewport::status() const {
     if (selected_.size() == 1)
         if (const auto record = scene_.document()->object(selected_.front()))
             name = QString::fromStdString(record->name) + QStringLiteral("  •  ");
+    // The handles of an image in a pose are those of its bone.
+    const auto moved = selected_.size() == 1 && transforms_enabled() ? moved_objects() : selected_;
+    if (moved != selected_ && transform_gizmo())
+        if (const auto bone = scene_.document()->object(moved.front()))
+            name += QStringLiteral("Poses %1  •  ").arg(QString::fromStdString(bone->name));
     const auto editor_mode = input_actions_ && input_actions_->mode() == input::EditorMode::animate
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
     const auto selection = selected_.size() == 1 ? QStringLiteral("1 object selected")
         : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(selected_.size()));
     if (mode_ == 'r' && mesh_tool_ == MeshTool::none && selected_.size() == 1 && transforms_enabled()) {
-        if (const auto target = scene_.rotation_target(selected_.front()))
+        if (const auto target = scene_.rotation_target(moved.front()))
             return editor_mode + scope + name + QStringLiteral("Rotating this bone moves the target of %1.")
                 .arg(QString::fromStdString(scene_.document()->object(target)->name));
-        if (const auto driver = scene_.rotation_driver(selected_.front()))
+        if (const auto driver = scene_.rotation_driver(moved.front()))
             return editor_mode + scope + name + QStringLiteral("Rotation is set by %1. Move its target to pose this bone.")
                 .arg(QString::fromStdString(scene_.document()->object(driver)->name));
     }
@@ -4042,10 +4098,11 @@ void Viewport::cancel_input() {
 }
 std::optional<Viewport::TransformGizmo> Viewport::transform_gizmo() const {
     if (!selected_object() || mesh_tool_ != MeshTool::none || !transforms_enabled()) return std::nullopt;
-    const auto frame = scene_.transform_gizmo(selected_object());
+    const auto moved = moved_objects();
+    const auto frame = scene_.transform_gizmo(moved.front());
     if (!frame) return std::nullopt;
     auto pivot = scene_.active_transform_pivot();
-    if (!pivot) pivot = scene_.transform_pivot(selected_);
+    if (!pivot) pivot = scene_.transform_pivot(moved);
     if (!pivot) return std::nullopt;
     const auto center = *pivot;
     const auto basis = world_axes_ ? Matrix2{} : frame->linear;
@@ -4236,8 +4293,8 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             if (std::ranges::contains(selected_, bone)) pressed_below_ = bone;
             else if (below || shaft) pressed_below_ = below;
             else keep_selection_ = true;
-            pressed_object_ = selected_object();
-            capture_transform_scope(pressed_object_);
+            pressed_object_ = moved_objects().front();
+            capture_transform_scope(selected_object());
             if (part == GizmoPart::x) pressed_axis_ = ViewportScene::TransformAxis::x;
             if (part == GizmoPart::y) pressed_axis_ = ViewportScene::TransformAxis::y;
             return;
@@ -4466,14 +4523,13 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
                 change_selection({pressed_target_});
                 scene_.begin_target(pressed_target_);
             } else if (pressed_object_ && mode_ != 'n') {
-                if (std::ranges::find(selected_, pressed_object_) == selected_.end())
-                    change_selection({pressed_object_});
+                if (!std::ranges::contains(moved_objects(), pressed_object_)) change_selection({pressed_object_});
                 // Near the pivot a small way would be a large factor. Handles lie far enough away.
-                scene_.begin_transform(selected_, pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_, true,
+                scene_.begin_transform(moved_objects(), pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_, true,
                                        gizmo_part(press_at_) == GizmoPart::none ? 100 / camera_.zoom : 0);
-                if (!scene_.dragging() && !scene_.dragging_target()) refuse_drag(pressed_object_);
+                if (!scene_.dragging() && !scene_.dragging_target()) refuse_move();
             } else if (drag_refused_) {
-                refuse_drag(selected_object());
+                refuse_move();
             }
         }
     }
@@ -5041,7 +5097,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             registry.menu(view_menu, {action_id, action_label, "Tools", action_label, InputContext::viewport,
                                       true, false, [this, offset, distance](Trigger) {
                                           if (pressed_button_ != Qt::NoButton || mesh_tool_ != MeshTool::none || !transforms_enabled()) return;
-                                          scene_.nudge(selected_, offset * distance);
+                                          if (!scene_.nudge(moved_objects(), offset * distance) && !selected_.empty()) refuse_move();
                                           schedule_draw();
                                       }});
         }
@@ -5077,6 +5133,15 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             select_tool(mode_ == 'n' ? 'g' : mode_);
             transform_chosen_ = false;
             input_actions_->refresh_availability();
+            return;
+        }
+        // In Animate Escape clears the points, then returns to the transform tool and keeps the image.
+        if (input_actions_->mode() == EditorMode::animate && (mesh_tool_ == MeshTool::vertex || mesh_tool_ == MeshTool::warp)) {
+            if (mesh_selection_.empty() && warp_selection_.empty()) return select_tool(mode_ == 'n' ? 'g' : mode_);
+            mesh_selection_.clear();
+            warp_selection_.clear();
+            input_actions_->refresh_availability();
+            schedule_draw();
             return;
         }
         mesh_selection_.clear();

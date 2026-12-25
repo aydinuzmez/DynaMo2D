@@ -82,6 +82,14 @@ class Viewport final : public QWindow {
         return selected_.empty() ? ObjectId{} : selected_.front();
     }
     [[nodiscard]] std::span<const ObjectId> selected_objects() const { return selected_; }
+    /// What the handles, a drag and the arrow keys change: the selection, with the bone of an image where bones are posed.
+    [[nodiscard]] std::vector<ObjectId> moved_objects() const;
+    /// The bone that the one selected image poses. Empty for any other selection and where no bone is posed.
+    [[nodiscard]] ObjectId posed_bone() const {
+        if (selected_.size() != 1) return {};
+        const auto moved = moved_objects().front();
+        return moved == selected_.front() ? ObjectId{} : moved;
+    }
     [[nodiscard]] std::uint64_t project_session() const noexcept { return project_session_; }
     /// Changes whenever the shown pose is evaluated again.
     [[nodiscard]] std::uint64_t pose_generation() const noexcept { return scene_.pose_generation(); }
@@ -1088,6 +1096,8 @@ class Viewport final : public QWindow {
     void draw_bones(double unit);
     [[nodiscard]] bool exercise_bone_hover();
     /// The selected bone that a drag from this image poses. Setup without a Test pose places the image instead.
+    /// Animate and a Test pose move bones only.
+    [[nodiscard]] bool poses_bones() const;
     /// The selected target, when a drag can move it.
     [[nodiscard]] ObjectId chosen_target() const;
     /// Whether a drag from this point of the window changes the selection, although no handle, bone or target is there.
@@ -1095,7 +1105,7 @@ class Viewport final : public QWindow {
     /// Whether no handle, visible bone, name or target lies here that a drag would take directly.
     [[nodiscard]] bool free_place(Vector2 screen) const;
     /// Says in the status bar why a drag moves nothing.
-    void refuse_drag(ObjectId id);
+    void refuse_move();
     /// Lets the drag that begins change the selection. What lies at the press stays for a click without a drag.
     void hold_selection();
     /// Shows the tool beside the pointer where a drag changes the selection.

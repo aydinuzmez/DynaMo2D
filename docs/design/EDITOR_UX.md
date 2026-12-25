@@ -45,8 +45,13 @@ or the centralized `InputRouter` input model.
   selection. During the drag the change stands beside the pointer, such as `+34.5°`, and Rotate and Scale draw a thin
   line from the pivot. `Escape` cancels, and the whole drag is one undo step.
 - Close to the pivot, Scale counts as if the drag had started 100 pixels away, and Rotate begins 20 pixels from the pivot.
-- An image has no pose in Animate and in a Test pose, so its drag moves nothing and the status bar says to select the bone.
-  Another selection without a position, such as a slot, says that it cannot be dragged. Nothing else moves instead.
+- A selected image shows the handles at once. In Animate and in a Test pose they are the handles of its bone, and a drag or
+  the arrow keys pose that bone. The image stays selected. The bone is lit in half the
+  color of a selected one, and the status bar names it. The number fields and **Key Transform Values** use the bone too.
+  An image whose bone cannot be posed gives the reason when it is dragged or moved with the arrow keys.
+- In Animate, `Escape` clears the chosen mesh or warp points, then returns to the transform tool. The image stays selected.
+- Move is the first tool. The tool stays when another object is selected, until the user chooses another one.
+- A selection without a position, such as a slot, says that it cannot be dragged. Nothing else moves instead.
 - A quick click followed by a drag moves the part at once. A double click therefore selects like a click.
 - Only the white middle of the handles covers a bone. Beside it the bone under the pointer comes first.
 - A click takes the frontmost image. Each further click at the same place takes the image behind it, and after the last

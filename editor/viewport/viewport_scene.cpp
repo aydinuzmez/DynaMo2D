@@ -2056,11 +2056,13 @@ std::optional<Transform2D> ViewportScene::bone_creation_parent(ObjectId parent) 
     return rig.pose->world()[static_cast<std::size_t>(found - definitions.begin())];
 }
 
-void ViewportScene::nudge(std::span<const ObjectId> selection, Vector2 offset) {
-    if (selection.empty() || !drags_.empty()) return;
+bool ViewportScene::nudge(std::span<const ObjectId> selection, Vector2 offset) {
+    if (selection.empty() || !drags_.empty()) return false;
     begin_transform(selection, selection.front(), {}, 'g', true);
+    if (drags_.empty()) return false;
     preview(offset);
     finish(true);
+    return true;
 }
 void ViewportScene::preview(Vector2 world) {
     if (drags_.empty() || project_->revision() != drags_.front().revision) return;
