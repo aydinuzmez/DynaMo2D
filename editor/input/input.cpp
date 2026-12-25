@@ -378,6 +378,9 @@ void InputRouter::interrupt() {
 bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     const auto type = event->type();
     if (type == QEvent::MouseButtonPress || type == QEvent::WindowDeactivate) alt_pending_ = false;
+    // A press on a button or list ends an entry in the viewport before it acts, whatever happens to the focus.
+    if (type == QEvent::MouseButtonPress && target != &viewport_ && target->isWidgetType() &&
+        viewport_.property("dynamo.localInput").toBool()) interrupt();
     if (target == &viewport_ && pointer_ && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
         switch (type) {
         case QEvent::MouseButtonPress:

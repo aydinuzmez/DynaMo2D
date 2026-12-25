@@ -202,8 +202,6 @@ constexpr int label_limit = 256;
 }
 
 namespace {
-/// Distance from the pivot to the transform handles, in screen pixels.
-constexpr double handle_length = 54;
 
 double coverage_fringe(double unit, double pixel_ratio) { return unit * 0.7 / pixel_ratio; }
 
@@ -1546,10 +1544,11 @@ void Viewport::draw() {
         draw_image_steps(unit);
         draw_drag_change(unit);
         draw_weight_rows(unit);
-        draw_point_list(unit, point_list_texture);
     }
     bone_label_hits_.clear();
     if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && hovered_bone()))) append_bone_names(unit);
+    // Handles and names never run through the numbers.
+    if (overlays_ && !pixel_test_ && !benchmark_count_) draw_point_list(unit, point_list_texture);
     const auto [background_red, background_green, background_blue, opaque] = background_color();
     const wgpu::Color background{background_red, background_green, background_blue, opaque};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {

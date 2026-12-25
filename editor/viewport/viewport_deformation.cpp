@@ -3878,10 +3878,12 @@ std::optional<std::uint32_t> Viewport::hovered_weight_point() const {
 }
 
 std::optional<std::uint32_t> Viewport::weight_point_at(Vector2 at) const {
-    if (!colored_attachment_ || mesh_tool_ != MeshTool::none || !overlays_ || gizmo_part(at) != GizmoPart::none) return {};
-    const auto item = std::ranges::find(scene_.items, colored_attachment_, &render::Item::id);
+    // Test pose shows no colors, but chosen points can get others there.
+    const auto attachment = colored_attachment_ ? colored_attachment_ : point_weights_ ? point_weights_->attachment : ObjectId{};
+    if (!attachment || mesh_tool_ != MeshTool::none || !overlays_ || gizmo_part(at) != GizmoPart::none) return {};
+    const auto item = std::ranges::find(scene_.items, attachment, &render::Item::id);
     if (item == scene_.items.end() || !item->visible || !item->mesh ||
-        item->mesh->vertices.size() != scene_.shown_weight_rows().size()) return {};
+        (colored_attachment_ && item->mesh->vertices.size() != scene_.shown_weight_rows().size())) return {};
     std::optional<std::uint32_t> nearest;
     double reach = 8;
     for (std::uint32_t i = 0; i < item->mesh->vertices.size(); ++i) {

@@ -842,10 +842,17 @@ class Viewport final : public QWindow {
         Revision topology{};
         std::uint64_t session{};
         std::vector<MeshVertexId> points;
+        /// The mesh as of the last frame or press.
+        WeightTarget target;
         /// The rows from top to bottom. They keep their places while the weights change.
         std::vector<ObjectId> bones;
         QRectF list;
         std::array<Vector2, 3> view{};
+        /// The selected object and Test pose when the list was placed. Bones to pose stay free.
+        ObjectId posed;
+        bool posing = false;
+        /// The fields were wide enough for a range, and stay so while the same points are chosen.
+        bool wide = false;
         std::vector<PointField> fields;
         PointEdit edit = PointEdit::none;
         /// The bone whose share changes, the place of the press, and the revision and weights at that time.
@@ -863,6 +870,8 @@ class Viewport final : public QWindow {
         QString name, value;
         bool changes = false;
     };
+    /// The length of the transform handles in window pixels.
+    static constexpr double handle_length = 54;
     std::optional<PointWeights> point_weights_;
     bool point_list_pressed_ = false, point_leave_pending_ = false;
     Qt::CursorShape point_cursor_ = Qt::ArrowCursor;
@@ -870,6 +879,8 @@ class Viewport final : public QWindow {
     std::shared_ptr<render::Image> point_list_label_;
     double point_list_dpr_ = 0;
     [[nodiscard]] const render::Item* point_item() const;
+    /// The mesh of the chosen points, whatever bone is posed.
+    [[nodiscard]] std::optional<WeightTarget> point_target() const;
     /// Leaves the points when their mesh, its topology, the tab or the tool changed.
     void sync_point_weights();
     [[nodiscard]] bool weight_point_chosen(std::uint32_t index) const;

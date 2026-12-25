@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 #include <utility>
 
@@ -30,16 +31,30 @@ double weight_of(const std::vector<MeshInfluence>& row, ObjectId bone) {
     const auto found = std::ranges::find(row, bone, &MeshInfluence::bone);
     return found == row.end() ? 0 : found->weight;
 }
-/// The row with this share for the bone. The others keep their proportions. A point whose only bone it is stays as it is,
-/// because nothing could take the rest.
-std::vector<MeshInfluence> with_share(const std::vector<MeshInfluence>& row, ObjectId bone, double share) {
-    const auto total = weight_sum(row);
-    const auto others = total - weight_of(row, bone);
-    share = std::clamp(share, 0.0, 1.0);
-    if (!(others > 1e-12)) return total > 0 || !(share > 0) ? row : std::vector<MeshInfluence>{{bone, 1}};
+/// What the bone could take from or give to: the shares of the other bones that are not locked.
+double free_share(const std::vector<MeshInfluence>& row, ObjectId bone, std::span<const ObjectId> locked) {
+    double sum = 0;
+    for (const auto& influence : row)
+        if (influence.bone != bone && !std::ranges::contains(locked, influence.bone)) sum += influence.weight;
+    return sum;
+}
+bool can_share(const std::vector<MeshInfluence>& row, ObjectId bone, std::span<const ObjectId> locked) {
+    return !std::ranges::contains(locked, bone) && (!(weight_sum(row) > 0) || free_share(row, bone, locked) > 1e-12);
+}
+/// The row with this share for the bone. Locked bones keep theirs, and the others keep their proportions. A point without
+/// another bone that could take the rest stays as it is.
+std::vector<MeshInfluence> with_share(const std::vector<MeshInfluence>& row, ObjectId bone, double share,
+                                      std::span<const ObjectId> locked) {
+    if (!can_share(row, bone, locked)) return row;
+    const auto total = weight_sum(row), others = free_share(row, bone, locked);
+    if (!(total > 0)) return share > 0 ? std::vector<MeshInfluence>{{bone, 1}} : row;
+    const auto budget = (weight_of(row, bone) + others) / total;
+    share = std::clamp(share, 0.0, budget);
     std::map<ObjectId, double> weights;
     for (const auto& influence : row)
-        if (influence.bone != bone) weights[influence.bone] = influence.weight / others * (1 - share);
+        if (influence.bone != bone)
+            weights[influence.bone] = std::ranges::contains(locked, influence.bone) ? influence.weight / total
+                                                                                 : influence.weight / others * (budget - share);
     weights[bone] = share;
     std::vector<MeshInfluence> result;
     for (const auto& [id, weight] : weights)
@@ -73,27 +88,38 @@ const render::Item* Viewport::point_item() const {
     return item == scene_.items.end() || !item->visible || !item->mesh ? nullptr : &*item;
 }
 
+std::optional<Viewport::WeightTarget> Viewport::point_target() const {
+    return point_weights_ ? weight_target(point_weights_->attachment) : std::nullopt;
+}
+
+
 void Viewport::sync_point_weights() {
     if (!point_weights_) return;
     const auto& chosen = *point_weights_;
     const auto target = tab_ == input::EditorTab::weights && mesh_tool_ == MeshTool::none && editing_setup() && !bone_picked_ &&
-        overlays_ && project_session() == chosen.session && point_item() ? weight_target() : std::nullopt;
-    if (!target || target->attachment != chosen.attachment || target->geometry.topology_revision != chosen.topology ||
+        overlays_ && project_session() == chosen.session && point_item() ? point_target() : std::nullopt;
+    // Posing any bone keeps the points. Another mesh, and outside Test pose any other selection, leaves them.
+    const auto current = weight_target();
+    const bool same = current && current->attachment == chosen.attachment;
+    const auto selected = document().object(selected_object());
+    const bool posing = scene_.posed() && (!selected || std::holds_alternative<BoneDefinition>(selected->rig));
+    if (!target || (!same && !posing) || target->geometry.topology_revision != chosen.topology ||
         !std::ranges::all_of(chosen.points, [&](const auto id) {
             return std::ranges::contains(target->geometry.vertices, id, &MeshVertex::id);
         })) return release_point_weights();
+    point_weights_->target = *target;
     if (chosen.edit != PointEdit::none && chosen.edit != PointEdit::held && chosen.context != document().revision()) cancel_point_edit();
 }
 
 bool Viewport::weight_point_chosen(std::uint32_t index) const {
-    const auto target = point_weights_ ? weight_target() : std::nullopt;
+    const auto* target = point_weights_ ? &point_weights_->target : nullptr;
     return target && index < target->geometry.vertices.size() &&
         std::ranges::contains(point_weights_->points, target->geometry.vertices[index].id);
 }
 
 ViewportScene::BrushWeights Viewport::point_rows() const {
     ViewportScene::BrushWeights rows;
-    if (const auto target = point_weights_ ? weight_target() : std::nullopt)
+    if (const auto* target = point_weights_ ? &point_weights_->target : nullptr)
         for (const auto& vertex : target->geometry.vertices)
             if (std::ranges::contains(point_weights_->points, vertex.id)) rows.emplace(vertex.id, vertex.influences);
     if (point_weights_)
@@ -120,7 +146,9 @@ void Viewport::choose_weight_point(std::uint32_t index, bool adds) {
         point_weights_->topology = target->geometry.topology_revision;
         point_weights_->session = project_session();
         point_weights_->points = {id};
+        point_weights_->target = *target;
     }
+    point_weights_->wide = false;
     // The rows keep their places while the weights change. New bones come after them, the largest first.
     std::map<ObjectId, double> sums;
     for (const auto& [point, row] : point_rows())
@@ -160,7 +188,7 @@ void Viewport::commit_point_share(bool typed) {
         chosen.staged.clear();
         if (!chosen.fresh && !entry.isEmpty())
             for (const auto& [id, row] : chosen.start)
-                chosen.staged.emplace(id, with_share(row, chosen.bone, entry.toInt() / 100.0));
+                chosen.staged.emplace(id, with_share(row, chosen.bone, entry.toInt() / 100.0, weight_brush_.locked));
     }
     auto rows = chosen.staged;
     std::erase_if(rows, [&](const auto& row) {
@@ -168,8 +196,27 @@ void Viewport::commit_point_share(bool typed) {
         return before == chosen.start.end() || before->second == row.second;
     });
     const auto revision = chosen.context;
+    if (typed && !chosen.fresh && !entry.isEmpty()) {
+        const auto share = entry.toInt() / 100.0;
+        long long kept = 0;
+        bool limited = false, empty = false;
+        for (const auto& [id, row] : chosen.start) {
+            const auto total = weight_sum(row);
+            const auto now = total > 0 ? weight_of(row, chosen.bone) / total : 0;
+            if (!(total > 0)) empty |= share > 0 && share < 1;
+            else if (!can_share(row, chosen.bone, weight_brush_.locked)) kept += std::abs(now - share) > 0.005;
+            else limited |= weight_of(with_share(row, chosen.bone, share, weight_brush_.locked), chosen.bone) < share - 1e-9;
+        }
+        if (kept)
+            show_notice(kept == 1
+                            ? QStringLiteral("1 point has no other bone to share with and stays as it is. Raise or unlock one first.")
+                            : QStringLiteral("%1 points have no other bone to share with and stay as they are. Raise or unlock one first.")
+                                  .arg(kept));
+        else if (limited) show_notice(QStringLiteral("Locked bones keep their weights, so this bone gets the rest."));
+        else if (empty) show_notice(QStringLiteral("A point without weights takes all of its first bone."));
+    }
     cancel_point_edit();
-    const auto target = weight_target();
+    const auto target = point_target();
     if (rows.empty() || !target || document().revision() != revision) return;
     const auto error = commit_weight_rows(*target, std::move(rows), {document().id(), document().revision()});
     if (!error.isEmpty()) show_notice(error);
@@ -205,6 +252,8 @@ bool Viewport::over_point_list(Vector2 at) const {
 }
 
 bool Viewport::press_point_list(Vector2 at) {
+    // A press right after Undo comes before the next frame.
+    sync_point_weights();
     if (!point_weights_) return false;
     const auto bone = point_field_at(at);
     auto& chosen = *point_weights_;
@@ -238,7 +287,7 @@ void Viewport::drag_point_share(Vector2 at) {
             const auto percents = whole_percents(row);
             const auto place = std::ranges::find(row, chosen.bone, &MeshInfluence::bone);
             const auto before = place == row.end() ? 0 : percents[static_cast<std::size_t>(place - row.begin())];
-            chosen.staged.emplace(id, with_share(row, chosen.bone, (before + steps) / 100.0));
+            chosen.staged.emplace(id, with_share(row, chosen.bone, (before + steps) / 100.0, weight_brush_.locked));
         }
     if (chosen.staged.empty()) scene_.clear_weight_preview();
     else scene_.preview_weights(chosen.mesh, chosen.topology, chosen.bone, chosen.staged);
@@ -291,13 +340,14 @@ bool Viewport::type_point_share(const QKeyEvent& event) {
 }
 
 bool Viewport::click_weight_point(Vector2 at, bool adds) {
+    sync_point_weights();
     if (const auto point = weight_point_at(at)) {
         choose_weight_point(*point, adds);
         return true;
     }
     if (!point_weights_) return false;
     if (adds) return true;
-    const auto target = weight_target();
+    const auto* target = point_weights_ ? &point_weights_->target : nullptr;
     if (target && show_bones_) {
         std::vector<ObjectId> bound;
         for (const auto& bone : target->geometry.bones) bound.push_back(bone.id);
@@ -332,7 +382,7 @@ void Viewport::show_point_cursor() {
 void Viewport::place_point_list(QSizeF size) {
     auto& chosen = *point_weights_;
     const auto* item = point_item();
-    const auto target = weight_target();
+    const auto* target = point_weights_ ? &point_weights_->target : nullptr;
     if (!item || !target || target->geometry.vertices.size() != item->mesh->vertices.size()) return;
     const std::array view{camera_.screen({}), camera_.screen({1, 1}), Vector2{double(width()), double(height())}};
     BoundingBox2D mesh;
@@ -348,23 +398,35 @@ void Viewport::place_point_list(QSizeF size) {
         return std::ranges::count_if(all, [&](Vector2 at) { return there.adjusted(-8, -8, 8, 8).contains(QPointF(at.x, at.y)); });
     };
     // It stays where it is until the view changes or it would hide a chosen point.
-    if (!chosen.list.isEmpty() && chosen.view == view &&
-        (chosen.edit != PointEdit::none || (chosen.list.size() == size && !covers(chosen.list, points)))) {
-        chosen.list.setSize(size);
+    const QRectF window(4, 4, std::max(1.0, width() - 8.0), std::max(1.0, height() - 8.0));
+    // A wider list grows away from the mesh.
+    const auto corner = chosen.list.right() <= mesh.minimum.x ? QPointF(chosen.list.right() - size.width(), chosen.list.top())
+                                                              : chosen.list.topLeft();
+    if (const QRectF there(corner, size); !chosen.list.isEmpty() && chosen.view == view &&
+        (chosen.edit != PointEdit::none || scene_.dragging() || scene_.dragging_target() ||
+         (chosen.posed == selected_object() && chosen.posing == scene_.posed() && window.contains(there) && !covers(there, points)))) {
+        chosen.list = there;
         return;
     }
     chosen.view = view;
+    chosen.posed = selected_object();
+    chosen.posing = scene_.posed();
     const auto at = points.back();
-    const QRectF window(4, 4, std::max(1.0, width() - 8.0), std::max(1.0, height() - 8.0));
     std::vector<ObjectId> bound;
     for (const auto& bone : target->geometry.bones) bound.push_back(bone.id);
     const auto hides = [&](const QRectF& there) {
         // Bones that a click could add stay free, sampled along their length.
         std::vector<Vector2> samples;
         for (const auto& bone : scene_.bones)
-            if (std::ranges::contains(bound, bone.id))
+            if (chosen.posing || std::ranges::contains(bound, bone.id) || std::ranges::contains(selected_, bone.id))
                 for (int step = 0; step <= 8; ++step)
                     samples.push_back(camera_.screen(bone.origin + (bone.tip - bone.origin) * (step / 8.0)));
+        // The handles of a posed bone need their room too.
+        if (const auto gizmo = transform_gizmo())
+            for (int step = 0; step < 24; ++step) {
+                const auto angle = step * std::numbers::pi / 12;
+                samples.push_back(camera_.screen(gizmo->center) + Vector2{std::cos(angle), std::sin(angle)} * handle_length);
+            }
         return covers(there, points) * 1000 + covers(there, places) * 4 + covers(there, samples);
     };
     std::optional<QRectF> best;
@@ -379,8 +441,8 @@ void Viewport::place_point_list(QSizeF size) {
     const auto left = at.x - (mesh.minimum.x - 12), right = mesh.maximum.x + 12 - at.x;
     for (const auto shift : {0, -24, 24, -48, 48, -72, 72}) {
         const auto top = std::clamp(at.y - size.height() / 2 + shift, window.top(), std::max(window.top(), window.bottom() - size.height()));
-        if (left <= 120) offer({mesh.minimum.x - 12 - size.width(), top}, left + std::abs(shift));
-        if (right <= 120) offer({mesh.maximum.x + 12, top}, right + std::abs(shift));
+        if (left <= 200) offer({mesh.minimum.x - 12 - size.width(), top}, left + std::abs(shift));
+        if (right <= 200) offer({mesh.maximum.x + 12, top}, right + std::abs(shift));
     }
     if (!best)
         for (const auto shift : {0, -24, 24, -48, 48}) {
@@ -396,11 +458,25 @@ void Viewport::place_point_list(QSizeF size) {
 
 void Viewport::draw_chosen_points(double unit) {
     const auto* item = point_item();
-    const auto target = item ? weight_target() : std::nullopt;
+    const auto* target = item ? &point_weights_->target : nullptr;
     if (!target || target->geometry.vertices.size() != item->mesh->vertices.size()) return;
     const auto fringe = unit * 0.7 / devicePixelRatio();
     const auto rows = point_rows();
     const auto colors = point_colors(*target);
+    // In Test pose the other points appear near the pointer only, so that a forgotten one can be added.
+    if (!colored_attachment_ && outline_pointer_ && pressed_button_ == Qt::NoButton && !over_point_list(*outline_pointer_)) {
+        const auto pointed = hovered_weight_point();
+        for (std::uint32_t i = 0; i < target->geometry.vertices.size(); ++i) {
+            const auto at = point_world(*item, i);
+            const auto away = camera_.screen(at) - *outline_pointer_;
+            if (std::hypot(away.x, away.y) > 40) continue;
+            if (pointed == i) {
+                geometry_.disc(at, 10 * unit, fringe, {0.004f, 0.006f, 0.01f, 0.9f});
+                geometry_.disc(at, 9 * unit, fringe, {0.88f, 0.91f, 0.94f, 1});
+            }
+            draw_weight_pie(at, target->geometry.vertices[i].influences, colors, pointed == i ? 6.5 : 4, unit);
+        }
+    }
     for (std::size_t i = 0; i < target->geometry.vertices.size(); ++i) {
         const auto row = rows.find(target->geometry.vertices[i].id);
         if (row == rows.end()) continue;
@@ -426,7 +502,7 @@ std::map<ObjectId, render::Color> Viewport::point_colors(const WeightTarget& tar
 }
 
 std::vector<Viewport::PointRow> Viewport::point_list_rows() const {
-    const auto target = point_weights_ ? weight_target() : std::nullopt;
+    const auto* target = point_weights_ ? &point_weights_->target : nullptr;
     if (!target) return {};
     const auto rows = point_rows();
     const auto colors = point_colors(*target);
@@ -448,13 +524,13 @@ std::vector<Viewport::PointRow> Viewport::point_list_rows() const {
             low = std::min(low, percent), high = std::max(high, percent);
             rest.try_emplace(id, weight_sum(row) > 0 ? 100 : 0).first->second -= percent;
             traces |= percent == 0 && found != row.end() && found->weight > 0;
-            // A point with this bone alone cannot give a part of it away.
-            changes |= weight_sum(row) - weight_of(row, bone) > 1e-12 || !(weight_sum(row) > 0);
+            changes |= can_share(row, bone, weight_brush_.locked);
         }
         const auto name = std::ranges::find(bones, bone);
         const auto color = colors.find(bone);
         result.push_back({bone, color == colors.end() ? std::nullopt : std::optional{color->second},
-                          name == bones.end() ? weight_influence_name(bone) : names[name - bones.begin()],
+                          (name == bones.end() ? weight_influence_name(bone) : names[name - bones.begin()]) +
+                              (std::ranges::contains(weight_brush_.locked, bone) ? QStringLiteral(" (locked)") : QString{}),
                           high == 0 && traces ? QStringLiteral("<1%") : range(low, high), changes});
     }
     std::set<ObjectId> more;
@@ -485,8 +561,9 @@ void Viewport::draw_point_list(double unit, render::TextureKey texture) {
     for (const auto& row : rows) {
         names.append(metrics.elidedText(row.name, Qt::ElideRight, 150));
         names_width = std::max(names_width, std::ceil(metrics.horizontalAdvance(names.back())));
-        if (row.value.size() > 4) field_width = 90;
+        if (row.value.size() > 4) chosen.wide = true;
     }
+    if (chosen.wide) field_width = 98;
     const double left = border + (swatches ? 16 : 0);
     const QSizeF size(left + names_width + 14 + field_width + border, row_height * static_cast<double>(rows.size()) + 8);
     place_point_list(size);
@@ -622,7 +699,7 @@ bool Viewport::exercise_point_weights(ObjectId attachment) {
     look();
     const auto target = weight_target();
     if (!target || target->attachment != attachment) return fail(__LINE__);
-    const auto row_of = [&](std::uint32_t index) { return weight_target()->geometry.vertices[index].influences; };
+    const auto row_of = [&](std::uint32_t index) { return weight_target(attachment)->geometry.vertices[index].influences; };
     const auto place_of = [&](std::uint32_t index) {
         const auto item = std::ranges::find(scene_.items, attachment, &render::Item::id);
         return camera_.screen(point_world(*item, index));
@@ -728,13 +805,42 @@ bool Viewport::exercise_point_weights(ObjectId attachment) {
     if (std::abs(share(0, bone) - 0.3) > 1e-9 || document().history_usage().undo_entries != undo + 4 || point_weights_->points.size() != 1)
         return fail(__LINE__);
     if (row_of(1).size() > 1 && std::abs(share(1, bone) - 0.3) > 1e-9) return fail(__LINE__);
+    // A locked bone keeps its weight and has no field.
+    const auto brush = std::exchange(weight_brush_.locked, {bone});
+    look();
+    const auto locked_rows = point_list_rows();
+    weight_brush_.locked = brush;
+    const auto lock = std::ranges::find(locked_rows, bone, &PointRow::bone);
+    if (lock->changes || !lock->name.endsWith(QStringLiteral(" (locked)"))) return fail(__LINE__);
+    const std::vector<MeshInfluence> three{{bones[0], 0.5}, {bones[1], 0.25}, {attachment, 0.25}};
+    const std::array held{bones[1]};
+    const auto shared = with_share(three, bones[0], 0.9, held), lowered = with_share(three, bones[0], 0.3, held);
+    if (weight_of(shared, bones[1]) != 0.25 || std::abs(weight_of(shared, bones[0]) - 0.75) > 1e-12 ||
+        weight_of(lowered, bones[1]) != 0.25 || std::abs(weight_of(lowered, attachment) - 0.45) > 1e-12) return fail(__LINE__);
+    look();
     // Test pose keeps the chosen point and shows nothing else.
     set_pose_mode(true);
     look();
-    if (!point_weights_ || colored_attachment_ || point_weights_->fields.empty() || hovered_weight_point()) return fail(__LINE__);
+    if (!point_weights_ || colored_attachment_ || point_weights_->fields.empty()) return fail(__LINE__);
+    // Another point can join there.
+    const auto kept_points = point_weights_->points;
+    click(place_of(0), Qt::ShiftModifier);
+    if (!point_weights_ || point_weights_->points.size() != 2) return fail(__LINE__);
+    click(place_of(0), Qt::ShiftModifier);
+    if (point_weights_->points != kept_points) return fail(__LINE__);
     set_pose_mode(false);
     look();
     if (!point_weights_) return fail(__LINE__);
+    // Alone at 100%, the bone has no field any more.
+    click(place_of(0));
+    const auto last = row_of(0);
+    if (point_field_at(field(bone)) != bone) return fail(__LINE__);
+    click(field(bone));
+    type("100");
+    key(Qt::Key_Return);
+    if (row_of(0).size() != 1 || point_field_at(field(bone)) || !document().undo()) return fail(__LINE__);
+    look();
+    if (row_of(0) != last) return fail(__LINE__);
     // A click beside the points leaves them and keeps the selection.
     click({3, 3});
     if (point_weights_ || selected_ != selection) return fail(__LINE__);
