@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New look of the Move, Rotate, Scale and Shear handles, with slim lines, an open pivot, open heads for Y and the turn so far during Rotate.
 - The editor starts in the Rig tab with Move, also when it was closed in Mesh or Weights.
 - The pointer in the viewport stays a plain arrow. The tool icon beside it is removed.
 - `Escape` in Mesh points or Warp grid in Animate returns to the transform tool and keeps the image selected.

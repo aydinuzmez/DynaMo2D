@@ -5518,6 +5518,11 @@ class RigControls {
         select(first[6]);
         if (viewport_.status().contains(QStringLiteral("Nothing to")) || !viewport_.exercise_arrow_drag(first[6]))
             return fail(__LINE__);
+        // The turn ends at the pointer in a frame with unequal scale and in a mirrored one.
+        for (const auto scale : {Vector2{2, 0.6}, Vector2{1, -1}}) {
+            if (!project.execute(UpdateTransform{first[1], Transform2D::from_components({12, -7}, 0.6, scale)}) ||
+                !viewport_.exercise_turn(first[1])) return fail(__LINE__);
+        }
         if (!project.execute(UpdateTransform{first[1], straight})) return fail(__LINE__);
         // Rotate says that the target follows, or why a bone that a constraint turns cannot follow the pointer.
         if (!actions_.invoke("tool.rotate")) return fail(__LINE__);

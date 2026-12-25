@@ -133,8 +133,13 @@ The right side shows why a tool is unavailable, followed by the authoring contex
   unless its bone is selected or under the pointer. A name takes the corner of its joint that covers the fewest bones,
   first on the side away from the middle of the rig, and keeps that place while it stays the clearest. A click picks a handle, target or bone before a name.
 - **Mesh and weight points**: filled dots with a dark edge over faint triangle lines. Weights run from blue to red.
-- **Handles**: Move has arrows, Rotate a ring with an angle line, Scale squares and Shear slanted bars. The part under
-  the pointer turns light.
+- **Handles**: Move has arrows, Rotate a ring, Scale squares and Shear slanted heads, all with slim lines and a dark edge.
+  X is red `#f2555a` with filled heads. Y is green `#62d47e` with open heads, so color is not required to tell them
+  apart. White `#f2f5f9` stands for both axes or a turn: the ring, the corner of Scale and the pivot. The pivot is an
+  open ring and the lines begin 12 pixels from it, so the joint stays visible. The dot on the ring shows the direction
+  of X. The part under the pointer turns light and thicker. During a drag of one part the others fade. Move marks where
+  the pivot began, and Rotate fills the turn from where the drag began. Past half a turn the fill and the number take the
+  shorter way, which is the change that is written. The areas that take the pointer did not change with the look.
 - **Constraint target**: a pink ring with four ticks and a line to the constrained chain.
 - **Grid**: quiet lines with stronger major lines and colored axes, always behind the character.
 - **Hierarchy icons**: one shape and color per object type, drawn in code by `hierarchy_icons.cpp`. Shape carries the

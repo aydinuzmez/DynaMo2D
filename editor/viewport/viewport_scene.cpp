@@ -2148,7 +2148,17 @@ std::optional<ViewportScene::DragChange> ViewportScene::drag_change() const {
         if (!before || !after) return std::nullopt;
         angle = after->shear - before->shear;
     }
-    return DragChange{entry.mode, entry.world_axes ? entry.parent.linear * offset : offset, angle, drag_factors_};
+    auto turn = angle;
+    const auto& frame = target_turn_ ? target_turn_->frame.linear : drag_basis_;
+    if (const auto inverse = frame.inverse(); inverse && entry.mode == 'r') {
+        const auto from = entry.start - drag_pivot_;
+        const auto to = frame * (Transform2D::from_components({}, angle).linear * (*inverse * from));
+        const auto whole = angle - std::remainder(angle, 2 * std::numbers::pi);
+        turn = std::remainder(std::atan2(to.y, to.x) - std::atan2(from.y, from.x), 2 * std::numbers::pi) +
+            (frame.m00 * frame.m11 - frame.m01 * frame.m10 < 0 ? -whole : whole);
+    }
+    return DragChange{entry.mode, entry.world_axes ? entry.parent.linear * offset : offset, angle, drag_factors_,
+                      entry.start, drag_pivot_, turn};
 }
 std::vector<ViewportScene::BoneTransformEdit> ViewportScene::animation_drag_edits() const {
     std::vector<BoneTransformEdit> edits;

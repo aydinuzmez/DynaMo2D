@@ -347,6 +347,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::vector<ObjectId> exercise_steps_at(Vector2 world);
     /// Drags a selected image in a pose. Nothing may move, and the status bar must say why.
     [[nodiscard]] bool exercise_posed_image(ObjectId image);
+    /// Turns a bone and checks the part of the ring that is filled.
+    [[nodiscard]] bool exercise_turn(ObjectId bone);
     /// Clicks a tool handle beside the artwork. The whole selection must stay.
     [[nodiscard]] bool exercise_handle_click(std::size_t selected);
     /// Points at and clicks a target ring or link mark. It must light up, show its name and be selected only when shown.
@@ -1020,6 +1022,8 @@ class Viewport final : public QWindow {
     enum class GizmoPart { none, x, y, all };
     /// The transform handle at a screen position.
     [[nodiscard]] GizmoPart gizmo_part(Vector2 at) const;
+    /// The handle that is lit: the one under the pointer, or the one that the drag uses.
+    [[nodiscard]] GizmoPart lit_part() const;
     /// The Move arrow whose shaft, not its tip, lies at a screen position.
     [[nodiscard]] GizmoPart move_shaft(Vector2 at) const;
     /// What a press at the pointer takes when no handle lies there.

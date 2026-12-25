@@ -749,13 +749,6 @@ void Viewport::draw_drag_change(double unit) {
         const auto text = QLocale().toString(std::abs(value), 'f', digits);
         return (value < 0 && std::abs(value) * std::pow(10, digits) >= 0.5 ? QChar(0x2212) : QChar('+')) + text;
     };
-    if (change->mode == 'r' || change->mode == 's')
-        if (const auto pivot = scene_.active_transform_pivot()) {
-            const auto fringe = coverage_fringe(unit, devicePixelRatio());
-            const auto to = camera_.world(last_);
-            geometry_.antialiased_line(*pivot, to, 4 * unit, fringe, {0.004f, 0.006f, 0.01f, 0.75f});
-            geometry_.antialiased_line(*pivot, to, 1.5 * unit, fringe, {0.88f, 0.91f, 0.94f, 1});
-        }
     const auto factor = [](double value) { return QLocale().toString(value, 'f', 2).replace(QChar('-'), QChar(0x2212)); };
     if (change->mode == 'g')
         draw_pointer_text(QStringLiteral("X %1  Y %2").arg(number(change->offset.x, 1), number(change->offset.y, 1)), last_, unit);
@@ -797,12 +790,15 @@ void Viewport::draw_pointer_text(const QString& text, Vector2 at, double unit) {
     }
     // Right of and below the pointer, or on another side at a border or a handle.
     std::optional<QRectF> spot;
+    const auto gizmo = transform_gizmo();
+    const auto pivot = gizmo ? std::optional{camera_.screen(gizmo->center)} : std::nullopt;
     for (const bool clear_of_handles : {true, false})
         for (const auto side : {QPointF(at.x + 14, at.y + 14), QPointF(at.x - 14 - image_steps_width_, at.y + 14),
                                 QPointF(at.x + 14, at.y - 14 - text_height), QPointF(at.x - 14 - image_steps_width_, at.y - 14 - text_height)}) {
             const QRectF place_there(side, QSizeF(image_steps_width_, text_height));
             if (spot || !QRectF(0, 0, width(), height()).contains(place_there)) continue;
-            bool covers_handle = false;
+            // It also keeps clear of the pivot.
+            bool covers_handle = pivot && clear_of_handles && place_there.adjusted(-12, -12, 12, 12).contains(QPointF(pivot->x, pivot->y));
             for (int step = 0; clear_of_handles && step <= 12 && !covers_handle; ++step)
                 for (const auto y : {place_there.top(), place_there.center().y(), place_there.bottom()})
                     covers_handle |= gizmo_part({place_there.left() + place_there.width() * step / 12, y}) != GizmoPart::none;
@@ -1955,6 +1951,37 @@ bool Viewport::exercise_drag_anywhere(ObjectId bone, ObjectId target) {
     if (!box) return fail(__LINE__);
     qInfo("Drags from anywhere move, turn and scale the selection");
     return true;
+}
+bool Viewport::exercise_turn(ObjectId bone) {
+    const auto saved_mode = std::exchange(mode_, 'r');
+    const bool saved_axes = std::exchange(world_axes_, false);
+    const auto restore = qScopeGuard([&] {
+        cancel_input();
+        mode_ = saved_mode;
+        world_axes_ = saved_axes;
+    });
+    select_object(bone);
+    scene_.prepare();
+    const auto gizmo = transform_gizmo();
+    if (!gizmo) return false;
+    const auto unit = 1 / camera_.zoom;
+    for (const double turn : {0.7, -0.7, 2.6, -2.6}) {
+        const auto at = [&](double angle) { return gizmo->center + Vector2{std::cos(angle), std::sin(angle)} * (handle_length * unit); };
+        // The filled part ends at the pointer, whatever the scale of the bone is.
+        const std::array path{at(1.1), at(1.1 + turn / 2), at(1.1 + turn)};
+        exercise_drag(path, false);
+        const auto change = scene_.drag_change();
+        const auto lit = lit_part();
+        cancel_input();
+        scene_.prepare();
+        if (!change || std::abs(change->turn - turn) > 0.03 || lit != GizmoPart::all) return false;
+    }
+    // A selection box from a handle lights nothing.
+    const auto on = camera_.screen(gizmo->x);
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF{on.x, on.y}, QPointF{on.x, on.y}, Qt::LeftButton, Qt::LeftButton,
+                      input::primary_modifier());
+    QCoreApplication::sendEvent(this, &press);
+    return lit_part() == GizmoPart::none;
 }
 bool Viewport::exercise_posed_image(ObjectId image) {
     const auto fail = [](int line) { qWarning() << "Posed image check failed" << line; return false; };
@@ -4113,63 +4140,132 @@ Viewport::GizmoPart Viewport::move_shaft(Vector2 at) const {
     return x < y ? GizmoPart::x : GizmoPart::y;
 }
 
+Viewport::GizmoPart Viewport::lit_part() const {
+    if (pressed_button_ == Qt::NoButton) return outline_pointer_ ? gizmo_part(*outline_pointer_) : GizmoPart::none;
+    // A box, a pan or a zoom takes no handle.
+    if (pressed_button_ != Qt::LeftButton || pressed_target_ || command_drag_ || pan_key_ || zoom_key_) return GizmoPart::none;
+    if (!moved_ || !scene_.dragging()) return gizmo_part(press_at_);
+    if (pressed_axis_ != ViewportScene::TransformAxis::free)
+        return pressed_axis_ == ViewportScene::TransformAxis::x ? GizmoPart::x : GizmoPart::y;
+    // A drag from elsewhere turns or scales both axes. Move and Shear have no part for that.
+    return mode_ == 'r' || mode_ == 's' ? GizmoPart::all : GizmoPart::none;
+}
 void Viewport::draw_gizmo(const TransformGizmo& gizmo, double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
-    const auto hovered = outline_pointer_ && pressed_button_ == Qt::NoButton ? gizmo_part(*outline_pointer_)
-                                                                            : GizmoPart::none;
-    constexpr render::Color red{0.92f, 0.07f, 0.07f, 1}, green{0.09f, 0.62f, 0.16f, 1}, orange{1, 0.36f, 0.04f, 1};
-    constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.9f};
-    const auto tint = [&](GizmoPart part, render::Color color) {
-        const bool active = hovered == part || (pressed_button_ == Qt::LeftButton && pressed_axis_ != ViewportScene::TransformAxis::free &&
-            (part == GizmoPart::x) == (pressed_axis_ == ViewportScene::TransformAxis::x) && part != GizmoPart::all);
-        if (active) for (std::size_t i = 0; i < 3; ++i) color[i] += (1 - color[i]) * 0.6f;
+    const auto rgb = [](std::uint32_t value) {
+        return render::Color{linear_component(value >> 16), linear_component(value >> 8), linear_component(value), 1};
+    };
+    const auto red = rgb(0xf2555a), green = rgb(0x62d47e), white = rgb(0xf2f5f9), dark = rgb(0x0b0e13);
+    const auto lit = lit_part();
+    const bool dragged = pressed_button_ == Qt::LeftButton && moved_ && scene_.dragging() && !pressed_target_;
+    const auto change = dragged ? scene_.drag_change() : std::nullopt;
+    // The part in use turns light. During its drag the others step back.
+    const auto strength = [&](GizmoPart part) { return dragged && lit != GizmoPart::none && lit != part ? 0.3f : 1.0f; };
+    const auto with = [](render::Color color, float alpha) {
+        color[3] *= alpha;
         return color;
     };
+    const auto tint = [&](GizmoPart part, render::Color color) {
+        if (lit == part) for (std::size_t i = 0; i < 3; ++i) color[i] += (1 - color[i]) * 0.55f;
+        return with(color, strength(part));
+    };
+    const auto edge = [&](float alpha) { return with(dark, 0.9f * alpha); };
     const auto shape = [&](std::span<const Vector2> points, render::Color color) {
-        geometry_.polygon(points, 1.25 * unit, fringe, edge);
+        geometry_.polygon(points, 1.25 * unit, fringe, edge(color[3]));
         geometry_.polygon(points, 0, fringe, color);
     };
-    const auto shaft = [&](Vector2 from, Vector2 to, double width, render::Color color) {
-        geometry_.antialiased_line(from, to, (width + 2.5) * unit, fringe, edge);
+    const auto line = [&](Vector2 from, Vector2 to, double width, render::Color color) {
+        geometry_.antialiased_line(from, to, (width + 2.5) * unit, fringe, edge(color[3]));
         geometry_.antialiased_line(from, to, width * unit, fringe, color);
     };
+    const auto ring = [&](Vector2 center, double radius, double width, render::Color color) {
+        geometry_.ring(center, radius * unit, (width + 2.5) * unit, fringe, edge(color[3]));
+        geometry_.ring(center, radius * unit, width * unit, fringe, color);
+    };
+    const auto disc = [&](Vector2 center, double radius, render::Color color) {
+        geometry_.disc(center, (radius + 1.25) * unit, fringe, edge(color[3]));
+        geometry_.disc(center, radius * unit, fringe, color);
+    };
+    // From the pivot to the pointer, below the handles.
+    const auto pointer_line = [&] {
+        const auto to = camera_.world(last_), way = to - gizmo.center;
+        const auto length = std::hypot(way.x, way.y);
+        if (!change || length <= 8 * unit) return;
+        const auto from = gizmo.center + way * (6 * unit / length);
+        geometry_.antialiased_line(from, to, 2.75 * unit, fringe, {0.004f, 0.006f, 0.01f, 0.75f});
+        geometry_.antialiased_line(from, to, 1.25 * unit, fringe, {0.88f, 0.91f, 0.94f, 1});
+    };
+    if (mode_ == 's') pointer_line();
     if (mode_ == 'r') {
-        const auto color = tint(GizmoPart::all, orange);
         const auto radius = handle_length * unit;
-        // The hand shows the current angle.
-        shaft(gizmo.center, gizmo.x, 1.5, color);
-        geometry_.ring(gizmo.center, radius, 5.5 * unit, fringe, edge);
-        geometry_.ring(gizmo.center, radius, 3 * unit, fringe, color);
+        if (change && change->mode == 'r') {
+            // The turn so far, from where the drag began.
+            const auto away = change->start - change->pivot;
+            const auto first = std::atan2(away.y, away.x);
+            const auto on_ring = [&](double angle) { return gizmo.center + Vector2{std::cos(angle), std::sin(angle)} * radius; };
+            std::vector<Vector2> turn{gizmo.center};
+            const auto angle = std::clamp(change->turn, -2 * std::numbers::pi, 2 * std::numbers::pi);
+            const auto steps = std::max(1, static_cast<int>(std::ceil(std::abs(angle) * 10)));
+            for (int i = 0; i <= steps; ++i) turn.push_back(on_ring(first + angle * i / steps));
+            geometry_.polygon(turn, 0, fringe, with(white, 0.2f));
+            line(gizmo.center, on_ring(first), 1, with(white, 0.55f));
+            disc(on_ring(first), 3, with(white, 0.55f));
+        }
+        pointer_line();
+        ring(gizmo.center, handle_length, lit == GizmoPart::all ? 3.5 : 2, white);
+        // The dot shows the direction of X.
+        disc(gizmo.x, 4.5, tint(GizmoPart::all, red));
     } else {
-        if (mode_ == 's') {
-            constexpr render::Color guide{0.45f, 0.2f, 0.05f, 0.7f};
-            geometry_.antialiased_line(gizmo.x, gizmo.uniform, 1.25 * unit, fringe, guide);
-            geometry_.antialiased_line(gizmo.y, gizmo.uniform, 1.25 * unit, fringe, guide);
+        if (change && change->mode == 'g' && mode_ == 'g') {
+            const auto way = gizmo.center - change->pivot;
+            const auto length = std::hypot(way.x, way.y);
+            if (length > 8 * unit) {
+                line(change->pivot + way * (3 * unit / length), gizmo.center - way * (5 * unit / length), 1.25, with(white, 0.55f));
+                ring(change->pivot, 3, 1.25, with(white, 0.55f));
+            }
         }
         const auto handle = [&](Vector2 tip, GizmoPart part, render::Color base) {
             const auto color = tint(part, base);
             const auto along = (tip - gizmo.center) * (1 / handle_length);
             const Vector2 across{-along.y, along.x};
-            shaft(gizmo.center, tip - along * 4, 2.5, color);
+            // Shear heads lean the way a drag along their axis slants the artwork.
+            const double side = part == GizmoPart::x ? -1 : 1;
+            const auto at = [&](double forward, double aside) { return tip + along * forward + across * aside; };
+            // The space at the pivot keeps the joint visible.
+            line(gizmo.center + along * 12, tip - along * (mode_ == 'g' ? 7 : mode_ == 's' ? 4 : 5), lit == part ? 3 : 2, color);
+            // An open head tells Y from X without the color.
+            const auto head = [&](std::span<const Vector2> outline, std::span<const Vector2> hole) {
+                shape(outline, color);
+                // The hole stays readable while the head is faded.
+                if (part == GizmoPart::y) geometry_.polygon(hole, 0, fringe, with(dark, strength(part) < 1 ? 0.7f : 0.9f));
+            };
             if (mode_ == 's')
-                shape(std::array{tip - along * 5 - across * 5, tip + along * 5 - across * 5,
-                                 tip + along * 5 + across * 5, tip - along * 5 + across * 5}, color);
+                head(std::array{at(-5, -5), at(5, -5), at(5, 5), at(-5, 5)},
+                     std::array{at(-2.4, -2.4), at(2.4, -2.4), at(2.4, 2.4), at(-2.4, 2.4)});
             else if (mode_ == 'h')
-                shape(std::array{tip - along * 4 - across * 9, tip + along * 4 - across * 3,
-                                 tip + along * 4 + across * 9, tip - along * 4 + across * 3}, color);
+                head(std::array{at(-10, 4.5 * side), at(3, 4.5 * side), at(10, -4.5 * side), at(-3, -4.5 * side)},
+                     std::array{at(-5.4, 2 * side), at(1.8, 2 * side), at(5.4, -2 * side), at(-1.8, -2 * side)});
             else
-                shape(std::array{tip - along * 6 - across * 6, tip + along * 8, tip - along * 6 + across * 6}, color);
+                head(std::array{at(-8, -5.5), at(7, 0), at(-8, 5.5)}, std::array{at(-5.7, -2.4), at(1, 0), at(-5.7, 2.4)});
         };
         handle(gizmo.y, GizmoPart::y, green);
         handle(gizmo.x, GizmoPart::x, red);
         if (mode_ == 's') {
-            const auto x = Vector2{5 * unit, 0}, y = Vector2{0, 5 * unit};
-            shape(std::array{gizmo.uniform - x - y, gizmo.uniform + x - y, gizmo.uniform + x + y, gizmo.uniform - x + y},
-                  tint(GizmoPart::all, orange));
+            // The corner of a frame scales both axes.
+            const auto x = (gizmo.x - gizmo.center) * (1 / handle_length), y = (gizmo.y - gizmo.center) * (1 / handle_length);
+            const auto color = with(white, strength(GizmoPart::all));
+            const double width = lit == GizmoPart::all ? 4 : 2.5;
+            for (const auto& [grow, paint] : {std::pair{1.25, edge(color[3])}, std::pair{0.0, color}}) {
+                const auto half = width / 2 + grow;
+                const auto corner = gizmo.uniform;
+                geometry_.polygon(std::array{corner - x * (11 + grow) - y * half, corner + x * half - y * half,
+                                             corner + x * half + y * half, corner - x * (11 + grow) + y * half}, 0, fringe, paint);
+                geometry_.polygon(std::array{corner - y * (11 + grow) - x * half, corner - y * half - x * half,
+                                             corner - y * half + x * half, corner - y * (11 + grow) + x * half}, 0, fringe, paint);
+            }
         }
     }
-    geometry_.disc(gizmo.center, 5.25 * unit, fringe, edge);
-    geometry_.disc(gizmo.center, 4 * unit, fringe, {1, 1, 1, 1});
+    ring(gizmo.center, 4, 1.75, white);
 }
 
 void Viewport::mousePressEvent(QMouseEvent* event) {

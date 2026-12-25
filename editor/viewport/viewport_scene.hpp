@@ -111,6 +111,10 @@ class ViewportScene {
         Vector2 offset{};
         double angle = 0;
         Vector2 factors{1, 1};
+        /// Where the pointer and the pivot were when the change began.
+        Vector2 start{}, pivot{};
+        /// The turn that the pointer shows. It differs from the angle in a mirrored frame or one with unequal scale.
+        double turn = 0;
     };
     [[nodiscard]] std::optional<DragChange> drag_change() const;
     [[nodiscard]] std::optional<Vector2> transform_pivot(std::span<const ObjectId> selection) const;
