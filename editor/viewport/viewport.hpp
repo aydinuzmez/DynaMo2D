@@ -1143,6 +1143,10 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool picks_paint_bone() const;
     /// The bone under the pointer, with those of the painted mesh before the others.
     [[nodiscard]] ObjectId pick_paint_bone(Vector2 world) const;
+    /// The bone that a plain click chooses while weights are painted. It must be visible and out of reach of the brush.
+    [[nodiscard]] ObjectId bone_beside_brush(Vector2 screen) const;
+    /// The brush at this place covers the painted mesh or one of its points.
+    [[nodiscard]] bool brush_reaches(Vector2 screen) const;
     void choose_paint_bone(Vector2 world);
     std::vector<ObjectId> highlighted_bones_;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };

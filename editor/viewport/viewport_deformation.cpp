@@ -1876,6 +1876,31 @@ ObjectId Viewport::pick_paint_bone(Vector2 world) const {
     if (const auto bone = scene_.pick_bone(world, reach, {}, bound)) return bone;
     return scene_.pick_bone(world, reach, scene_.rig_of(mesh_attachment_));
 }
+bool Viewport::brush_reaches(Vector2 screen) const {
+    const auto* item = mesh_item();
+    if (!item) return false;
+    const auto& mesh = *item->mesh;
+    const auto at = [&](std::size_t vertex) { return camera_.screen(mesh_world(*item, static_cast<std::uint32_t>(vertex))) - screen; };
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
+        if (const auto away = at(i); std::hypot(away.x, away.y) <= weight_brush_.radius) return true;
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const std::array corners{at(mesh.indices[i]), at(mesh.indices[i + 1]), at(mesh.indices[i + 2])};
+        int left = 0, right = 0;
+        for (std::size_t side = 0; side < 3; ++side) {
+            const auto a = corners[side], b = corners[(side + 1) % 3];
+            const auto turn = a.x * b.y - a.y * b.x;
+            left += turn >= 0;
+            right += turn <= 0;
+        }
+        if (left == 3 || right == 3) return true;
+    }
+    return false;
+}
+ObjectId Viewport::bone_beside_brush(Vector2 screen) const {
+    if (!show_bones_ || !overlays_ || !weight_tool_active() || weight_vertex_selection_ || bone_picked_ || pan_key_ || zoom_key_ ||
+        (deformation_animation_ && deformation_animation_->is_animating()) || brush_reaches(screen)) return {};
+    return pick_paint_bone(camera_.world(screen));
+}
 void Viewport::choose_paint_bone(Vector2 world) {
     const auto target = weight_target();
     const auto bone = pick_paint_bone(world);
@@ -4090,7 +4115,7 @@ void Viewport::draw_mesh_edit() {
                 previous = at;
             }
         }
-        if (outline_pointer_ && !weight_vertex_selection_ && !bone_picked_ && !picks_paint_bone()) {
+        if (outline_pointer_ && !weight_vertex_selection_ && !bone_picked_ && !picks_paint_bone() && !hovered_bone()) {
             const auto radius = paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
             geometry_.circle(camera_.world(*outline_pointer_), radius * unit, unit, {1, 0.75f, 0.25f, 1});
         }
@@ -10248,6 +10273,67 @@ bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
     clear_notice();
     hold_command_key(false);
     outline_pointer_.reset();
+    // A plain click chooses a bone of the mesh where the brush reaches nothing. A drag from there still paints.
+    {
+        const auto kept_camera = camera_;
+        const auto kept_brush = weight_brush_;
+        weight_brush_.radius = 1;
+        std::optional<Vector2> beside;
+        ObjectId other{};
+        const auto bones = weight_target()->geometry.bones;
+        for (int step = 0; step < 6 && !beside; ++step, camera_.zoom *= 0.5)
+            for (const auto& bound : bones) {
+                const auto shown = std::ranges::find(scene_.bones, bound.id, &ViewportScene::BoneOverlay::id);
+                if (shown == scene_.bones.end() || beside) continue;
+                for (int spot = 0; spot < 32 * 5 && !beside; ++spot) {
+                    const auto along = shown->origin + (shown->tip - shown->origin) * (spot / 32 / 4.0);
+                    const auto angle = spot % 32 * std::numbers::pi / 16;
+                    const auto place = camera_.screen(along) + Vector2{std::cos(angle), std::sin(angle)} * 6;
+                    if (bone_beside_brush(place) == bound.id) beside = place, other = bound.id;
+                }
+                if (beside) break;
+            }
+        if (!beside) return fail(__LINE__);
+        camera_.zoom *= 2;
+        const auto first = std::ranges::find_if(bones, [&](const auto& bound) { return bound.id != other; });
+        if (first == bones.end()) return fail(__LINE__);
+        const auto mouse = [&](QEvent::Type type, Vector2 where, bool down) {
+            const QPointF place(where.x, where.y);
+            QMouseEvent event(type, place, place, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              down ? Qt::LeftButton : Qt::NoButton, {});
+            QApplication::sendEvent(this, &event);
+        };
+        const auto untouched = [&] {
+            return document().revision() == kinds_revision && weight_tool_active() && selected_ == selection && !paint_gesture_;
+        };
+        paint_bone_ = first->id;
+        outline_pointer_ = beside;
+        if (hovered_bone() != other) return fail(__LINE__);
+        const Vector2 away{beside->x + 3 * QApplication::startDragDistance(), beside->y};
+        mouse(QEvent::MouseButtonPress, *beside, true);
+        if (!paint_gesture_ || paint_bone_ != first->id) return fail(__LINE__);
+        mouse(QEvent::MouseMove, away, true);
+        mouse(QEvent::MouseMove, *beside, true);
+        const bool stroked = !paint_gesture_->changes.empty();
+        mouse(QEvent::MouseButtonRelease, *beside, false);
+        if (paint_bone_ != first->id || (stroked && !document().undo())) return fail(__LINE__);
+        if (!stroked && !untouched()) return fail(__LINE__);
+        const auto now = document().revision();
+        mouse(QEvent::MouseButtonPress, *beside, true);
+        mouse(QEvent::MouseButtonRelease, *beside, false);
+        if (paint_bone_ != other || document().revision() != now || !weight_tool_active() || selected_ != selection || paint_gesture_)
+            return fail(__LINE__);
+        // A hidden bone takes no click, and a brush that reaches the mesh paints.
+        show_bones_ = false;
+        if (bone_beside_brush(*beside)) return fail(__LINE__);
+        show_bones_ = true;
+        weight_brush_.radius = 4000;
+        if (bone_beside_brush(*beside)) return fail(__LINE__);
+        camera_ = kept_camera;
+        weight_brush_ = kept_brush;
+        paint_bone_ = bone;
+        outline_pointer_.reset();
+    }
     if (!same(look(), rest)) return fail(__LINE__);
     // A stroke changes the picture while it is painted, and letting go does not change it again.
     const auto* item = mesh_item();

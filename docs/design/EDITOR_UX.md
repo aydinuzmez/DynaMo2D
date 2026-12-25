@@ -294,7 +294,9 @@ or the centralized `InputRouter` input model.
   list stays away while Paint is on. Bones with the same name get a word of their parents, here and in **Bone**.
 - Closing **Bind bones** or **Fix weights** turns Paint off again if it was off before, so the next click does not paint.
 - The one bone is orange. Its name is in **Bone**, and a bone under the pointer shows its name on the character.
-- While **Paint** is on, hold the command key (`Cmd` on macOS, `Ctrl` on Windows) and click a bone to paint its weights. The
+- While **Paint** is on, a click on a visible bone beside the mesh chooses it. A bone of the mesh lights up, shows its name and the
+  brush ring goes away. Another bone only says that it is not bound. This holds only where the brush reaches no point of the mesh, and a drag from there still paints.
+- Over the mesh, hold the command key (`Cmd` on macOS, `Ctrl` on Windows) and click a bone to paint its weights. The
   bones become clear and the brush ring goes away while the key is down. The mesh stays selected and nothing is painted. A
   click beside a bone, or on one that the mesh is not bound to, only says so.
 - **Test pose** shows the clean artwork in its true order, until **Paint** is on. It starts with Paint off, so that a drag moves the bones.

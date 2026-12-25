@@ -248,6 +248,12 @@ ObjectId Viewport::hovered_bone() const {
     if (picks_paint_bone())
         return outline_pointer_ && pressed_button_ == Qt::NoButton ? pick_paint_bone(camera_.world(*outline_pointer_))
                                                                    : ObjectId{};
+    if (mesh_tool_ == MeshTool::weights) {
+        const auto bone = outline_pointer_ && pressed_button_ == Qt::NoButton ? bone_beside_brush(*outline_pointer_) : ObjectId{};
+        const auto target = bone ? weight_target() : std::nullopt;
+        // Only a bone that a click can choose lights up. A click on another one says why it cannot be painted.
+        return target && std::ranges::contains(target->geometry.bones, bone, &MeshBindBone::id) ? bone : ObjectId{};
+    }
     if (!overlays_ || !show_bones_ || !outline_pointer_ || pressed_button_ != Qt::NoButton ||
         mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
@@ -4638,6 +4644,8 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     if (paint_gesture_) {
+        const auto delta = now - press_at_;
+        moved_ |= std::abs(delta.x) + std::abs(delta.y) >= QApplication::startDragDistance();
         dab_mesh_weights(now);
         return;
     }
@@ -4744,9 +4752,12 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
         return;
     }
     if (mesh_pointer_) {
-        if (paint_gesture_)
+        if (paint_gesture_) {
+            // A stroke may begin beside the mesh, so only a click that painted nothing chooses the bone.
+            const bool chooses = !moved_ && paint_gesture_->changes.empty() && bone_beside_brush(press_at_);
             finish_mesh_weights();
-        else
+            if (chooses) choose_paint_bone(camera_.world(press_at_));
+        } else
             finish_mesh_gesture(point(event->position()));
         picks_any_edge_ = false;
         mesh_pointer_ = false;
