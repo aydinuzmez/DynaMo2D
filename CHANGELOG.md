@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The pointer in the viewport stays a plain arrow. The tool icon beside it is removed.
 - `Escape` in Mesh points or Warp grid in Animate returns to the transform tool and keeps the image selected.
 - A selected image shows the handles of its bone in Animate and in a Test pose, and a drag or the arrow keys pose that bone.
 - Further clicks at one place also reach the images of another character that lies behind.

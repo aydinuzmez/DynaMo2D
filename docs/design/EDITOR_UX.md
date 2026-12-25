@@ -41,8 +41,8 @@ or the centralized `InputRouter` input model.
   nothing selected, or with the overlays hidden, a drag takes the image under the pointer. With nothing selected it draws a
   box in empty space.
 - A click in empty space clears the selection. With a selection, a drag with the command key or the middle button draws a box.
-- The light under the pointer shows what a click takes. The pointer carries the icon of the tool where a drag changes the
-  selection. During the drag the change stands beside the pointer, such as `+34.5°`, and Rotate and Scale draw a thin
+- The light under the pointer shows what a click takes. The pointer stays a plain arrow, because the lit
+  tool button and the handles already show the tool. During the drag the change stands beside the pointer, such as `+34.5°`, and Rotate and Scale draw a thin
   line from the pivot. `Escape` cancels, and the whole drag is one undo step.
 - Close to the pivot, Scale counts as if the drag had started 100 pixels away, and Rotate begins 20 pixels from the pivot.
 - A selected image shows the handles at once. In Animate and in a Test pose they are the handles of its bone, and a drag or

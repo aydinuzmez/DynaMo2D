@@ -9,8 +9,6 @@
 #include <QMimeData>
 #include <QElapsedTimer>
 #include <QStringList>
-#include <QCursor>
-#include <QIcon>
 #include <QWindow>
 #include <functional>
 #include <memory>
@@ -66,8 +64,6 @@ class Viewport final : public QWindow {
     /// Called when a command asks to edit the numeric texture mapping of the selected mesh attachment.
     /// Removes the selected points or edges of the mesh tool. False when no mesh tool is on in the Mesh tab.
     [[nodiscard]] bool delete_mesh_selection();
-    /// Draws the icon of a tool, by its key such as 'g', for the pointer that says what a drag does.
-    std::function<QIcon(char, qreal)> drag_icon;
     void on_edit_attachment_uv(std::function<void()> callback) { edit_attachment_uv_ = std::move(callback); }
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }
@@ -1108,8 +1104,6 @@ class Viewport final : public QWindow {
     void refuse_move();
     /// Lets the drag that begins change the selection. What lies at the press stays for a click without a drag.
     void hold_selection();
-    /// Shows the tool beside the pointer where a drag changes the selection.
-    void update_cursor();
     /// The bone that a click would pick or a drag would pose, or no object while a tool or gesture owns the pointer.
     [[nodiscard]] ObjectId hovered_bone() const;
     /// The rig that a click prefers where rigs overlap.
@@ -1145,8 +1139,6 @@ class Viewport final : public QWindow {
     Vector2 target_grab_;
     /// The selection has no position that this drag could change.
     bool drag_refused_ = false;
-    std::map<char, QCursor> drag_cursors_;
-    char shown_cursor_ = 0;
     QString image_steps_text_;
     std::shared_ptr<render::Image> image_steps_label_;
     double image_steps_dpr_ = 0, image_steps_width_ = 0;

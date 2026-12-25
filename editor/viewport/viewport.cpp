@@ -327,33 +327,6 @@ void Viewport::refuse_move() {
     }
     show_notice(QStringLiteral("The selection cannot be moved here. Click the part to move first."));
 }
-void Viewport::update_cursor() {
-    const bool drags = outline_pointer_ && pressed_button_ == Qt::NoButton ? drags_selection(*outline_pointer_)
-                                                                          : shown_cursor_ && pressed_button_ != Qt::NoButton;
-    const char wanted = drags && drag_icon ? (transform_gizmo() ? mode_ : 'g') : char{};
-    if (wanted == shown_cursor_) return;
-    shown_cursor_ = wanted;
-    if (!wanted) return unsetCursor();
-    if (!drag_cursors_.contains(wanted)) {
-        const auto dpr = devicePixelRatio();
-        QPixmap picture(QSize(28, 28) * dpr);
-        picture.setDevicePixelRatio(dpr);
-        picture.fill(Qt::transparent);
-        QPainter painter(&picture);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const QPolygonF arrow{{1.5, 1.5}, {1.5, 14.5}, {4.8, 11.6}, {7.2, 16.6}, {9.4, 15.6}, {7.1, 10.8}, {11.4, 10.6}};
-        painter.setPen(QPen(QColor(12, 15, 20), 1.2));
-        painter.setBrush(Qt::white);
-        painter.drawPolygon(arrow);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(12, 15, 20, 200));
-        painter.drawRoundedRect(QRectF(11.5, 11.5, 16, 16), 4, 4);
-        painter.drawPixmap(QRect(13, 13, 13, 13), drag_icon(wanted, dpr).pixmap(QSize(16, 16), dpr));
-        painter.end();
-        drag_cursors_.emplace(wanted, QCursor(picture, 1, 1));
-    }
-    setCursor(drag_cursors_.at(wanted));
-}
 bool Viewport::shows_targets() const {
     if (!overlays_ || bone_picked_) return false;
     if (scene_.showing_put_away()) return true;
@@ -1055,7 +1028,6 @@ bool Viewport::event(QEvent* event) {
             outline_pointer_.reset();
             schedule_draw();
         }
-        update_cursor();
         break;
     case QEvent::DragEnter:
     case QEvent::DragMove:
@@ -1067,7 +1039,6 @@ bool Viewport::event(QEvent* event) {
         schedule_draw();
         break;
     case QEvent::DevicePixelRatioChange:
-        drag_cursors_.clear();
         if (renderer_) {
             update_surface_scale(*this);
         }
@@ -1478,7 +1449,6 @@ void Viewport::draw() {
         draw_image_steps(unit);
         draw_drag_change(unit);
     }
-    update_cursor();
     bone_label_hits_.clear();
     if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && (hovered_bone() || (colored_bone_ && !bone_picked_))))) append_bone_names(unit);
     const auto background =
@@ -4349,7 +4319,7 @@ const render::Item* Viewport::hovered_attachment() const {
     if (pick_bone(world)) return held_image(world);
     if (pick_link(world)) return {};
     const auto* image = image_at(world);
-    // The light shows what a click takes. The cursor says that a drag changes the selection.
+    // The light shows what a click takes. A drag from there changes the selection.
     return image;
 }
 
@@ -4474,7 +4444,6 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         if (previous != hovered_attachment() || previous_bone != hovered_bone() ||
             previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
-        update_cursor();
         return;
     }
     if (dragging_outline()) return drag_outline(now, event->modifiers().testFlag(input::primary_modifier()));

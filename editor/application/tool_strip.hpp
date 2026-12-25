@@ -2,7 +2,6 @@
 
 #include "../input/tool_layout.hpp"
 
-#include <QIcon>
 #include <QString>
 #include <QWidget>
 #include <array>
@@ -28,8 +27,6 @@ void keep_viewport_focus(QWidget& control);
 class ToolStrip final : public QWidget {
   public:
     ToolStrip(QWidget* parent, input::ActionRegistry& actions);
-    /// The icon of a tool of the strip, by its action.
-    [[nodiscard]] static QIcon icon(const QString& action, qreal scale);
 
     void show_tab(input::EditorTab tab);
     [[nodiscard]] input::EditorTab tab() const noexcept { return tab_; }
