@@ -19,6 +19,24 @@
 namespace foundation {
 namespace {
 using namespace render;
+Color linear_color(std::uint32_t rgb) {
+    const auto channel = [](std::uint32_t value) {
+        const auto s = static_cast<float>(value & 0xff) / 255;
+        return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
+    };
+    return {channel(rgb >> 16), channel(rgb >> 8), channel(rgb), 1};
+}
+/// The colors of the bones, mixed by their weights. Grey stands for no weight.
+Color mixed_bone_color(std::span<const MeshInfluence> row, const std::map<ObjectId, Color>& colors) {
+    Color result{0, 0, 0, 1};
+    double total = 0;
+    for (const auto& influence : row) total += influence.weight;
+    if (!(total > 0)) return {0.3f, 0.3f, 0.3f, 1};
+    for (const auto& influence : row)
+        if (const auto found = colors.find(influence.bone); found != colors.end())
+            for (std::size_t i = 0; i < 3; ++i) result[i] += static_cast<float>(influence.weight / total) * found->second[i];
+    return result;
+}
 std::shared_ptr<const Image> procedural(unsigned style) {
     constexpr std::uint32_t side = 96;
     auto result = std::make_shared<Image>(Image{side, side, std::vector<std::uint8_t>(side * side * 4)});
@@ -918,6 +936,7 @@ void ViewportScene::evaluate_rigs() {
     ++pose_generation_;
     previewed_weight_vertices_ = 0;
     shown_weights_.clear();
+    shown_bone_colors_.clear();
     bones.clear();
     targets.clear();
     evaluated_points.clear();
@@ -1235,7 +1254,13 @@ void ViewportScene::evaluate_rigs() {
                                            : rig.definition->bones().end();
             const bool colored = weight_colors_ && weight_colors_->attachment == attachment.id &&
                 (!weight_colors_->owner || weight_colors_->owner == id) && weight_colors_->amounts.size() == positions.size();
+            const bool every_bone = colored && weight_colors_->rows.size() == positions.size();
             if (colored) shown_weights_ = weight_colors_->amounts;
+            // The order of the skeleton gives the colors, so painting never changes them.
+            if (every_bone)
+                for (const auto& bone : rig.definition->bones())
+                    if (std::ranges::contains(weight_colors_->bones, bone.id))
+                        shown_bone_colors_.emplace(bone.id, bone_color(shown_bone_colors_.size()));
             for (std::size_t i = 0; i < positions.size(); ++i) {
                 const auto& source = attachment.definition->vertices()[i];
                 const auto moved = moves_uv ? rest_preview_uvs_.find(source.id) : rest_preview_uvs_.end();
@@ -1243,6 +1268,7 @@ void ViewportScene::evaluate_rigs() {
                 auto point = positions[i];
                 auto color = render::white;
                 std::array<float, 3> dark{};
+                const auto* row = every_bone ? &weight_colors_->rows[i] : nullptr;
                 if (brush && active_bone != rig.definition->bones().end()) {
                     const auto& rest = attachment.definition->vertices()[i];
                     const auto at = brush->weights.find(rest.id);
@@ -1257,14 +1283,15 @@ void ViewportScene::evaluate_rigs() {
                             if (value.bone == brush->bone) weight = value.weight;
                         }
                         if (colored) shown_weights_[i] = static_cast<float>(total > 0 ? weight / total : weight);
+                        if (every_bone) row = &at->second;
                     }
                 }
                 if (colored) {
-                    // Light places take most of the color and dark places little, so the lines of the drawing stay readable.
-                    const auto full = weight_color(shown_weights_[i]);
+                    const auto full = row ? mixed_bone_color(*row, shown_bone_colors_) : weight_color(shown_weights_[i]);
+                    // The color lies over the artwork, which stays faintly visible.
                     for (std::size_t channel = 0; channel < 3; ++channel) {
-                        dark[channel] = 0.16f * full[channel];
-                        color[channel] = 0.35f + 0.65f * full[channel];
+                        dark[channel] = weight_strength * full[channel];
+                        color[channel] = 1 - weight_strength + weight_strength * full[channel];
                     }
                 }
                 geometry.vertices[i] = {static_cast<float>(point.x), static_cast<float>(point.y),
@@ -1302,6 +1329,24 @@ void ViewportScene::evaluate_rigs() {
         animation_evaluation_ms = static_cast<double>(evaluation_ns) / 1e6;
         animation_extraction_ms = static_cast<double>(frame.nsecsElapsed() - evaluation_ns) / 1e6;
     }
+}
+render::Color ViewportScene::weight_color(float amount) noexcept {
+    static const std::array stops{linear_color(0x1a1430), linear_color(0x5a2150), linear_color(0xa83e45),
+                                  linear_color(0xf08a2c), linear_color(0xffe08a)};
+    const auto at = std::clamp(amount, 0.0f, 1.0f) * static_cast<float>(stops.size() - 1);
+    const auto low = std::min(static_cast<std::size_t>(at), stops.size() - 2);
+    const auto part = at - static_cast<float>(low);
+    render::Color result{0, 0, 0, 1};
+    for (std::size_t i = 0; i < 3; ++i) result[i] = stops[low][i] + (stops[low + 1][i] - stops[low][i]) * part;
+    return result;
+}
+render::Color ViewportScene::bone_color(std::size_t place) noexcept {
+    // Orange, cyan and pink are left out. They mark the selected bone, the selected image and the targets.
+    static const std::array colors{
+        linear_color(0x4c7df0), linear_color(0x7f7a1e), linear_color(0xf0d44a), linear_color(0xdda3ec),
+        linear_color(0xb8324a), linear_color(0x8cc63f), linear_color(0xb4cef7), linear_color(0x8a5a34),
+        linear_color(0x8a4fd8), linear_color(0xcdbb96), linear_color(0x1e7a4c), linear_color(0x2b3c94)};
+    return colors[place % colors.size()];
 }
 void ViewportScene::show_weight_colors(std::optional<WeightColors> colors) {
     if (colors == weight_colors_) return;

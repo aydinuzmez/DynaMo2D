@@ -365,7 +365,13 @@ const render::Item* Viewport::held_image(Vector2 world) const {
 std::vector<const render::Item*> Viewport::images_at(Vector2 world) const {
     return scene_.images_at(world, {}, 3 / camera_.zoom, false, true);
 }
+render::Color Viewport::background_color() const {
+    return alternate_background_ ? render::Color{0.065f, 0.073f, 0.09f, 1} : render::Color{0.014f, 0.019f, 0.029f, 1};
+}
 const render::Item* Viewport::image_at(Vector2 world) const {
+    // A click takes what is seen in front.
+    if (const auto* raised = raised_mesh())
+        if (std::ranges::contains(images_at(world), raised)) return raised;
     const auto found = scene_.images_at(world, picked_rig(), 3 / camera_.zoom, true);
     return found.empty() ? nullptr : found.front();
 }
@@ -656,14 +662,24 @@ void Viewport::draw_bones(double unit) {
     const auto is_hovered = [&](ObjectId id) { return id == hovered || std::ranges::contains(pointed_, id); };
     // The bones that the selected images pose take half the color of a selected bone.
     const auto posed = bone_picked_ || shaping_mesh() || !transform_gizmo() ? std::vector<ObjectId>{} : moved_objects();
-    for (const bool emphasized : {false, true})
+    // While a mesh shows its weights, its bones wear their colors above the others, which turn grey.
+    const auto& palette = scene_.shown_bone_colors();
+    const bool weights = colored_attachment_ && !bone_picked_;
+    for (const int layer : {0, 1, 2})
         for (const auto& bone : scene_.bones) {
             const bool selected = is_selected(bone.id), hover = is_hovered(bone.id);
             const bool through = !selected && std::ranges::contains(posed, bone.id);
-            if ((selected || hover || through) != emphasized) continue;
+            const auto owned = weights ? palette.find(bone.id) : palette.end();
+            if ((selected || hover || through ? 2 : owned != palette.end() ? 1 : 0) != layer) continue;
             render::Color fill{linear_component(bone.rgb >> 16), linear_component(bone.rgb >> 8),
                                linear_component(bone.rgb), 0.92f * strength_of(bone)};
             render::Color outline{0.004f, 0.006f, 0.01f, 0.95f * strength_of(bone)};
+            if (owned != palette.end()) {
+                fill = owned->second;
+            } else if (weights) {
+                fill = {linear_component(0x8a), linear_component(0x95), linear_component(0xa3), 0.55f * strength_of(bone)};
+                outline[3] *= 0.55f;
+            }
             if (selected) fill = {1, 0.36f, 0.04f, 1};
             if (through) fill = {0.5f * (fill[0] + 1), 0.5f * (fill[1] + 0.36f), 0.5f * (fill[2] + 0.04f), 1};
             if (hover) {
@@ -819,14 +835,13 @@ void Viewport::draw_pointer_text(const QString& text, Vector2 at, double unit) {
 
 void Viewport::append_bone_names(double unit) {
     const auto hovered = hovered_bone();
-    const auto weighted = bone_picked_ ? ObjectId{} : colored_bone_;
     QStringList names;
     std::vector<std::pair<ObjectId, Vector2>> origins;
     const auto collect = [&](bool selected) {
         for (const auto& bone : scene_.bones) {
             if (names.size() == label_limit) return;
             if ((std::ranges::find(selected_, bone.id) != selected_.end()) != selected) continue;
-            const bool named = bone.id == hovered || bone.id == weighted;
+            const bool named = bone.id == hovered;
             if (!bone_names_ && !named) continue;
             if (!selected && !bone.in_active_clip && !named) continue;
             const auto screen = camera_.screen(bone.origin);
@@ -857,7 +872,7 @@ void Viewport::append_bone_names(double unit) {
             names.append(QString::fromStdString(record->name));
             origins.emplace_back(target_id, target->link ? link_mark(*target) : target->position);
         }
-    if (bone_names_ || hovered || weighted) {
+    if (bone_names_ || hovered) {
         collect(true);
         collect(false);
     }
@@ -1446,9 +1461,9 @@ void Viewport::draw() {
         draw_drag_change(unit);
     }
     bone_label_hits_.clear();
-    if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && (hovered_bone() || (colored_bone_ && !bone_picked_))))) append_bone_names(unit);
-    const auto background =
-        alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
+    if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && hovered_bone()))) append_bone_names(unit);
+    const auto [background_red, background_green, background_blue, opaque] = background_color();
+    const wgpu::Color background{background_red, background_green, background_blue, opaque};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {
         const bool trace = qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
         const auto capture_id = capture_request_;

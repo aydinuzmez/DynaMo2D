@@ -369,8 +369,18 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
         });
     };
     QObject::connect(&strip_->paint_bone(), &QComboBox::activated, &window_, [this](int index) {
-        if (index >= 0 && static_cast<std::size_t>(index) < paint_bones_.size())
-            viewport_.configure_weight_brush(viewport_.weight_brush(), paint_bones_[static_cast<std::size_t>(index)]);
+        if (index < 0) return;
+        const auto target = viewport_.weight_target();
+        if (lists_all_bones_ && index == 0) {
+            if (target) viewport_.select_object(target->attachment);
+            return;
+        }
+        const auto place = static_cast<std::size_t>(index) - (lists_all_bones_ ? 1 : 0);
+        if (place >= paint_bones_.size()) return;
+        // Like a click on the bone. While painting the mesh stays selected.
+        const auto bone = paint_bones_[place];
+        viewport_.configure_weight_brush(viewport_.weight_brush(), bone);
+        if (!viewport_.weight_tool_active()) viewport_.select_object(bone);
     });
     link(strip_->brush_size(), "weights.radius", &Viewport::WeightBrush::radius);
     link(strip_->brush_strength(), "weights.strength", &Viewport::WeightBrush::strength);
@@ -668,15 +678,21 @@ void Workspaces::sync_paint_bone() {
     auto& list = strip_->paint_bone();
     if (context != paint_context_) {
         paint_context_ = context;
+        const auto selected = project.object(context.mesh);
+        strip_->show_plain_image(selected && std::holds_alternative<RegionDefinition>(selected->rig) && !context.painting);
+        update_tool_guidance();
         const auto target = viewport_.weight_target();
         std::vector<ObjectId> bones;
         if (target) for (const auto& bone : target->geometry.bones) bones.push_back(bone.id);
         QStringList names;
         for (const auto bone : bones) names.append(viewport_.weight_influence_name(bone));
         const QSignalBlocker blocked(&list);
-        if (bones != paint_bones_ || names != paint_bone_names_) {
+        const bool lists_all = !bones.empty() && !context.painting;
+        if (bones != paint_bones_ || names != paint_bone_names_ || lists_all != lists_all_bones_) {
             list.clear();
+            if (lists_all) list.addItem(QStringLiteral("All bones"));
             list.addItems(names);
+            lists_all_bones_ = lists_all;
             paint_bones_ = std::move(bones);
             paint_bone_names_ = std::move(names);
         }
@@ -695,7 +711,8 @@ void Workspaces::sync_paint_bone() {
                 .arg(viewport_.weight_influence_name(previous), paint_bone_names_.front()), 6000);
         }
     }
-    const auto index = static_cast<int>(current - paint_bones_.begin());
+    const auto index = lists_all_bones_ && !viewport_.shows_one_bone() ? 0
+        : static_cast<int>(current - paint_bones_.begin()) + (lists_all_bones_ ? 1 : 0);
     if (list.currentIndex() != index) {
         const QSignalBlocker blocked(&list);
         list.setCurrentIndex(index);

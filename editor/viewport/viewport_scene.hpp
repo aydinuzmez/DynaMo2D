@@ -62,22 +62,29 @@ class ViewportScene {
     void preview_weights(ObjectId mesh, Revision topology, ObjectId bone, BrushWeights weights,
                          std::optional<WeightPreviewScope> scope = {});
     void clear_weight_preview();
-    /// The weights of one bone on a mesh, one number for each vertex from 0 to 1.
+    /// The weights of one bone on a mesh, one number for each vertex from 0 to 1. With rows, all bones show their colors.
     struct WeightColors {
         ObjectId attachment;
         /// The character that shows the mesh. Empty stands for every one.
         ObjectId owner;
         std::vector<float> amounts;
+        /// The bones of the mesh and the weights of each vertex. Empty while one bone is shown.
+        std::vector<ObjectId> bones;
+        std::vector<std::vector<MeshInfluence>> rows;
         bool operator==(const WeightColors&) const = default;
     };
     /// Colors a mesh by its weights. The artwork stays readable below the color.
     void show_weight_colors(std::optional<WeightColors> colors);
     /// The weights as they are drawn now, with the changes of a stroke or a preview.
     [[nodiscard]] std::span<const float> shown_weights() const noexcept { return shown_weights_; }
-    /// The full color of a weight, from blue for none to red for all.
-    [[nodiscard]] static render::Color weight_color(float amount) noexcept {
-        return {0.18f + 0.82f * amount, 0.25f, 0.93f - 0.75f * amount, 1};
-    }
+    /// The color of each bone while all bones of a mesh are shown. Empty otherwise.
+    [[nodiscard]] const std::map<ObjectId, render::Color>& shown_bone_colors() const noexcept { return shown_bone_colors_; }
+    /// How much of a weight color covers the artwork. Colors mix in linear light, where this looks like three quarters.
+    static constexpr float weight_strength = 0.87f;
+    /// The full color of a weight, from dark for none to bright for all.
+    [[nodiscard]] static render::Color weight_color(float amount) noexcept;
+    /// The color of a bone by its place among the bones of a mesh. Colors that follow each other differ strongly.
+    [[nodiscard]] static render::Color bone_color(std::size_t place) noexcept;
     struct InspectorPreview {
         RigPose::StackPreview stack;
         RigPose::DrivePreview drives;
@@ -374,6 +381,7 @@ class ViewportScene {
     std::optional<WeightPreview> weight_preview_;
     std::optional<WeightColors> weight_colors_;
     std::vector<float> shown_weights_;
+    std::map<ObjectId, render::Color> shown_bone_colors_;
     std::map<ObjectId, Vector2> warp_preview_, ffd_preview_;
     ObjectId ffd_preview_mesh_;
     RigPose::RestPositions ffd_vertex_preview_;

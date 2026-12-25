@@ -483,6 +483,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool weight_tool_active() const;
     [[nodiscard]] const WeightBrush& weight_brush() const { return weight_brush_; }
     [[nodiscard]] ObjectId weight_bone() const { return paint_bone_; }
+    /// True while the colors stand for one bone: a bone is selected, or Paint is on.
+    [[nodiscard]] bool shows_one_bone() const;
     [[nodiscard]] QString weight_influence_name(ObjectId bone) const;
     void configure_weight_brush(WeightBrush brush, ObjectId bone);
     void select_weight_vertices(bool enabled);
@@ -797,8 +799,13 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool can_drag_vertex_uv() const;
     /// Drags the texture coordinates of one or more vertices over the texture.
     void drag_vertex_uv();
-    /// Chooses the mesh that wears its weight colors and the bone they belong to.
+    /// Chooses the mesh that wears its weight colors and the bone they belong to. An empty bone stands for all of them.
     void show_weights();
+    /// The mesh that lies above all other artwork while the Weights tab shows its colors.
+    [[nodiscard]] const render::Item* raised_mesh() const;
+    /// Draws the raised mesh over the faded artwork. Returns false and draws nothing without one.
+    bool draw_raised_mesh();
+    [[nodiscard]] render::Color background_color() const;
     void draw_weight_points(double unit);
     void draw_mesh_edit();
     /// The outline and the thin dashes of the triangles inside.

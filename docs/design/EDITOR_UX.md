@@ -278,16 +278,22 @@ or the centralized `InputRouter` input model.
 
 ### See the weights of a mesh
 
-- In Weights the selected mesh wears the weights of one bone as colors, from blue for none to red for all. It looks the same
-  before, during and after a stroke, and while Fix weights or Auto weights shows a result.
-- Light parts of the drawing take most of the color and dark parts little, so its lines stay readable.
+- In Weights the selected mesh lies above all other artwork, which turns pale. A click on it takes it, whatever lies in
+  front of it in the drawing order.
+- A selected mesh shows all of its bones. Each bone has its own color, on the character too, and the colors mix by weight.
+  Bones that the mesh is not bound to are grey. The colors follow the order of the skeleton, and nothing is saved for them.
+- A selected bone, or **Paint**, shows the weights of that one bone, from dark for none to bright for all. A click on the
+  mesh shows all bones again. **Bone** does the same: it lists **All bones** first, except while Paint is on.
+- The view is the same before, during and after a stroke, and while Fix weights or Auto weights shows a result. The drawing
+  stays faintly visible below the color.
+- While bones are chosen for **Bind bones**, the artwork is clean.
+- A plain image has no weights. The strip says so in place of the kinds of brush.
 - Small dots mark the points. When they stand closer than about 12 pixels, only the ones under the brush are drawn.
-- The bone of these weights is orange and has its name, also when bone names are off. Click another bone of the mesh, or
-  choose it in **Bone**, to see its weights.
+- The one bone is orange. Its name is in **Bone**, and a bone under the pointer shows its name on the character.
 - While **Paint** is on, hold the command key (`Cmd` on macOS, `Ctrl` on Windows) and click a bone to paint its weights. The
   bones become clear and the brush ring goes away while the key is down. The mesh stays selected and nothing is painted. A
   click beside a bone, or on one that the mesh is not bound to, only says so.
-- **Test pose** shows the clean artwork, until **Paint** is on. It starts with Paint off, so that a drag moves the bones.
+- **Test pose** shows the clean artwork in its true order, until **Paint** is on. It starts with Paint off, so that a drag moves the bones.
 
 ### Create a mesh from an image
 

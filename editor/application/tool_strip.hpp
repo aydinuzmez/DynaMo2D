@@ -9,6 +9,7 @@
 #include <vector>
 
 class QComboBox;
+class QLabel;
 class QDoubleSpinBox;
 class QMenu;
 class QToolButton;
@@ -50,6 +51,8 @@ class ToolStrip final : public QWidget {
     [[nodiscard]] QDoubleSpinBox& brush_strength() const { return *brush_strength_; }
     /// Bones that the selected mesh is bound to. The current one receives painted weights.
     [[nodiscard]] QComboBox& paint_bone() const { return *paint_bone_; }
+    /// Says that a plain image has no weights, in place of the kinds of brush.
+    void show_plain_image(bool plain);
     /// Transform values of the Rig tab, then of the Animate tab.
     [[nodiscard]] const std::array<TransformValues*, 2>& transform_values() const { return transform_values_; }
     /// The visible button for an action in the active tab, or null.
@@ -93,6 +96,8 @@ class ToolStrip final : public QWidget {
     QDoubleSpinBox* brush_size_{};
     QDoubleSpinBox* brush_strength_{};
     QComboBox* paint_bone_{};
+    QLabel* plain_image_{};
+    bool shows_plain_image_{};
     std::array<TransformValues*, 2> transform_values_{};
     input::EditorTab tab_ = input::EditorTab::rig;
     bool collapsed_{};

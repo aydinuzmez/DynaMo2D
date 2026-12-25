@@ -5552,14 +5552,24 @@ class RigControls {
         if (!actions_.invoke("workspace.weight_painting")) return fail(__LINE__);
         viewport_.configure_weight_brush(viewport_.weight_brush(), first[3]);
         select(first[6]);
-        if (!settle([&] { return bones->isEnabled() && viewport_.weight_bone() == first[1]; }) || bones->count() != 2 ||
-            bones->currentText() != "Upper" ||
+        if (!settle([&] { return bones->isEnabled() && viewport_.weight_bone() == first[1]; }) || bones->count() != 3 ||
+            bones->currentText() != "All bones" ||
             !window_.statusBar()->currentMessage().startsWith("Loose is not bound to this mesh")) return fail(__LINE__);
-        bones->setCurrentIndex(1);
-        QMetaObject::invokeMethod(bones, "activated", Qt::DirectConnection, 1);
-        if (viewport_.weight_bone() != first[2]) return fail(__LINE__);
+        // A bone from the list is selected like a clicked one. All bones selects the mesh again.
+        const auto choose = [&](int index) {
+            bones->setCurrentIndex(index);
+            QMetaObject::invokeMethod(bones, "activated", Qt::DirectConnection, index);
+        };
+        choose(2);
+        if (viewport_.weight_bone() != first[2] || viewport_.selected_object() != first[2] || !viewport_.shows_one_bone() ||
+            !settle([&] { return bones->currentText() == "Lower"; })) return fail(__LINE__);
+        choose(0);
+        if (viewport_.selected_object() != first[6] || viewport_.shows_one_bone() ||
+            !settle([&] { return bones->currentText() == "All bones"; })) return fail(__LINE__);
+        // Painting needs one bone.
         viewport_.configure_weight_brush(viewport_.weight_brush(), first[1]);
-        if (!settle([&] { return bones->currentText() == "Upper"; })) return fail(__LINE__);
+        if (!actions_.invoke("tool.weights") || !settle([&] { return bones->count() == 2 && bones->currentText() == "Upper"; }) ||
+            !actions_.invoke("tool.weights") || !settle([&] { return bones->count() == 3; })) return fail(__LINE__);
         // One vertex follows the other bone, so the colors of the mesh differ.
         const auto shape = std::get<MeshDefinition>(project.object(first[5])->rig);
         if (!project.execute(EditMeshVertices{first[5], shape.topology_revision,

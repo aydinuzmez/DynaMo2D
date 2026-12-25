@@ -132,7 +132,12 @@ The right side shows why a tool is unavailable, followed by the authoring contex
 - **Bone names**: small text with a dark outline and no box. A name that would sit nearer to another joint is hidden
   unless its bone is selected or under the pointer. A name takes the corner of its joint that covers the fewest bones,
   first on the side away from the middle of the rig, and keeps that place while it stays the clearest. A click picks a handle, target or bone before a name.
-- **Mesh and weight points**: filled dots with a dark edge over faint triangle lines. Weights run from blue to red.
+- **Mesh and weight points**: filled dots with a dark edge over faint triangle lines.
+- **Weights**: colors cover about three quarters of the artwork. One bone runs through `#1a1430`, `#5a2150`, `#a83e45`,
+  `#f08a2c` and `#ffe08a`. All bones take, in the order of the skeleton, `#4c7df0`, `#7f7a1e`, `#f0d44a`, `#dda3ec`,
+  `#b8324a`, `#8cc63f`, `#b4cef7`, `#8a5a34`, `#8a4fd8`, `#cdbb96`, `#1e7a4c` and `#2b3c94`, then the first again. Neighbors
+  differ also with red and green blindness. Orange, cyan and pink are left out because they mark the selected bone, the
+  selected image and the targets. Other bones are grey `#8a95a3`. Other artwork turns halfway to the background.
 - **Handles**: Move has arrows, Rotate a ring, Scale squares and Shear slanted heads, all with slim lines and a dark edge.
   X is red `#f2555a` with filled heads. Y is green `#62d47e` with open heads, so color is not required to tell them
   apart. White `#f2f5f9` stands for both axes or a turn: the ring, the corner of Scale and the pivot. The pivot is an

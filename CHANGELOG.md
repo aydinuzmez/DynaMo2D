@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Weights shows all bones of the selected mesh in their own colors, or one bone after a click on it or with Paint. The mesh lies above the other artwork, and a plain image says that it needs a mesh.
 - New look of the Move, Rotate, Scale and Shear handles, with slim lines, an open pivot, open heads for Y and the turn so far during Rotate.
 - The editor starts in the Rig tab with Move, also when it was closed in Mesh or Weights.
 - The pointer in the viewport stays a plain arrow. The tool icon beside it is removed.

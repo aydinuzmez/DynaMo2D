@@ -3670,27 +3670,65 @@ void Viewport::draw_mesh_lines(std::span<const MeshLine> lines, double unit) {
         }
 }
 
+bool Viewport::shows_one_bone() const {
+    if (mesh_tool_ == MeshTool::weights) return true;
+    const auto record = selected_.size() == 1 ? weight_source_record(selected_.front()) : std::nullopt;
+    return record && std::holds_alternative<BoneDefinition>(record->rig);
+}
+
+const render::Item* Viewport::raised_mesh() const {
+    if (!colored_attachment_ || tab_ != input::EditorTab::weights) return nullptr;
+    const auto item = std::ranges::find(scene_.items, colored_attachment_, &render::Item::id);
+    return item == scene_.items.end() || !item->visible || !item->mesh ? nullptr : &*item;
+}
+
+bool Viewport::draw_raised_mesh() {
+    const auto* raised = raised_mesh();
+    if (!raised) return false;
+    constexpr float fade = 0.5f;
+    const auto background = background_color();
+    std::vector<render::Item> others(scene_.items.begin(), scene_.items.end());
+    for (auto& item : others) {
+        if (item.id == raised->id) item.visible = false;
+        const bool covers = item.blend == render::Blend::normal;
+        for (std::size_t i = 0; i < 3; ++i) {
+            // Artwork that covers turns toward the background and still hides what lies behind it.
+            const float toward = covers ? fade * background[i] : item.blend == render::Blend::multiply ? fade : 0;
+            item.tint[i] = (1 - fade) * item.tint[i] + toward;
+            item.secondary_tint[i] = (1 - fade) * item.secondary_tint[i] + toward;
+        }
+    }
+    append_artwork(0, others);
+    geometry_.append(std::span{raised, 1});
+    return true;
+}
+
 void Viewport::show_weights() {
     colored_attachment_ = colored_bone_ = {};
     std::optional<ViewportScene::WeightColors> colors;
     const bool painting = mesh_tool_ == MeshTool::weights;
     // Test pose shows the clean artwork, unless the brush is in the hand.
     if ((painting || (tab_ == input::EditorTab::weights && editing_setup() && !scene_.posed())) &&
-        !hide_weight_indicators_for_weld_capture_)
-        if (const auto target = weight_target(); target && !target->geometry.bones.empty()) {
+        !hide_weight_indicators_for_weld_capture_ && !bone_picked_)
+        if (auto target = weight_target(); target && !target->geometry.bones.empty()) {
             const auto& bones = target->geometry.bones;
             const bool chosen = std::ranges::contains(bones, paint_bone_, &MeshBindBone::id);
+            const auto bone = chosen ? paint_bone_ : bones.front().id;
             colored_attachment_ = target->attachment;
-            colored_bone_ = chosen ? paint_bone_ : bones.front().id;
-            colors = ViewportScene::WeightColors{target->attachment, target->character, {}};
+            if (shows_one_bone()) colored_bone_ = bone;
+            colors = ViewportScene::WeightColors{target->attachment, target->character, {}, {}, {}};
             colors->amounts.reserve(target->geometry.vertices.size());
             for (const auto& vertex : target->geometry.vertices) {
                 double total = 0, weight = 0;
                 for (const auto& influence : vertex.influences) {
                     total += influence.weight;
-                    if (influence.bone == colored_bone_) weight += influence.weight;
+                    if (influence.bone == bone) weight += influence.weight;
                 }
                 colors->amounts.push_back(static_cast<float>(total > 0 ? weight / total : 0));
+            }
+            if (!colored_bone_) {
+                for (const auto& bound : bones) colors->bones.push_back(bound.id);
+                for (auto& vertex : target->geometry.vertices) colors->rows.push_back(std::move(vertex.influences));
             }
         }
     scene_.show_weight_colors(std::move(colors));
@@ -3727,7 +3765,7 @@ void Viewport::draw_weight_points(double unit) {
 void Viewport::draw_mesh_edit() {
     const auto* active = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
     if (!active) {
-        append_artwork(0, scene_.items);
+        if (!draw_raised_mesh()) append_artwork(0, scene_.items);
         draw_weight_points(1 / camera_.zoom);
         return;
     }
@@ -3736,9 +3774,11 @@ void Viewport::draw_mesh_edit() {
     auto edited = *active;
     auto items = std::span(scene_.items);
     const auto index = static_cast<std::size_t>(active - items.data());
-    append_artwork(0, items.first(index));
-    append_artwork(index, std::span(&edited, 1));
-    append_artwork(index + 1, items.subspan(index + 1));
+    if (!draw_raised_mesh()) {
+        append_artwork(0, items.first(index));
+        append_artwork(index, std::span(&edited, 1));
+        append_artwork(index + 1, items.subspan(index + 1));
+    }
     const auto unit = 1 / camera_.zoom;
     // Inner edges appear once in each direction, so one direction is enough. The outline shows the border.
     if (mesh_gesture_ && mesh_gesture_->transform != FfdTransform::translate) {
@@ -9937,7 +9977,34 @@ bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
         }
         return result;
     };
-    // The tab shows the weights of the selected mesh before Paint is pressed.
+    // The selected mesh shows every bone in its own color, before Paint is pressed.
+    select_object(attachment);
+    const auto every = look();
+    const auto& palette = scene_.shown_bone_colors();
+    if (tab_ != input::EditorTab::weights || mesh_tool_ != MeshTool::none || shows_one_bone() || colored_bone_ ||
+        !raised_mesh() || raised_mesh()->id != attachment || palette.size() != weight_target()->geometry.bones.size() ||
+        !palette.contains(bone)) return fail(__LINE__);
+    const auto kept_palette = palette;
+    const auto painted_mesh = *weight_target();
+    for (std::size_t i = 0; i < every.vertices.size(); ++i) {
+        const auto& row = painted_mesh.geometry.vertices[i].influences;
+        float red = 0;
+        for (const auto& influence : row) red += static_cast<float>(influence.weight) * kept_palette.at(influence.bone)[0];
+        if (std::abs(every.vertices[i].secondary_tint[0] - ViewportScene::weight_strength * red) > 1e-4f) return fail(__LINE__);
+    }
+    // A press on the mesh takes it although other artwork lies in front of it in the drawing order.
+    for (const auto& vertex : every.vertices) {
+        const Vector2 at{double(vertex.x), double(vertex.y)};
+        const auto images = images_at(at);
+        if (std::ranges::contains(images, attachment, &render::Item::id) && image_at(at)->id != attachment) return fail(__LINE__);
+    }
+    // A chosen bone shows its own weights, and the mesh shows all of them again with the same colors.
+    select_object(bone);
+    const auto alone = look();
+    if (!shows_one_bone() || colored_bone_ != bone || !scene_.shown_bone_colors().empty() || same(alone, every)) return fail(__LINE__);
+    select_object(attachment);
+    if (!same(look(), every) || scene_.shown_bone_colors() != kept_palette) return fail(__LINE__);
+    select_object(bone);
     const auto rest = look();
     if (tab_ != input::EditorTab::weights || mesh_tool_ != MeshTool::none || !colored(rest) || colored_bone_ != bone ||
         rest.amounts != weights() || std::ranges::minmax(rest.amounts).min == std::ranges::minmax(rest.amounts).max)
@@ -9976,10 +10043,10 @@ bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
     select_objects(selection);
     if (document().revision() != kinds_revision) return fail(__LINE__);
     weight_brush_.mode = previous_mode;
-    // The bone of these weights has its name on the character.
+    // The Bone field names the bone of these weights, so the character does not repeat it.
     bone_name_lines_.clear();
     append_bone_names(1 / camera_.zoom);
-    if (!bone_name_lines_.contains(QString::fromStdString(document().object(bone)->name))) return fail(__LINE__);
+    if (!bone_names_ && !bone_name_lines_.isEmpty()) return fail(__LINE__);
     if (!input_actions_->invoke("tool.weights") || !same(look(), rest)) return fail(__LINE__);
     // With the command key, a click on a bone of the mesh chooses it and paints nothing.
     const auto click_bone = [&](Vector2 where) {
@@ -12993,7 +13060,7 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
             if (object != attachment_id ? color != render::white
                     : scene_.shown_weights().size() != inherited.vertices.size() ||
                         std::abs(scene_.shown_weights()[i] - static_cast<float>(left_weight->weight)) > 1e-6f ||
-                        std::abs(color[0] - (0.35f + 0.65f * full[0])) > 1e-6f) return false;
+                        std::abs(color[0] - (1 - ViewportScene::weight_strength + ViewportScene::weight_strength * full[0])) > 1e-6f) return false;
         }
         return true;
     };

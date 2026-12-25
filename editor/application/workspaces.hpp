@@ -84,6 +84,8 @@ class Workspaces {
     std::optional<PaintContext> paint_context_;
     std::vector<ObjectId> paint_bones_;
     QStringList paint_bone_names_;
+    /// The first entry of the Bone field stands for all bones. Painting needs one, so it is missing then.
+    bool lists_all_bones_{};
     static constexpr int layout_version = 2;
     bool exercise_migration();
     bool restore(const QByteArray& layout);

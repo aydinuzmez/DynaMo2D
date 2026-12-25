@@ -322,6 +322,13 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
         for (std::size_t place = 0; place < group.buttons.size(); ++place) {
             const auto& item = group.buttons[place];
             const auto id = text(item.id);
+            // The hint for a plain image takes the place of the kinds of brush.
+            if (item.choice && group.tab == input::EditorTab::weights && !plain_image_) {
+                plain_image_ = new QLabel(QStringLiteral("Plain image. Make a mesh first."), this);
+                plain_image_->setObjectName("dynamo.tool.plain-image");
+                plain_image_->setAlignment(Qt::AlignCenter);
+                add_cell(plain_image_);
+            }
             const auto found = actions.actions().find(id);
             if (found == actions.actions().end()) continue;
             auto* button = new QToolButton(this);
@@ -484,6 +491,8 @@ input::ToolContext ToolStrip::context() const {
 
 bool ToolStrip::shown(const Cell& cell, input::ToolContext context) const {
     if (collapsed_ || cell.tab != tab_) return false;
+    if (cell.widget == plain_image_) return shows_plain_image_;
+    if (shows_plain_image_ && cell.choice && cell.tab == input::EditorTab::weights) return false;
     const auto usable = [this](const char* id) {
         return std::ranges::any_of(cells_, [&](const Cell& peer) {
             const auto* tool = peer.tab == input::EditorTab::mesh ? qobject_cast<QToolButton*>(peer.widget) : nullptr;
@@ -632,6 +641,21 @@ void ToolStrip::show_tab(input::EditorTab tab) {
     updateGeometry();
 }
 
+void ToolStrip::show_plain_image(bool plain) {
+    if (shows_plain_image_ == plain) return;
+    shows_plain_image_ = plain;
+    // The hint is as wide as the kinds of brush, so the other tools stay in place.
+    int width = 0;
+    for (const auto& cell : cells_)
+        if (cell.choice && cell.tab == input::EditorTab::weights) {
+            cell.widget->ensurePolished();
+            width += cell.widget->sizeHint().width();
+        }
+    plain_image_->setFixedWidth(std::max(width, plain_image_->fontMetrics().horizontalAdvance(plain_image_->text()) + 16));
+    refresh();
+    updateGeometry();
+}
+
 void ToolStrip::set_collapsed(bool collapsed) {
     if (collapsed_ == collapsed) return;
     collapsed_ = collapsed;
@@ -712,6 +736,7 @@ QString ToolStrip::guidance() const {
         return button("mesh.from_region") ? QStringLiteral("Make mesh starts with four corners.")
                                           : QStringLiteral("Click an image to make a mesh.");
     case input::EditorTab::weights:
+        if (shows_plain_image_ && !collapsed_) return {};
         if (unavailable("tool.weights")) return QStringLiteral("Select a visible mesh to paint.");
         return in_use("tool.weights") ? QString{} : QStringLiteral("Choose Paint or a kind of brush to paint.");
     case input::EditorTab::animate:
