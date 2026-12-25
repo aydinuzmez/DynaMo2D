@@ -10471,6 +10471,8 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
                 if (++uses[std::minmax(a, b)] == 2) inner = std::array{a, b};
             }
         if (!inner || !document().execute(EditMeshEdges{mesh, geometry.topology_revision, {*inner}})) return false;
+        // The replacement opens the file again, so the edge has to be in it.
+        if (replace_document && !save_project(project_path())) return false;
     }
     scene_.prepare();
     item = mesh_item();
