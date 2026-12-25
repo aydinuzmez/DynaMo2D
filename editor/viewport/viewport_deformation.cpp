@@ -10477,7 +10477,9 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
     const auto own = item ? own_mesh_edges(*item) : std::set<std::array<std::uint32_t, 2>>{};
     if (own.size() != 1 ||
         !drag("02-edge", camera_.screen((mesh_world(*item, (*own.begin())[0]) +
-                                       mesh_world(*item, (*own.begin())[1])) * 0.5), mesh) || !document().undo())
+                                       mesh_world(*item, (*own.begin())[1])) * 0.5), mesh) ||
+        // A replaced document has no edge to take back.
+        (!replace_document && !document().undo()))
         return false;
     scene_.prepare();
     if (!input_actions_->invoke(QStringLiteral("mesh.viewport_faces"))) return false;

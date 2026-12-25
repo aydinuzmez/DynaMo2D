@@ -1739,6 +1739,7 @@ bool Viewport::exercise_rig() {
         if (shown() != old || !scene_.step_test_pose(false) || shown() != posed) return false;
         qInfo("Test pose steps verified in order with project edits");
     }
+    const auto edit_revision = document().revision();
     scene_.reset_pose();
     if (scene_.items.front().transform != old)
         return false;
@@ -1747,7 +1748,7 @@ bool Viewport::exercise_rig() {
     scene_.preview(selected.origin + Vector2{12, 14});
     scene_.finish(true);
     scene_.prepare();
-    if (document().revision() != pose_revision + 1 || document().object(selected.id) == original)
+    if (document().revision() != edit_revision + 1 || document().object(selected.id) == original)
         return false;
     scene_.history(false);
     scene_.prepare();
@@ -3734,6 +3735,8 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         choose_paint_bone(camera_.world(press_at_));
         return;
     }
+    // A press right after an edit or Undo comes before the next frame and must find the points at their new places.
+    if (mesh_tool_ != MeshTool::none) scene_.prepare();
     if (mesh_tool_ != MeshTool::none && begin_mesh_gesture(press_at_, command_drag_, subtract_drag_)) {
         mesh_pointer_ = true;
         return;
