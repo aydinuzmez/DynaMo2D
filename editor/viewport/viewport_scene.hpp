@@ -86,6 +86,8 @@ class ViewportScene {
     }
     /// The color of each bone while all bones of a mesh are shown. Empty otherwise.
     [[nodiscard]] const std::map<ObjectId, render::Color>& shown_bone_colors() const noexcept { return shown_bone_colors_; }
+    /// The colors of the bones of a mesh, also while the mesh does not wear them.
+    [[nodiscard]] std::map<ObjectId, render::Color> mesh_bone_colors(ObjectId attachment, std::span<const ObjectId> bones) const;
     /// How much of a weight color covers the artwork. Colors mix in linear light, where this looks like three quarters.
     static constexpr float weight_strength = 0.87f;
     /// The full color of a weight, from dark for none to bright for all.

@@ -78,7 +78,7 @@ class Workspaces {
         Revision revision{};
         std::uint64_t session{};
         ObjectId mesh, character;
-        bool painting{};
+        bool painting{}, points{};
         bool operator==(const PaintContext&) const = default;
     };
     std::optional<PaintContext> paint_context_;

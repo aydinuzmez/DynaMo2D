@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QStringList>
 #include <QWindow>
+#include <array>
 #include <functional>
 #include <memory>
 
@@ -485,6 +486,13 @@ class Viewport final : public QWindow {
     [[nodiscard]] ObjectId weight_bone() const { return paint_bone_; }
     /// True while the colors stand for one bone: a bone is selected, or Paint is on.
     [[nodiscard]] bool shows_one_bone() const;
+    /// Mesh points are chosen in Weights, and a list on the canvas changes their weights.
+    [[nodiscard]] bool editing_point_weights() const { return point_weights_.has_value(); }
+    /// Applies a typed weight before the viewport loses the keys.
+    void finish_point_entry();
+    /// Escape ends a running change of a point weight, or leaves the points. Returns false without chosen points.
+    bool leave_point_weights_later();
+    [[nodiscard]] bool exercise_point_weights(ObjectId attachment);
     [[nodiscard]] QString weight_influence_name(ObjectId bone) const;
     /// The names of bones in the same order. Equal names get a word of their parents, as in the hierarchy.
     [[nodiscard]] QStringList weight_bone_names(std::span<const ObjectId> bones) const;
@@ -815,6 +823,76 @@ class Viewport final : public QWindow {
         std::optional<render::Color> color;
         QString name, value;
     };
+    /// The nearest visible point of the colored mesh within reach of a place in the window.
+    [[nodiscard]] std::optional<std::uint32_t> weight_point_at(Vector2 at) const;
+    /// Shares in whole percents that add up to 100. All are zero without a weight.
+    [[nodiscard]] static std::vector<int> whole_percents(std::span<const MeshInfluence> row);
+    /// A disc with one part for each bone, clockwise from the top, the largest first.
+    void draw_weight_pie(Vector2 at, const std::vector<MeshInfluence>& row, const std::map<ObjectId, render::Color>& colors,
+                         double size, double unit);
+
+    // Chosen mesh points, whose weights change in a list on the canvas.
+    enum class PointEdit { none, held, pressed, dragging, typing };
+    struct PointField {
+        QRectF bounds;
+        ObjectId bone;
+    };
+    struct PointWeights {
+        ObjectId attachment, mesh;
+        Revision topology{};
+        std::uint64_t session{};
+        std::vector<MeshVertexId> points;
+        /// The rows from top to bottom. They keep their places while the weights change.
+        std::vector<ObjectId> bones;
+        QRectF list;
+        std::array<Vector2, 3> view{};
+        std::vector<PointField> fields;
+        PointEdit edit = PointEdit::none;
+        /// The bone whose share changes, the place of the press, and the revision and weights at that time.
+        ObjectId bone;
+        double from = 0;
+        Revision context{};
+        ViewportScene::BrushWeights start, staged;
+        QString typed;
+        /// Nothing was typed yet, so the first digit replaces the number.
+        bool fresh = false;
+    };
+    struct PointRow {
+        ObjectId bone;
+        std::optional<render::Color> color;
+        QString name, value;
+        bool changes = false;
+    };
+    std::optional<PointWeights> point_weights_;
+    bool point_list_pressed_ = false, point_leave_pending_ = false;
+    Qt::CursorShape point_cursor_ = Qt::ArrowCursor;
+    QString point_list_text_;
+    std::shared_ptr<render::Image> point_list_label_;
+    double point_list_dpr_ = 0;
+    [[nodiscard]] const render::Item* point_item() const;
+    /// Leaves the points when their mesh, its topology, the tab or the tool changed.
+    void sync_point_weights();
+    [[nodiscard]] bool weight_point_chosen(std::uint32_t index) const;
+    /// The weights of the chosen points, with those of a running drag.
+    [[nodiscard]] ViewportScene::BrushWeights point_rows() const;
+    void choose_weight_point(std::uint32_t index, bool adds);
+    void release_point_weights();
+    void cancel_point_edit();
+    void commit_point_share(bool typed);
+    [[nodiscard]] ObjectId point_field_at(Vector2 at) const;
+    [[nodiscard]] bool over_point_list(Vector2 at) const;
+    bool press_point_list(Vector2 at);
+    void drag_point_share(Vector2 at);
+    void release_point_list();
+    bool type_point_share(const QKeyEvent& event);
+    /// Chooses a point, lists a bone for the chosen points or leaves them. Returns false when the click means something else.
+    bool click_weight_point(Vector2 at, bool adds);
+    void show_point_cursor();
+    void place_point_list(QSizeF size);
+    void draw_chosen_points(double unit);
+    [[nodiscard]] std::map<ObjectId, render::Color> point_colors(const WeightTarget& target) const;
+    [[nodiscard]] std::vector<PointRow> point_list_rows() const;
+    void draw_point_list(double unit, render::TextureKey texture);
     /// The bones of a mesh point with their share in percent, the largest first.
     [[nodiscard]] std::vector<PointerRow> weight_rows(std::uint32_t point) const;
     void draw_weight_rows(double unit);

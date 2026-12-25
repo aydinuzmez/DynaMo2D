@@ -194,6 +194,7 @@ namespace {
 constexpr auto bone_name_texture = std::numeric_limits<render::TextureKey>::max();
 constexpr auto pose_frame_texture = bone_name_texture - 1;
 constexpr auto image_steps_texture = pose_frame_texture - 1;
+constexpr auto point_list_texture = image_steps_texture - 1;
 constexpr int label_width = 184;
 constexpr int label_height = 18;
 constexpr int label_columns = 4;
@@ -242,6 +243,8 @@ void append_bone_shape(render::Geometry& geometry, Vector2 origin, Vector2 tip, 
 }
 
 ObjectId Viewport::hovered_bone() const {
+    // The list of the chosen points and a ringed point take the click before a bone.
+    if (outline_pointer_ && (over_point_list(*outline_pointer_) || hovered_weight_point())) return {};
     if (bone_picked_)
         return outline_pointer_ && pressed_button_ == Qt::NoButton && !pan_key_ && !zoom_key_
             ? pick_bone(camera_.world(*outline_pointer_)) : ObjectId{};
@@ -816,7 +819,8 @@ void Viewport::draw_pointer_text(const QString& text, Vector2 at, double unit) {
 void Viewport::draw_weight_rows(double unit) {
     // The name of a stepped image comes first. It goes away when the pointer moves.
     if (outline_pointer_ && stepped_images(*outline_pointer_).size() > 1) return;
-    if (const auto point = hovered_weight_point()) draw_pointer_rows(weight_rows(*point), *outline_pointer_, unit);
+    // The list of a chosen point already shows its weights.
+    if (const auto point = hovered_weight_point(); point && !weight_point_chosen(*point)) draw_pointer_rows(weight_rows(*point), *outline_pointer_, unit);
 }
 void Viewport::draw_pointer_rows(std::span<const PointerRow> rows, Vector2 at, double unit) {
     if (rows.empty()) return;
@@ -1091,6 +1095,13 @@ bool Viewport::event(QEvent* event) {
         qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE")) {
         qInfo() << "Capture viewport lifecycle" << capture_sequence_ << event->type()
                 << "active" << isActive() << "exposed" << isExposed();
+    }
+    if (point_weights_ && point_weights_->edit == PointEdit::typing) {
+        if (event->type() == QEvent::ShortcutOverride) {
+            event->accept();
+            return true;
+        }
+        if (event->type() == QEvent::KeyPress && type_point_share(*static_cast<QKeyEvent*>(event))) return true;
     }
     switch (event->type()) {
     case QEvent::PlatformSurface:
@@ -1535,6 +1546,7 @@ void Viewport::draw() {
         draw_image_steps(unit);
         draw_drag_change(unit);
         draw_weight_rows(unit);
+        draw_point_list(unit, point_list_texture);
     }
     bone_label_hits_.clear();
     if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && hovered_bone()))) append_bone_names(unit);
@@ -1577,6 +1589,7 @@ void Viewport::draw() {
     scene_.images.erase(bone_name_texture);
     scene_.images.erase(pose_frame_texture);
     scene_.images.erase(image_steps_texture);
+    scene_.images.erase(point_list_texture);
     switch (frame) {
     case FrameResult::waiting:
         if (pixel_test_) ++pixel_waits_;
@@ -4170,6 +4183,8 @@ void Viewport::cancel_input() {
     mesh_gesture_.reset();
     mesh_edit_message_.clear();
     mesh_pointer_ = false;
+    point_list_pressed_ = false;
+    cancel_point_edit();
     if (paint_gesture_) {
         paint_gesture_.reset();
         scene_.clear_weight_preview();
@@ -4384,6 +4399,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     pressed_axis_ = ViewportScene::TransformAxis::free;
     if (pressed_button_ != Qt::LeftButton || pan_key_ || zoom_key_)
         return;
+    if (press_point_list(press_at_)) return;
     if (drawing_outline() && !bone_picked_) return press_outline(press_at_, event->modifiers().testFlag(input::primary_modifier()));
     if (bone_picked_) {
         mesh_pointer_ = true;
@@ -4496,7 +4512,7 @@ void Viewport::press_below(QPointF at, Vector2 world) {
 }
 const render::Item* Viewport::hovered_attachment() const {
     if (!overlays_ || !outline_pointer_ || pressed_button_ != Qt::NoButton || mesh_tool_ != MeshTool::none ||
-        pan_key_ || zoom_key_ || mode_ == 'n')
+        pan_key_ || zoom_key_ || mode_ == 'n' || over_point_list(*outline_pointer_) || hovered_weight_point())
         return {};
     const auto world = camera_.world(*outline_pointer_);
     // While clicks step through images the light stays on the chosen one.
@@ -4619,19 +4635,21 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     const auto now = point(event->position());
     // The key may go down while another part of the window has the focus.
     hold_command_key(event->modifiers().testFlag(input::primary_modifier()));
+    if (point_list_pressed_) return drag_point_share(now);
     if (pressed_button_ == Qt::NoButton) {
         const auto previous = hovered_attachment();
         const auto previous_bone = hovered_bone();
         const auto previous_target = hovered_target();
         const auto previous_part = outline_pointer_ ? gizmo_part(*outline_pointer_) : GizmoPart::none;
         outline_pointer_ = now;
+        show_point_cursor();
         // Moving away ends the steps, also when the pointer comes back.
         if (image_steps_ && std::hypot(now.x - image_steps_->at.x, now.y - image_steps_->at.y) > 4) {
             image_steps_.reset();
             schedule_draw();
         }
         if (previous != hovered_attachment() || previous_bone != hovered_bone() ||
-            previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || colored_attachment_ || (mesh_tool_ != MeshTool::none && mesh_item()))
+            previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || colored_attachment_ || point_weights_ || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
         return;
     }
@@ -4716,6 +4734,11 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
         outline_pointer_ = cursor;
     else
         outline_pointer_.reset();
+    if (point_list_pressed_) {
+        release_point_list();
+        pressed_button_ = Qt::NoButton;
+        return schedule_draw();
+    }
     if (dragging_outline() || (pressed_button_ == Qt::LeftButton && drawing_outline() && pointer_mode_ == input::GestureBinding::none)) {
         if (dragging_outline()) release_outline();
         pressed_button_ = Qt::NoButton;
@@ -4771,6 +4794,9 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
         if (mode == input::GestureBinding::last_tool) {
             if (input_actions_)
                 static_cast<void>(input_actions_->invoke(QStringLiteral("tool.last")));
+        } else if (mode == input::GestureBinding::select && !command_drag_ &&
+                   click_weight_point(press_at_, event->modifiers() == Qt::ShiftModifier)) {
+            // The click chose a point or a bone for it, so the selection stays.
         } else if (mode == input::GestureBinding::select && !keep_selection_) {
             const auto id = pressed_below_ ? *pressed_below_ : pressed_target_ ? pressed_target_ : pressed_object_;
             if (id && command_drag_) {

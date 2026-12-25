@@ -3757,6 +3757,7 @@ bool Viewport::draw_raised_mesh() {
 }
 
 void Viewport::show_weights() {
+    sync_point_weights();
     colored_attachment_ = colored_bone_ = {};
     std::optional<ViewportScene::WeightColors> colors;
     const bool painting = mesh_tool_ == MeshTool::weights;
@@ -3785,6 +3786,42 @@ void Viewport::show_weights() {
     scene_.show_weight_colors(std::move(colors));
 }
 
+void Viewport::draw_weight_pie(Vector2 at, const std::vector<MeshInfluence>& row, const std::map<ObjectId, render::Color>& colors,
+                               double size, double unit) {
+    const auto fringe = unit * 0.7 / devicePixelRatio();
+    std::vector<std::pair<double, render::Color>> parts;
+    double total = 0;
+    for (const auto& influence : row)
+        if (const auto color = colors.find(influence.bone); influence.weight > 0 && color != colors.end()) {
+            parts.emplace_back(influence.weight, color->second);
+            total += influence.weight;
+        }
+    std::ranges::stable_sort(parts, std::greater{}, &std::pair<double, render::Color>::first);
+    geometry_.disc(at, (size + 1) * unit, fringe, {0.004f, 0.006f, 0.01f, 1});
+    geometry_.disc(at, size * unit, fringe, parts.empty() ? render::Color{0.3f, 0.3f, 0.3f, 1} : parts.front().second);
+    double from = parts.empty() ? 0 : parts.front().first / total;
+    for (const auto& [weight, color] : parts | std::views::drop(1)) {
+        const auto turn = weight / total;
+        // Pieces of an eighth stay convex and round.
+        const auto pieces = std::max(1, static_cast<int>(std::ceil(turn * 16)));
+        std::vector<Vector2> wedge{at};
+        const auto rim = [&](double part) {
+            const auto angle = part * 2 * std::numbers::pi;
+            return at + Vector2{std::sin(angle) * (camera_.flipped_x ? -1 : 1), std::cos(angle)} * (size * unit);
+        };
+        for (int piece = 0; piece <= pieces; ++piece) {
+            wedge.push_back(rim(from + turn * piece / pieces));
+            // A part above one half is not convex in one piece.
+            if (wedge.size() > 8 && piece < pieces) {
+                geometry_.polygon(wedge, 0, fringe, color);
+                wedge = {at, wedge.back()};
+            }
+        }
+        geometry_.polygon(wedge, 0, fringe, color);
+        from += turn;
+    }
+}
+
 void Viewport::draw_weight_points(double unit) {
     const auto item = std::ranges::find(scene_.items, colored_attachment_, &render::Item::id);
     const auto amounts = scene_.shown_weights();
@@ -3805,40 +3842,6 @@ void Viewport::draw_weight_points(double unit) {
     const auto& palette = scene_.shown_bone_colors();
     const auto rows = scene_.shown_weight_rows();
     const auto pointed = hovered_weight_point();
-    // One part for each bone, clockwise from the top, the largest first.
-    const auto pie = [&](Vector2 at, const std::vector<MeshInfluence>& row, double size) {
-        std::vector<std::pair<double, render::Color>> parts;
-        double total = 0;
-        for (const auto& influence : row)
-            if (const auto color = palette.find(influence.bone); influence.weight > 0 && color != palette.end()) {
-                parts.emplace_back(influence.weight, color->second);
-                total += influence.weight;
-            }
-        std::ranges::stable_sort(parts, std::greater{}, &std::pair<double, render::Color>::first);
-        geometry_.disc(at, (size + 1) * unit, fringe, {0.004f, 0.006f, 0.01f, 1});
-        geometry_.disc(at, size * unit, fringe, parts.empty() ? render::Color{0.3f, 0.3f, 0.3f, 1} : parts.front().second);
-        double from = parts.empty() ? 0 : parts.front().first / total;
-        for (const auto& [weight, color] : parts | std::views::drop(1)) {
-            const auto turn = weight / total;
-            // Pieces of an eighth stay convex and round.
-            const auto pieces = std::max(1, static_cast<int>(std::ceil(turn * 16)));
-            std::vector<Vector2> wedge{at};
-            const auto rim = [&](double part) {
-                const auto angle = part * 2 * std::numbers::pi;
-                return at + Vector2{std::sin(angle) * (camera_.flipped_x ? -1 : 1), std::cos(angle)} * (size * unit);
-            };
-            for (int piece = 0; piece <= pieces; ++piece) {
-                wedge.push_back(rim(from + turn * piece / pieces));
-                // A part above one half is not convex in one piece.
-                if (wedge.size() > 8 && piece < pieces) {
-                    geometry_.polygon(wedge, 0, fringe, color);
-                    wedge = {at, wedge.back()};
-                }
-            }
-            geometry_.polygon(wedge, 0, fringe, color);
-            from += turn;
-        }
-    };
     for (std::uint32_t i = 0; i < amounts.size(); ++i) {
         const auto at = mesh_world(*item, i);
         const auto place = camera_.screen(at);
@@ -3850,7 +3853,7 @@ void Viewport::draw_weight_points(double unit) {
         }
         if (i == pointed) continue;
         if (!palette.empty()) {
-            pie(at, rows[i], 4);
+            draw_weight_pie(at, rows[i], palette, 4, unit);
             continue;
         }
         geometry_.disc(at, 4 * unit, fringe, {0.004f, 0.006f, 0.01f, 0.9f});
@@ -3859,26 +3862,30 @@ void Viewport::draw_weight_points(double unit) {
     // The point under the pointer lies above its neighbors.
     if (!pointed) return;
     const auto at = mesh_world(*item, *pointed);
-    geometry_.disc(at, 11.5 * unit, fringe, {0.004f, 0.006f, 0.01f, 0.9f});
-    geometry_.disc(at, 10.5 * unit, fringe, {0.88f, 0.91f, 0.94f, 1});
+    geometry_.disc(at, 10 * unit, fringe, {0.004f, 0.006f, 0.01f, 0.9f});
+    geometry_.disc(at, 9 * unit, fringe, {0.88f, 0.91f, 0.94f, 1});
     if (!palette.empty()) {
-        pie(at, rows[*pointed], 7);
+        draw_weight_pie(at, rows[*pointed], palette, 6.5, unit);
         return;
     }
-    geometry_.disc(at, 8 * unit, fringe, {0.004f, 0.006f, 0.01f, 1});
-    geometry_.disc(at, 7 * unit, fringe, ViewportScene::weight_color(amounts[*pointed]));
+    geometry_.disc(at, 7.5 * unit, fringe, {0.004f, 0.006f, 0.01f, 1});
+    geometry_.disc(at, 6.5 * unit, fringe, ViewportScene::weight_color(amounts[*pointed]));
 }
 
 std::optional<std::uint32_t> Viewport::hovered_weight_point() const {
-    if (!colored_attachment_ || mesh_tool_ != MeshTool::none || !overlays_ || !outline_pointer_ ||
-        pressed_button_ != Qt::NoButton || pan_key_ || zoom_key_) return {};
+    if (!outline_pointer_ || pressed_button_ != Qt::NoButton || pan_key_ || zoom_key_ || over_point_list(*outline_pointer_)) return {};
+    return weight_point_at(*outline_pointer_);
+}
+
+std::optional<std::uint32_t> Viewport::weight_point_at(Vector2 at) const {
+    if (!colored_attachment_ || mesh_tool_ != MeshTool::none || !overlays_ || gizmo_part(at) != GizmoPart::none) return {};
     const auto item = std::ranges::find(scene_.items, colored_attachment_, &render::Item::id);
     if (item == scene_.items.end() || !item->visible || !item->mesh ||
         item->mesh->vertices.size() != scene_.shown_weight_rows().size()) return {};
     std::optional<std::uint32_t> nearest;
     double reach = 8;
     for (std::uint32_t i = 0; i < item->mesh->vertices.size(); ++i) {
-        const auto away = camera_.screen(mesh_world(*item, i)) - *outline_pointer_;
+        const auto away = camera_.screen(mesh_world(*item, i)) - at;
         if (const auto distance = std::hypot(away.x, away.y); distance <= reach) {
             reach = distance;
             nearest = i;
@@ -3902,18 +3909,7 @@ std::vector<Viewport::PointerRow> Viewport::weight_rows(std::uint32_t point) con
         if (shown == row.end()) row.insert(row.begin(), {colored_bone_, 0});
         else std::rotate(row.begin(), shown, shown + 1);
     }
-    // The parts that rounding cuts go to the largest rests, so that the numbers add up to 100.
-    std::vector<int> percent;
-    std::vector<std::pair<double, std::size_t>> rests;
-    int left = 100;
-    for (std::size_t i = 0; i < row.size(); ++i) {
-        const auto exact = 100 * row[i].weight / total;
-        percent.push_back(static_cast<int>(std::floor(exact + 1e-9)));
-        rests.emplace_back(exact - percent.back(), i);
-        left -= percent.back();
-    }
-    std::ranges::stable_sort(rests, std::greater{}, &std::pair<double, std::size_t>::first);
-    for (std::size_t i = 0; left > 0 && i < rests.size(); ++i, --left) ++percent[rests[i].second];
+    const auto percent = whole_percents(row);
     const auto& palette = scene_.shown_bone_colors();
     // Names are told apart among all bones of the mesh, so that a bone has the same one at every point.
     const auto bones = scene_.shown_weight_bones();
@@ -3940,6 +3936,7 @@ void Viewport::draw_mesh_edit() {
     if (!active) {
         if (!draw_raised_mesh()) append_artwork(0, scene_.items);
         draw_weight_points(1 / camera_.zoom);
+        draw_chosen_points(1 / camera_.zoom);
         return;
     }
     const auto delta = mesh_gesture_ && !mesh_gesture_->marquee &&

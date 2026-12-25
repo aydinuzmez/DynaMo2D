@@ -738,7 +738,9 @@ QString ToolStrip::guidance() const {
     case input::EditorTab::weights:
         if (shows_plain_image_ && !collapsed_) return {};
         if (unavailable("tool.weights")) return QStringLiteral("Select a visible mesh to paint.");
-        return in_use("tool.weights") ? QString{} : QStringLiteral("Choose Paint or a kind of brush to paint.");
+        if (in_use("tool.weights")) return {};
+        return weight_points_chosen_ ? QStringLiteral("Click a bone to add it.")
+                                     : QStringLiteral("Click a point, or choose Paint.");
     case input::EditorTab::animate:
         // Posing needs no mesh. The shape tools say in their tooltips what they need.
         return {};

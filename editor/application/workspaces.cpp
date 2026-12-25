@@ -674,12 +674,13 @@ void Workspaces::sync_paint_bone() {
     if (tab_ != input::EditorTab::weights) return;
     const auto& project = viewport_.document();
     const PaintContext context{project.id(), project.revision(), viewport_.project_session(), viewport_.selected_object(),
-                               viewport_.previewed_character(), viewport_.weight_tool_active()};
+                               viewport_.previewed_character(), viewport_.weight_tool_active(), viewport_.editing_point_weights()};
     auto& list = strip_->paint_bone();
     if (context != paint_context_) {
         paint_context_ = context;
         const auto selected = project.object(context.mesh);
         strip_->show_plain_image(selected && std::holds_alternative<RegionDefinition>(selected->rig) && !context.painting);
+        strip_->show_weight_points(context.points);
         update_tool_guidance();
         const auto target = viewport_.weight_target();
         std::vector<ObjectId> bones;

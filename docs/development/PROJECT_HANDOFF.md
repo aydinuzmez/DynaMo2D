@@ -155,6 +155,10 @@ Clicks through images that lie over each other (#313), in Testing. Each further 
 
 Foundation run 51732427309 passed on windows-x64 headless and editor for `93f2d5b`, the pushed state of the clicks through images.
 
+Weights of chosen points on the canvas (#313), in Testing. The owner asked for work in the viewport instead of extra panels and approved a drawn sheet by the designer after a proposal by the animator. A click on a point in Weights opens a list beside the mesh. Dragging or typing a percent changes the point, the other bones keep their proportions, and one change is one Undo step. Shift adds points, a click on a bone lists it, and chosen points stay editable in Test pose. The code is in `editor/viewport/viewport_point_weights.cpp`. Verified: 198 background tests, a new check in the workspace chain, and a windowless trial on the walk project. Open: the review by the animator and the adversarial reviewer, and the full native Release run. The number fields of the separate Weights panel now do the same job twice and are the next candidate for removal. A real Windows desktop is NOT VERIFIED.
+
+The Foundation run 51769640433 for `3ac2676` passed on Windows x64, headless and editor.
+
 Plain click on a bone while painting weights (#313), in Testing. The owner approved this change of a click that did nothing before. With Paint on, a click on a visible bone of the mesh chooses it where the brush reaches neither the mesh nor one of its points. A drag from there still paints, and over the mesh the command key still chooses. A bone that the mesh is not bound to only says so. Verified: 198 background tests, a new check in the workspace chain, a windowless trial with a bound head bone, and the full native Release run at `04adf8a` on 2026-12-25 (10:17 to 10:20, no input during the run), which passed 71 of 71 with the user preferences unchanged. A real Windows desktop is NOT VERIFIED.
 
 The Foundation run 51766655555 for `f253223` passed on Windows x64, headless and editor.

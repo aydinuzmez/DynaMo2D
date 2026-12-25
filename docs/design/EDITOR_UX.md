@@ -301,6 +301,22 @@ or the centralized `InputRouter` input model.
   click beside a bone, or on one that the mesh is not bound to, only says so.
 - **Test pose** shows the clean artwork in its true order, until **Paint** is on. It starts with Paint off, so that a drag moves the bones.
 
+### Change the weights of a point
+
+- With Paint off, click a ringed point in Weights. Its ring becomes thick and a list of its bones opens beside the mesh. The
+  selection stays. What has the ring takes the click, also above a bone or other artwork.
+- Drag a number sideways, two pixels for one percent, or click it and type a whole percent. The other bones keep their
+  proportions and the sum stays 100. The rows keep their places. One drag or entry is one Undo step.
+- `Enter`, `Tab` or a press elsewhere applies a typed number.
+- Click a bone of the mesh on the character to list it, first at 0%. A bone that the mesh is not bound to only says so.
+- A bone that alone holds the point has no field. Raise another bone to lower it.
+- `Shift` and a click add or remove points. The list shows the range, such as 20 to 65%. A drag changes each point by the
+  same amount, and a typed number sets all of them.
+- `Escape` ends a drag or an entry first and leaves the points after that. A click beside the points also leaves them, and
+  only the next click selects something.
+- Points that were chosen before **Test pose** stay there with their list, so they can be corrected in the bent pose.
+- The list lists up to eight bones and sums up the others. A click on one of those on the character lists it.
+
 ### Create a mesh from an image
 
 - Select an image, or the slot that shows it, in Mesh and choose **Trace**. A bar opens below the viewport, the new mesh is

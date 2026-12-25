@@ -138,8 +138,11 @@ The right side shows why a tool is unavailable, followed by the authoring contex
   `#b4cef7`, `#e05a6a`, `#8e1f3d`, `#cdbb96`, `#f0d44a`, `#d94fd0`, `#dda3ec` and `#7a2fa8`, then the first again. Neighbors
   differ also with red and green blindness, and mixtures with the first color do not turn grey. Orange, cyan and pink are left out because they mark the selected bone, the
   selected image and the targets. Other bones are grey `#8a95a3`.
-  Other artwork turns halfway to the background. A pie has a radius of 4 pixels, and of 7 with a light ring under the
+  Other artwork turns halfway to the background. A pie has a radius of 4 pixels, and of 6.5 with a light ring under the
   pointer. Its list has a color, a name and a percentage in each row.
+- **Weight points**: a point under the pointer has a thin ring, a chosen one a thick ring. The list of a chosen point has rows
+  of 24 pixels. A number that can change stands in a field with a small double arrow, and a plain number only informs. The
+  field turns blue during a drag and gets a light border while a number is typed.
 - **Handles**: Move has arrows, Rotate a ring, Scale squares and Shear slanted heads, all with slim lines and a dark edge.
   X is red `#f2555a` with filled heads. Y is green `#62d47e` with open heads, so color is not required to tell them
   apart. White `#f2f5f9` stands for both axes or a turn: the ring, the corner of Scale and the pivot. The pivot is an

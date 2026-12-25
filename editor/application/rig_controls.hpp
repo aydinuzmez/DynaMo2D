@@ -5599,7 +5599,7 @@ class RigControls {
         const auto shape = std::get<MeshDefinition>(project.object(first[5])->rig);
         if (!project.execute(EditMeshVertices{first[5], shape.topology_revision,
                 {{shape.vertices[0].id, {}, {}, std::vector<MeshInfluence>{{first[2], 0.75}, {first[1], 0.25}}}}}) ||
-            !viewport_.exercise_weight_colors(first[6], first[1]) || !project.undo()) return fail(__LINE__);
+            !viewport_.exercise_weight_colors(first[6], first[1]) || !viewport_.exercise_point_weights(first[6]) || !project.undo()) return fail(__LINE__);
         select(first[6]);
         // A tool ends with the tab that offers it. Mesh points are offered in Mesh and Animate.
         if (!actions_.invoke("tool.weights") || !viewport_.weight_tool_active() || !actions_.invoke("workspace.mesh_editing") ||

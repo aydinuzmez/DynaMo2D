@@ -1263,9 +1263,7 @@ void ViewportScene::evaluate_rigs() {
             }
             // The order of the skeleton gives the colors, so painting never changes them.
             if (every_bone)
-                for (const auto& bone : rig.definition->bones())
-                    if (std::ranges::contains(weight_colors_->bones, bone.id))
-                        shown_bone_colors_.emplace(bone.id, bone_color(shown_bone_colors_.size()));
+                shown_bone_colors_ = mesh_bone_colors(attachment.id, weight_colors_->bones);
             for (std::size_t i = 0; i < positions.size(); ++i) {
                 const auto& source = attachment.definition->vertices()[i];
                 const auto moved = moves_uv ? rest_preview_uvs_.find(source.id) : rest_preview_uvs_.end();
@@ -1333,6 +1331,16 @@ void ViewportScene::evaluate_rigs() {
         animation_evaluation_ms = static_cast<double>(evaluation_ns) / 1e6;
         animation_extraction_ms = static_cast<double>(frame.nsecsElapsed() - evaluation_ns) / 1e6;
     }
+}
+std::map<ObjectId, render::Color> ViewportScene::mesh_bone_colors(ObjectId attachment, std::span<const ObjectId> bound) const {
+    std::map<ObjectId, render::Color> colors;
+    for (const auto& [id, rig] : rigs_) {
+        if (!std::ranges::contains(rig.pose->meshes(), attachment, &EvaluatedMesh::id)) continue;
+        for (const auto& bone : rig.definition->bones())
+            if (std::ranges::contains(bound, bone.id)) colors.emplace(bone.id, bone_color(colors.size()));
+        break;
+    }
+    return colors;
 }
 render::Color ViewportScene::weight_color(float amount) noexcept {
     static const std::array stops{linear_color(0x1a1430), linear_color(0x5a2150), linear_color(0xa83e45),

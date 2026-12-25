@@ -53,6 +53,8 @@ class ToolStrip final : public QWidget {
     [[nodiscard]] QComboBox& paint_bone() const { return *paint_bone_; }
     /// Says that a plain image has no weights, in place of the kinds of brush.
     void show_plain_image(bool plain);
+    /// Chosen mesh points change what the hint in Weights says.
+    void show_weight_points(bool chosen) { weight_points_chosen_ = chosen; }
     /// Transform values of the Rig tab, then of the Animate tab.
     [[nodiscard]] const std::array<TransformValues*, 2>& transform_values() const { return transform_values_; }
     /// The visible button for an action in the active tab, or null.
@@ -98,6 +100,7 @@ class ToolStrip final : public QWidget {
     QComboBox* paint_bone_{};
     QLabel* plain_image_{};
     bool shows_plain_image_{};
+    bool weight_points_chosen_{};
     std::array<TransformValues*, 2> transform_values_{};
     input::EditorTab tab_ = input::EditorTab::rig;
     bool collapsed_{};
