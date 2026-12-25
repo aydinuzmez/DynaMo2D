@@ -265,6 +265,7 @@ void keep_viewport_focus(QWidget& control) {
     control.installEventFilter(new ViewportFocus(&control));
 }
 
+QIcon ToolStrip::icon(const QString& action, qreal scale) { return tool_icon(action, scale); }
 ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(parent), actions_(actions) {
     setObjectName("dynamo.tool-strip");
     setAccessibleName("Viewport tools");

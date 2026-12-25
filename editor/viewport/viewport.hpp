@@ -9,6 +9,8 @@
 #include <QMimeData>
 #include <QElapsedTimer>
 #include <QStringList>
+#include <QCursor>
+#include <QIcon>
 #include <QWindow>
 #include <functional>
 #include <memory>
@@ -64,6 +66,8 @@ class Viewport final : public QWindow {
     /// Called when a command asks to edit the numeric texture mapping of the selected mesh attachment.
     /// Removes the selected points or edges of the mesh tool. False when no mesh tool is on in the Mesh tab.
     [[nodiscard]] bool delete_mesh_selection();
+    /// Draws the icon of a tool, by its key such as 'g', for the pointer that says what a drag does.
+    std::function<QIcon(char, qreal)> drag_icon;
     void on_edit_attachment_uv(std::function<void()> callback) { edit_attachment_uv_ = std::move(callback); }
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }
@@ -331,6 +335,8 @@ class Viewport final : public QWindow {
     }
     /// Points and presses near the origin of a selected image, where other parts lie. The image must light up and be taken.
     [[nodiscard]] bool exercise_held_image(ObjectId image);
+    /// Drags the selected bone from empty space and from an image that does not belong to it, with each tool.
+    [[nodiscard]] bool exercise_drag_anywhere(ObjectId bone, ObjectId target);
     /// Clicks through images that lie over each other in the shown scene.
     [[nodiscard]] bool exercise_image_steps();
     /// Drags a selected image in a pose. Nothing may move, and the status bar must say why.
@@ -354,7 +360,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_bone_drag(ObjectId bone);
     /// With the bone selected, checks the light, a drag and a click over its image and over the ring of Rotate.
     /// `poses` tells whether a drag from the image moves the bone instead of the image.
-    [[nodiscard]] bool exercise_image_drag(ObjectId bone, ObjectId image, bool poses);
+    [[nodiscard]] bool exercise_image_drag(ObjectId bone, ObjectId image);
     /// Runs `exercise_image_drag` for every image of the open clip that can be reached beside its bone.
     [[nodiscard]] bool exercise_posing_from_images();
     /// Drags a selected image by the shaft of its X arrow and compares the preview with the result.
@@ -1066,6 +1072,10 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::vector<const render::Item*> stepped_images(Vector2 screen) const;
     void step_image(Vector2 screen);
     void draw_image_steps(double unit);
+    /// The change of a running drag beside the pointer, and the line from the pivot for a turn or a scale.
+    void draw_drag_change(double unit);
+    /// Text on the canvas near a point of the window. It keeps away from the border and, if it can, from the handles.
+    void draw_pointer_text(const QString& text, Vector2 at, double unit);
     /// A point tool stays on for the next selected mesh.
     void follow_mesh_tool();
     [[nodiscard]] double left_edge() const;
@@ -1076,7 +1086,18 @@ class Viewport final : public QWindow {
     void draw_bones(double unit);
     [[nodiscard]] bool exercise_bone_hover();
     /// The selected bone that a drag from this image poses. Setup without a Test pose places the image instead.
-    [[nodiscard]] ObjectId posed_from(ObjectId image) const;
+    /// The selected target, when a drag can move it.
+    [[nodiscard]] ObjectId chosen_target() const;
+    /// Whether a drag from this point of the window changes the selection, although no handle, bone or target is there.
+    [[nodiscard]] bool drags_selection(Vector2 screen) const;
+    /// Whether no handle, visible bone, name or target lies here that a drag would take directly.
+    [[nodiscard]] bool free_place(Vector2 screen) const;
+    /// Says in the status bar why a drag moves nothing.
+    void refuse_drag(ObjectId id);
+    /// Lets the drag that begins change the selection. What lies at the press stays for a click without a drag.
+    void hold_selection();
+    /// Shows the tool beside the pointer where a drag changes the selection.
+    void update_cursor();
     /// The bone that a click would pick or a drag would pose, or no object while a tool or gesture owns the pointer.
     [[nodiscard]] ObjectId hovered_bone() const;
     /// The rig that a click prefers where rigs overlap.
@@ -1108,8 +1129,12 @@ class Viewport final : public QWindow {
         bool flipped = false;
     };
     std::optional<ImageSteps> image_steps_;
-    /// The place in an image behind others where a further click chose it. A drag that starts near it moves the image.
-    std::optional<Vector2> image_behind_;
+    /// From the pointer to the target that a drag from elsewhere moves.
+    Vector2 target_grab_;
+    /// The selection has no position that this drag could change.
+    bool drag_refused_ = false;
+    std::map<char, QCursor> drag_cursors_;
+    char shown_cursor_ = 0;
     QString image_steps_text_;
     std::shared_ptr<render::Image> image_steps_label_;
     double image_steps_dpr_ = 0, image_steps_width_ = 0;

@@ -3329,6 +3329,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (!data.isEmpty()) window.enable_recovery(QDir(data).filePath("Recovery"));
         }
         workspaces = std::make_unique<foundation::Workspaces>(window, *viewport, actions, *workspace_settings);
+        viewport->drag_icon = [](char tool, qreal scale) {
+            return foundation::ToolStrip::icon(tool == 'r' ? "tool.rotate" : tool == 's' ? "tool.scale"
+                                                   : tool == 'h' ? "tool.shear" : "tool.translate", scale);
+        };
         window.workspace_controller = workspaces.get();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
         if (window.agent_panel)

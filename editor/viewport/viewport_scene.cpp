@@ -1,5 +1,6 @@
 #include <foundation/deformation.hpp>
 #include "viewport_scene.hpp"
+#include "../transform_components.hpp"
 #include <QElapsedTimer>
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include "foundation/project_format.hpp"
@@ -1660,6 +1661,7 @@ void ViewportScene::preview_target_turn(Vector2 from, Vector2 to) {
         const auto joint = std::clamp(*turn.joint + turn.toward_bend * applied, 0.0, std::numbers::pi - 1e-3);
         applied = turn.toward_bend * (joint - *turn.joint);
     }
+    drag_angle_ = applied;
     if (std::abs(applied) < 1e-9) return preview_target(target_drag_->before);
     const auto rotated = Transform2D::from_components({}, applied).linear * (turn.target - turn.pivot);
     preview_target(turn.frame.local_to_world(turn.pivot + rotated));
@@ -1925,7 +1927,7 @@ std::optional<Vector2> ViewportScene::transform_pivot(std::span<const ObjectId> 
     return pivot * (1.0 / static_cast<double>(count));
 }
 void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
-                                    char mode, bool world_axes, TransformAxis axis, bool interactive) {
+                                    char mode, bool world_axes, TransformAxis axis, bool interactive, double reach) {
     if (!drags_.empty()) finish(false);
     // A pointer or an arrow key must not move what nobody sees. Number fields still can.
     if (std::ranges::any_of(selection, [this](ObjectId id) { return is_put_away(id); })) return;
@@ -1941,6 +1943,9 @@ void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectI
     }
     if (drags_.empty()) return;
     drag_axis_ = axis;
+    drag_reach_ = reach;
+    drag_angle_ = 0;
+    drag_factors_ = {1, 1};
     drag_basis_ = world_axes ? Matrix2{} : (first->parent * first->before).linear;
     drag_pivot_ = {};
     for (const auto& entry : drags_)
@@ -2059,7 +2064,14 @@ void ViewportScene::nudge(std::span<const ObjectId> selection, Vector2 offset) {
 }
 void ViewportScene::preview(Vector2 world) {
     if (drags_.empty() || project_->revision() != drags_.front().revision) return;
-    const auto& gesture = drags_.front();
+    auto& gesture = drags_.front();
+    if (gesture.mode == 'r' && drag_reach_ > 0) {
+        const auto from = gesture.start - drag_pivot_, to = world - drag_pivot_;
+        if (std::hypot(from.x, from.y) < drag_reach_ / 5) {
+            if (std::hypot(to.x, to.y) < drag_reach_ / 5) return;
+            gesture.start = world;
+        }
+    }
     if (target_turn_) return preview_target_turn(gesture.start, world);
     auto offset = world - gesture.start;
     if (gesture.mode == 'g' && drag_axis_ != TransformAxis::free) {
@@ -2074,10 +2086,12 @@ void ViewportScene::preview(Vector2 world) {
         if (!inverse) return;
         const auto a = *inverse * (gesture.start - drag_pivot_);
         const auto b = *inverse * (world - drag_pivot_);
-        const auto length = std::hypot(a.x, a.y);
+        const auto start = std::hypot(a.x, a.y);
+        const auto reach = *inverse * Vector2{drag_reach_, 0};
+        const auto length = gesture.mode == 'r' ? start : std::max(start, std::hypot(reach.x, reach.y));
         if (length < 1e-6) return;
         const auto angle = gesture.mode == 'r' ? std::atan2(b.y, b.x) - std::atan2(a.y, a.x) : 0;
-        const auto scale = gesture.mode == 's' ? std::clamp(std::hypot(b.x, b.y) / length, 0.025, 40.0) : 1.0;
+        const auto scale = gesture.mode == 's' ? std::clamp(1 + (std::hypot(b.x, b.y) - start) / length, 0.025, 40.0) : 1.0;
         Matrix2 linear;
         if (gesture.mode == 'h') {
             if (drag_axis_ == TransformAxis::y)
@@ -2097,6 +2111,8 @@ void ViewportScene::preview(Vector2 world) {
                 other_factor = 1;
             }
             linear = Transform2D::from_components({}, angle, factors).linear;
+            drag_angle_ = std::remainder(angle, 2 * std::numbers::pi);
+            drag_factors_ = factors;
         }
         world_linear = drag_basis_ * linear * *inverse;
     }
@@ -2115,6 +2131,22 @@ void ViewportScene::preview(Vector2 world) {
     evaluate_drag_preview();
     if (adjusting_animation_)
         static_cast<void>(animation_adjust(AdjustPhase::preview, gesture.mode, animation_drag_edits()));
+}
+std::optional<ViewportScene::DragChange> ViewportScene::drag_change() const {
+    if (drags_.empty()) {
+        if (!target_drag_) return std::nullopt;
+        return DragChange{'g', target_drag_->current - target_drag_->before};
+    }
+    const auto& entry = drags_.front();
+    const auto offset = entry.staged.translation - entry.before.translation;
+    auto angle = drag_angle_;
+    if (entry.mode == 'h') {
+        // The same number that the Inspector shows changes.
+        const auto before = editable_linear_transform(entry.before.linear), after = editable_linear_transform(entry.staged.linear);
+        if (!before || !after) return std::nullopt;
+        angle = after->shear - before->shear;
+    }
+    return DragChange{entry.mode, entry.world_axes ? entry.parent.linear * offset : offset, angle, drag_factors_};
 }
 std::vector<ViewportScene::BoneTransformEdit> ViewportScene::animation_drag_edits() const {
     std::vector<BoneTransformEdit> edits;

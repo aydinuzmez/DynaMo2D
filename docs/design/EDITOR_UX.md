@@ -35,15 +35,25 @@ or the centralized `InputRouter` input model.
   and an open Warp grid need no hint either.
 - **Warp grid** opens from a selected warp, one of its points, or the mesh that owns it. With several warps it opens
   the one edited last, otherwise the first.
-- The light under the pointer shows what a drag moves. In Animate and in a Test pose, an image that hangs on the selected
-  bone lights up that bone, and a drag from the image moves the bone. A click there chooses the image. An image
-  that is selected itself has no pose, so its drag moves nothing and the status bar says to select the bone. In Rig a
-  drag always places the image. With hidden bones the image lights up instead.
+- A click chooses and a drag changes the selection, wherever the drag starts. Move follows the pointer, Rotate turns around
+  the pivot and Scale grows with the distance to it. This holds in Rig, in Animate and in a Test pose.
+- Handles come first, and another visible bone or target can be dragged directly. Another image needs a click before. With
+  nothing selected, or with the overlays hidden, a drag takes the image under the pointer. With nothing selected it draws a
+  box in empty space.
+- A click in empty space clears the selection. With a selection, a drag with the command key or the middle button draws a box.
+- The light under the pointer shows what a click takes. The pointer carries the icon of the tool where a drag changes the
+  selection. During the drag the change stands beside the pointer, such as `+34.5°`, and Rotate and Scale draw a thin
+  line from the pivot. `Escape` cancels, and the whole drag is one undo step.
+- Close to the pivot, Scale counts as if the drag had started 100 pixels away, and Rotate begins 20 pixels from the pivot.
+- An image has no pose in Animate and in a Test pose, so its drag moves nothing and the status bar says to select the bone.
+  Another selection without a position, such as a slot, says that it cannot be dragged. Nothing else moves instead.
+- A quick click followed by a drag moves the part at once. A double click therefore selects like a click.
+- Only the white middle of the handles covers a bone. Beside it the bone under the pointer comes first.
 - A click takes the frontmost image. Each further click at the same place takes the image behind it, and after the last
   one the front image again. Quick clicks count too. A label at the pointer names the image and its place, such as
   `Iris 2/6`, from the first click on. It stays away when there is only one image.
-- The steps start over when the pointer moves 4 pixels, the view changes or something else is selected. A drag that
-  starts within 20 pixels of the clicked place moves the chosen image, also behind others. Farther away the front image wins.
+- The steps start over when the pointer moves 4 pixels, the view changes or something else is selected. A drag moves the
+  chosen image, also behind others.
 - Transparent parts of an image do not take clicks, and hidden images are left out. The steps stay in the rig of the
   selection, or of the image in front, and loose images count for every rig. A bone or target under the pointer still
   comes first. Hidden bones take no clicks. The steps are off in Animate, in a Test pose and while a mesh or weight tool is on.

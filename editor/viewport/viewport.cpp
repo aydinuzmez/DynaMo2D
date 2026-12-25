@@ -33,6 +33,7 @@
 #include <thread>
 #include <QFileInfo>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QUrl>
@@ -256,14 +257,82 @@ ObjectId Viewport::hovered_bone() const {
     if (const auto bone = pick_bone(world)) return held_image(world) ? ObjectId{} : bone;
     if (pick_link(world)) return {};
     if (hovered_label_) return hovered_label_;
-    const auto* image = image_at(world);
-    return image ? posed_from(image->id) : ObjectId{};
+    return {};
 }
-ObjectId Viewport::posed_from(ObjectId image) const {
-    const bool animating = input_actions_ && input_actions_->mode() == input::EditorMode::animate;
-    if ((!animating && !scene_.posed()) || std::ranges::contains(selected_, image)) return {};
-    const auto bone = scene_.bone_of(image);
-    return bone && std::ranges::contains(selected_, bone) && transform_gizmo() ? bone : ObjectId{};
+ObjectId Viewport::chosen_target() const {
+    const auto id = selected_.size() == 1 ? selected_.front() : ObjectId{};
+    return id && shows_targets() && transforms_enabled() && mesh_tool_ == MeshTool::none && scene_.target_movable(id) ? id : ObjectId{};
+}
+bool Viewport::drags_selection(Vector2 screen) const {
+    return free_place(screen) && (transform_gizmo() || chosen_target());
+}
+bool Viewport::free_place(Vector2 screen) const {
+    // Without the overlays nothing shows what is selected, so a drag takes the image under the pointer as it always did.
+    if (selected_.empty() || !overlays_ || mode_ == 'n' || mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ ||
+        bone_picked_ || picks_paint_bone() || drawing_outline() || !transforms_enabled()) return false;
+    const auto world = camera_.world(screen);
+    if (gizmo_part(screen) != GizmoPart::none || pick_target(world)) return false;
+    if (pick_bone(world)) return held_image(world) != nullptr;
+    return !bone_names_ || std::ranges::none_of(bone_label_hits_, [&](const auto& label) {
+        return label.bone && label.bounds.contains(QPointF(screen.x, screen.y));
+    });
+}
+void Viewport::hold_selection() {
+    // A handle, bone, name or target under the pointer is taken directly.
+    if (command_drag_ || pressed_target_ || !free_place(press_at_)) return;
+    const auto world = camera_.world(press_at_);
+    if (!pressed_below_ && !pick_bone(world)) {
+        const auto* image = image_at(world);
+        pressed_below_ = image ? image->id : ObjectId{};
+    }
+    if (!drags_selection(press_at_)) {
+        // The drag says why nothing moves. It never takes something else.
+        pressed_object_ = {};
+        drag_refused_ = true;
+        return;
+    }
+    pressed_object_ = selected_object();
+    if (const auto target = transform_gizmo() ? ObjectId{} : chosen_target()) {
+        const auto overlay = std::ranges::find(scene_.targets, target, &ViewportScene::TargetOverlay::id);
+        target_grab_ = overlay->position - world;
+        pressed_target_ = target;
+        pressed_object_ = {};
+    }
+    capture_transform_scope(selected_object());
+}
+void Viewport::refuse_drag(ObjectId id) {
+    const bool image = std::ranges::contains(scene_.items, id, &render::Item::id);
+    if (image && (scene_.posed() || (input_actions_ && input_actions_->mode() == input::EditorMode::animate)))
+        show_notice(QStringLiteral("An image moves with its bone. Select the bone to pose it."));
+    else if (drag_refused_)
+        show_notice(QStringLiteral("The selection cannot be dragged here. Click the part to move first."));
+}
+void Viewport::update_cursor() {
+    const bool drags = outline_pointer_ && pressed_button_ == Qt::NoButton ? drags_selection(*outline_pointer_)
+                                                                          : shown_cursor_ && pressed_button_ != Qt::NoButton;
+    const char wanted = drags && drag_icon ? (transform_gizmo() ? mode_ : 'g') : char{};
+    if (wanted == shown_cursor_) return;
+    shown_cursor_ = wanted;
+    if (!wanted) return unsetCursor();
+    if (!drag_cursors_.contains(wanted)) {
+        const auto dpr = devicePixelRatio();
+        QPixmap picture(QSize(28, 28) * dpr);
+        picture.setDevicePixelRatio(dpr);
+        picture.fill(Qt::transparent);
+        QPainter painter(&picture);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QPolygonF arrow{{1.5, 1.5}, {1.5, 14.5}, {4.8, 11.6}, {7.2, 16.6}, {9.4, 15.6}, {7.1, 10.8}, {11.4, 10.6}};
+        painter.setPen(QPen(QColor(12, 15, 20), 1.2));
+        painter.setBrush(Qt::white);
+        painter.drawPolygon(arrow);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(12, 15, 20, 200));
+        painter.drawRoundedRect(QRectF(11.5, 11.5, 16, 16), 4, 4);
+        painter.drawPixmap(QRect(13, 13, 13, 13), drag_icon(wanted, dpr).pixmap(QSize(16, 16), dpr));
+        painter.end();
+        drag_cursors_.emplace(wanted, QCursor(picture, 1, 1));
+    }
+    setCursor(drag_cursors_.at(wanted));
 }
 bool Viewport::shows_targets() const {
     if (!overlays_ || bone_picked_) return false;
@@ -297,10 +366,7 @@ const render::Item* Viewport::held_image(Vector2 world) const {
     const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
     if (selected == scene_.items.end() || !selected->visible) return nullptr;
     const auto away = world - selected->transform.translation;
-    if (std::hypot(away.x, away.y) <= 42 / camera_.zoom) return &*selected;
-    if (!image_behind_ || pick_bone(world)) return nullptr;
-    const auto chosen = world - selected->transform.local_to_world(*image_behind_);
-    return std::hypot(chosen.x, chosen.y) <= 20 / camera_.zoom ? &*selected : nullptr;
+    return std::hypot(away.x, away.y) <= 9 / camera_.zoom && transform_gizmo() ? &*selected : nullptr;
 }
 std::vector<const render::Item*> Viewport::images_at(Vector2 world) const {
     return scene_.images_at(world, picked_rig(), 3 / camera_.zoom);
@@ -340,9 +406,6 @@ void Viewport::step_image(Vector2 screen) {
     }
     if (ids.empty()) return;
     change_selection({ids[next]});
-    image_behind_.reset();
-    const auto chosen = std::ranges::find(scene_.items, ids[next], &render::Item::id);
-    if (next && chosen != scene_.items.end()) image_behind_ = chosen->transform.world_to_local(camera_.world(screen));
     schedule_draw();
 }
 void Viewport::follow_mesh_tool() {
@@ -672,21 +735,55 @@ void Viewport::draw_image_steps(double unit) {
     if (name.size() > 24) name = name.left(23).trimmed() + QChar(0x2026);
     const auto place = std::ranges::find(images, selected_object(), &render::Item::id) - images.begin() + 1;
     const auto text = QStringLiteral("%1 %2/%3").arg(name).arg(place).arg(images.size());
+    // It stays where the steps began.
+    draw_pointer_text(text, image_steps_->at, unit);
+}
+void Viewport::draw_drag_change(double unit) {
+    if (!moved_ || (!scene_.dragging() && !scene_.dragging_target())) return;
+    const auto change = scene_.drag_change();
+    if (!change) return;
+    const auto number = [](double value, int digits) {
+        // The same digits and decimal sign as in the number fields.
+        const auto text = QLocale().toString(std::abs(value), 'f', digits);
+        return (value < 0 && std::abs(value) * std::pow(10, digits) >= 0.5 ? QChar(0x2212) : QChar('+')) + text;
+    };
+    if (change->mode == 'r' || change->mode == 's')
+        if (const auto pivot = scene_.active_transform_pivot()) {
+            const auto fringe = coverage_fringe(unit, devicePixelRatio());
+            const auto to = camera_.world(last_);
+            geometry_.antialiased_line(*pivot, to, 4 * unit, fringe, {0.004f, 0.006f, 0.01f, 0.75f});
+            geometry_.antialiased_line(*pivot, to, 1.5 * unit, fringe, {0.88f, 0.91f, 0.94f, 1});
+        }
+    const auto factor = [](double value) { return QLocale().toString(value, 'f', 2).replace(QChar('-'), QChar(0x2212)); };
+    if (change->mode == 'g')
+        draw_pointer_text(QStringLiteral("X %1  Y %2").arg(number(change->offset.x, 1), number(change->offset.y, 1)), last_, unit);
+    else if (change->mode == 'h')
+        draw_pointer_text(number(change->angle, 2), last_, unit);
+    else if (change->mode == 'r')
+        draw_pointer_text(number(change->angle * 180 / std::numbers::pi, 1) + QChar(0x00b0), last_, unit);
+    else if (change->mode == 's')
+        draw_pointer_text(pressed_axis_ == ViewportScene::TransformAxis::x ? QStringLiteral("X \u00d7 %1").arg(factor(change->factors.x))
+                          : pressed_axis_ == ViewportScene::TransformAxis::y ? QStringLiteral("Y \u00d7 %1").arg(factor(change->factors.y))
+                                                                              : QStringLiteral("\u00d7 %1").arg(factor(change->factors.x)), last_, unit);
+}
+void Viewport::draw_pointer_text(const QString& text, Vector2 at, double unit) {
     const double dpr = devicePixelRatio();
     constexpr double text_height = 22;
     if (!image_steps_label_ || image_steps_text_ != text || image_steps_dpr_ != dpr) {
         auto font = QApplication::font();
-        font.setPixelSize(qRound(12 * dpr));
+        font.setPixelSize(qRound(13 * dpr));
         font.setWeight(QFont::Medium);
         const QFontMetrics metrics(font);
-        QImage raster(metrics.horizontalAdvance(text) + qRound(8 * dpr), qRound(text_height * dpr), QImage::Format_RGBA8888);
+        QImage raster(metrics.horizontalAdvance(text) + qRound(14 * dpr), qRound(text_height * dpr), QImage::Format_RGBA8888);
         if (raster.isNull()) return;
         raster.fill(Qt::transparent);
         QPainter painter(&raster);
         QPainterPath path;
-        path.addText(4 * dpr, 15.5 * dpr, font, text);
+        path.addText(7 * dpr, 15.5 * dpr, font, text);
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.strokePath(path, QPen(QColor(12, 15, 20, 245), 3.5 * dpr, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(18, 23, 30, 225));
+        painter.drawRoundedRect(raster.rect(), 5 * dpr, 5 * dpr);
         painter.fillPath(path, QColor(225, 231, 239));
         painter.end();
         image_steps_label_ = std::make_shared<render::Image>(render::Image{
@@ -696,8 +793,7 @@ void Viewport::draw_image_steps(double unit) {
         image_steps_dpr_ = dpr;
         image_steps_width_ = raster.width() / dpr;
     }
-    // It stays where the steps began, right of and below the pointer, or on another side at a border or a handle.
-    const auto at = image_steps_->at;
+    // Right of and below the pointer, or on another side at a border or a handle.
     std::optional<QRectF> spot;
     for (const bool clear_of_handles : {true, false})
         for (const auto side : {QPointF(at.x + 14, at.y + 14), QPointF(at.x - 14 - image_steps_width_, at.y + 14),
@@ -710,7 +806,10 @@ void Viewport::draw_image_steps(double unit) {
                     covers_handle |= gizmo_part({place_there.left() + place_there.width() * step / 12, y}) != GizmoPart::none;
             if (!covers_handle) spot = place_there;
         }
-    if (!spot) return;
+    // A narrow viewport has no free side, so the text stays inside it above or below the pointer.
+    if (!spot) spot = QRectF(std::clamp(at.x + 14, 0.0, std::max(0.0, width() - image_steps_width_)),
+                             at.y + 14 + text_height <= height() ? at.y + 14 : std::max(0.0, at.y - 14 - text_height),
+                             image_steps_width_, text_height);
     const auto left = spot->left(), top = spot->top();
     auto mesh = render::quad(static_cast<float>(image_steps_width_ * unit), static_cast<float>(text_height * unit));
     if (camera_.flipped_x)
@@ -927,6 +1026,7 @@ bool Viewport::event(QEvent* event) {
             outline_pointer_.reset();
             schedule_draw();
         }
+        update_cursor();
         break;
     case QEvent::DragEnter:
     case QEvent::DragMove:
@@ -938,6 +1038,7 @@ bool Viewport::event(QEvent* event) {
         schedule_draw();
         break;
     case QEvent::DevicePixelRatioChange:
+        drag_cursors_.clear();
         if (renderer_) {
             update_surface_scale(*this);
         }
@@ -1344,7 +1445,11 @@ void Viewport::draw() {
                           {1, 1, 1, 0.9f});
     }
     if (overlays_ && scene_.posed() && !pixel_test_ && !benchmark_count_) draw_pose_frame(unit);
-    if (overlays_ && !pixel_test_ && !benchmark_count_) draw_image_steps(unit);
+    if (overlays_ && !pixel_test_ && !benchmark_count_) {
+        draw_image_steps(unit);
+        draw_drag_change(unit);
+    }
+    update_cursor();
     bone_label_hits_.clear();
     if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && (hovered_bone() || (colored_bone_ && !bone_picked_))))) append_bone_names(unit);
     const auto background =
@@ -1592,7 +1697,7 @@ bool Viewport::exercise_held_image(ObjectId image) {
         cancel_input();
     });
     const auto origin = camera_.screen(item->transform.translation);
-    int other_parts = 0;
+    int other_parts = 0, bones = 0;
     for (int y = -40; y <= 40; y += 4)
         for (int x = -40; x <= 40; x += 4) {
             const Vector2 at{origin.x + x, origin.y + y};
@@ -1600,7 +1705,11 @@ bool Viewport::exercise_held_image(ObjectId image) {
             if (std::hypot(x, y) > 40 || gizmo_part(at) != GizmoPart::none || pick_target(world)) continue;
             const auto* below = image_at(world);
             if (!pick_bone(world) && (!below || below->id == image)) continue;
-            // Another part lies here, but a press takes the selected image, and the light says so.
+            // Another part lies here, but a drag moves the selected image. The light shows what a click takes.
+            // Only the white middle of the handles lies over a bone.
+            const auto bone = held_image(world) ? ObjectId{} : pick_bone(world);
+            const auto expected = bone ? bone : pick_bone(world) || !below ? image : below->id;
+            bones += bone ? 1 : 0;
             outline_pointer_ = at;
             const auto lit = hovered_object();
             press_at_ = at;
@@ -1608,12 +1717,14 @@ bool Viewport::exercise_held_image(ObjectId image) {
             pressed_object_ = pressed_target_ = {};
             pressed_below_.reset();
             press_below({at.x, at.y}, world);
+            hold_selection();
             const auto pressed = pressed_object_;
+            const auto below_press = pressed_below_.value_or(pressed);
             cancel_input();
-            if (lit != pressed || pressed != image) return fail(__LINE__);
+            if (lit != expected || below_press != expected || pressed != (bone ? bone : image)) return fail(__LINE__);
             ++other_parts;
         }
-    return other_parts > 0 || fail(__LINE__);
+    return (other_parts > 0 && bones > 0) || fail(__LINE__);
 }
 bool Viewport::exercise_image_steps() {
     const auto fail = [](int line) { qWarning() << "Image step check failed" << line; return false; };
@@ -1683,22 +1794,20 @@ bool Viewport::exercise_image_steps() {
     if (!stepped_images(at).empty()) return fail(__LINE__);
     camera_.pan({-9, 0});
     image_steps_.reset();
-    // Hidden bones take no click. Far from the chosen place, and after another selection, the front image is held again.
+    // Hidden bones take no click.
     const bool showed = std::exchange(show_bones_, false);
     const bool hidden_answer = std::ranges::any_of(scene_.bones, [&](const auto& bone) { return bool(pick_bone(bone.origin)); });
     show_bones_ = showed;
-    if (hidden_answer || held_image(camera_.world(at + Vector2{26, 0})) || !held_image(camera_.world(at + Vector2{9, 0}))) return fail(__LINE__);
-    change_selection({stack[0]});
-    change_selection({stack[1]});
-    if (held_image(camera_.world(at))) return fail(__LINE__);
+    if (hidden_answer) return fail(__LINE__);
     change_selection({});
     image_steps_.reset();
     click(at);
     click(at);
     send(QEvent::MouseMove, at + Vector2{12, 0}, false);
     send(QEvent::MouseMove, at, false);
-    // A drag takes the image that was chosen behind the others, although the pointer left the place before.
-    if (document().revision() != revision || hovered_attachment()->id != stack[1]) return fail(__LINE__);
+    // A drag takes the image that was chosen behind the others, although the pointer left the place before. The light
+    // shows what a click takes there.
+    if (document().revision() != revision || hovered_attachment()->id != stack[0]) return fail(__LINE__);
     const auto before = document().object(stack[1]);
     const auto front = document().object(stack[0]);
     send(QEvent::MouseButtonPress, at, true);
@@ -1711,6 +1820,125 @@ bool Viewport::exercise_image_steps() {
     qInfo("Clicks at one place step through %zu images", stack.size());
     return true;
 }
+bool Viewport::exercise_drag_anywhere(ObjectId bone, ObjectId target) {
+    const auto fail = [](int line) { qWarning() << "Drag from anywhere failed" << line; return false; };
+    const auto saved_mode = mode_;
+    const auto selection = selected_;
+    const auto restore = qScopeGuard([&] {
+        cancel_input();
+        mode_ = saved_mode;
+        change_selection(selection);
+    });
+    const auto send = [&](QEvent::Type type, Vector2 to, bool down) {
+        const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+        QMouseEvent event(type, QPointF{to.x, to.y}, QPointF{to.x, to.y}, button, down ? Qt::LeftButton : Qt::NoButton, {});
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const auto drag = [&](Vector2 from, Vector2 way) {
+        send(QEvent::MouseMove, from, false);
+        send(QEvent::MouseButtonPress, from, true);
+        for (const double part : {0.3, 0.6, 1.0}) send(QEvent::MouseMove, from + way * part, true);
+    };
+    const auto place = [&](const auto& accepts) -> std::optional<Vector2> {
+        for (int y = 30; y < height() - 30; y += 6)
+            for (int x = 30; x < width() - 30; x += 6)
+                if (const Vector2 at{double(x), double(y)}; drags_selection(at) && accepts(at)) return at;
+        return {};
+    };
+    const auto pivot_way = [&](Vector2 at) {
+        const auto away = at - camera_.screen(transform_gizmo()->center);
+        return std::hypot(away.x, away.y);
+    };
+    const auto before = document().object(bone);
+    for (const char tool : {'g', 'r', 's'})
+        for (const bool over_image : {false, true}) {
+            mode_ = tool;
+            change_selection({bone});
+            scene_.prepare();
+            const auto at = place([&](Vector2 here) { return bool(image_at(camera_.world(here))) == over_image && pivot_way(here) > 25; });
+            if (!at) { if (over_image) continue; return fail(__LINE__); }
+            const auto revision = document().revision();
+            drag(*at, {18, 26});
+            const auto change = scene_.drag_change();
+            geometry_ = {};
+            draw_drag_change(1 / camera_.zoom);
+            if (!change || change->mode != tool || geometry_.vertices.empty() || selected_ != std::vector{bone}) return fail(__LINE__);
+            // Escape restores the bone, and a finished drag is one step.
+            cancel_input();
+            if (document().revision() != revision) return fail(__LINE__);
+            drag(*at, {18, 26});
+            send(QEvent::MouseButtonRelease, *at + Vector2{18, 26}, false);
+            if (document().revision() != revision + 1 || document().object(bone) == before || !document().undo() ||
+                document().object(bone) != before) return fail(__LINE__);
+            scene_.prepare();
+        }
+    // A press right after a click arrives as a double click. It keeps the selection and drags as well.
+    mode_ = 'g';
+    change_selection({bone});
+    scene_.prepare();
+    if (const auto at = place([&](Vector2 here) { return pivot_way(here) > 25; })) {
+        QMouseEvent quick(QEvent::MouseButtonDblClick, QPointF{at->x, at->y}, QPointF{at->x, at->y}, Qt::LeftButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(this, &quick);
+        send(QEvent::MouseMove, *at + Vector2{20, 0}, true);
+        const bool drags = scene_.dragging() && selected_ == std::vector{bone};
+        cancel_input();
+        if (!drags) return fail(__LINE__);
+    }
+    // A selection without handles says so, and nothing else moves instead.
+    if (const auto owner = document().object(bone)->parent) {
+        change_selection({owner});
+        scene_.prepare();
+        std::optional<Vector2> at;
+        for (int y = 30; y < height() - 30 && !at; y += 6)
+            for (int x = 30; x < width() - 30 && !at; x += 6)
+                if (const Vector2 here{double(x), double(y)}; free_place(here) && image_at(camera_.world(here))) at = here;
+        if (at && !transform_gizmo()) {
+            drag(*at, {20, 0});
+            const bool still = !scene_.dragging() && selected_ == std::vector{owner} && notice_.startsWith(QStringLiteral("The selection cannot"));
+            cancel_input();
+            if (!still) return fail(__LINE__);
+        }
+    }
+    change_selection({bone});
+    scene_.prepare();
+    // Close to the pivot a small way stays a small factor.
+    mode_ = 's';
+    if (const auto near_pivot = place([&](Vector2 here) { return pivot_way(here) < 30; })) {
+        drag(*near_pivot, {20, 0});
+        const auto change = scene_.drag_change();
+        cancel_input();
+        if (!change || change->factors.x > 1.25 || change->factors.x < 0.75) return fail(__LINE__);
+    }
+    // A selected target keeps its distance to the pointer.
+    if (target) {
+        mode_ = 'g';
+        change_selection({target});
+        scene_.prepare();
+        const auto at = place([&](Vector2 here) { return !image_at(camera_.world(here)); });
+        const auto old = std::get<ConstraintDefinition>(document().object(target)->rig).position;
+        if (!at) return fail(__LINE__);
+        drag(*at, {15, 10});
+        send(QEvent::MouseButtonRelease, *at + Vector2{15, 10}, false);
+        const auto moved = std::get<ConstraintDefinition>(document().object(target)->rig).position - old;
+        const auto wanted = camera_.world(*at + Vector2{15, 10}) - camera_.world(*at);
+        if (std::hypot(moved.x - wanted.x, moved.y - wanted.y) > 1e-6 || !document().undo()) return fail(__LINE__);
+        scene_.prepare();
+    }
+    // A click in empty space clears the selection, and a drag there then draws a box.
+    change_selection({bone});
+    scene_.prepare();
+    const auto empty = place([&](Vector2 here) { return !image_at(camera_.world(here)) && !pick_link(camera_.world(here)); });
+    if (!empty) return fail(__LINE__);
+    send(QEvent::MouseButtonPress, *empty, true);
+    send(QEvent::MouseButtonRelease, *empty, false);
+    if (!selected_.empty() || drags_selection(*empty)) return fail(__LINE__);
+    drag(*empty, {12, 12});
+    const bool box = box_;
+    cancel_input();
+    if (!box) return fail(__LINE__);
+    qInfo("Drags from anywhere move, turn and scale the selection");
+    return true;
+}
 bool Viewport::exercise_posed_image(ObjectId image) {
     const auto fail = [](int line) { qWarning() << "Posed image check failed" << line; return false; };
     select_object(image);
@@ -1721,7 +1949,13 @@ bool Viewport::exercise_posed_image(ObjectId image) {
     const auto before = item->transform;
     const auto revision = document().revision();
     clear_notice();
-    const auto from = item->transform.translation;
+    // Away from the bones, which a drag takes directly.
+    std::optional<Vector2> place;
+    for (int y = 6; y < height() - 6 && !place; y += 4)
+        for (int x = 6; x < width() - 50 && !place; x += 4)
+            if (free_place({double(x), double(y)})) place = camera_.world({double(x), double(y)});
+    if (!place) return fail(__LINE__);
+    const auto from = *place;
     const std::array path{from, from + Vector2{20 / camera_.zoom, 0}, from + Vector2{40 / camera_.zoom, 0}};
     exercise_drag(path);
     mode_ = saved_mode;
@@ -2268,7 +2502,7 @@ bool Viewport::exercise_bone_drag(ObjectId bone) {
     cancel_input();
     return moves;
 }
-bool Viewport::exercise_image_drag(ObjectId bone, ObjectId image, bool poses) {
+bool Viewport::exercise_image_drag(ObjectId bone, ObjectId image) {
     const auto failed = [](int line) { qWarning() << "Drag from an image failed" << line; return false; };
     const auto saved_mode = std::exchange(mode_, 'r');
     const auto saved_pointer = outline_pointer_;
@@ -2310,22 +2544,22 @@ bool Viewport::exercise_image_drag(ObjectId bone, ObjectId image, bool poses) {
     const auto at = place(image, false);
     if (!at) return failed(__LINE__);
     outline_pointer_ = at;
-    if (hovered_object() != (poses ? bone : image)) return failed(__LINE__);
+    if (hovered_object() != image) return failed(__LINE__);
     show_bones_ = false;
     const auto without_bones = hovered_object();
     show_bones_ = true;
     if (without_bones != image) return failed(__LINE__);
     send(QEvent::MouseButtonPress, *at, Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseMove, *at + Vector2{24, 12}, Qt::NoButton, Qt::LeftButton);
-    if (!scene_.dragging() || selected_object() != (poses ? bone : image)) return failed(__LINE__);
+    if (!(scene_.dragging() || scene_.dragging_target()) || selected_object() != bone) return failed(__LINE__);
     cancel_input();
-    // A click still chooses the image, and then a drag moves that image.
+    // A click still chooses the image. A drag then moves that image, or says that it has no pose.
     select(bone);
     click(*at);
     if (selected_object() != image) return failed(__LINE__);
     scene_.prepare();
     send(QEvent::MouseButtonPress, *at, Qt::LeftButton, Qt::LeftButton);
-    if (pressed_object_ != image) return failed(__LINE__);
+    if (transform_gizmo() ? pressed_object_ != image : !drag_refused_) return failed(__LINE__);
     cancel_input();
     // A click on the ring chooses the part below it, but keeps the bone over its own image and beside the artwork.
     select(bone);
@@ -2376,7 +2610,7 @@ bool Viewport::exercise_posing_from_images() {
             }
         mode_ = saved;
         if (!reachable || !transform_gizmo()) continue;
-        if (!exercise_image_drag(bone, image, true)) return false;
+        if (!exercise_image_drag(bone, image)) return false;
         ++checked;
     }
     select_objects(selected);
@@ -3602,7 +3836,6 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
     if (selection == selected_)
         return;
     clear_notice();
-    image_behind_.reset();
     if (scene_.dragging() || scene_.dragging_target() || bone_creation_ || paint_gesture_ || mesh_gesture_)
         cancel_input();
     ++mesh_edit_context_epoch_;
@@ -3907,6 +4140,8 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     moved_ = false;
     pressed_object_ = pressed_target_ = {};
     pressed_below_.reset();
+    target_grab_ = {};
+    drag_refused_ = false;
     keep_selection_ = false;
     pressed_axis_ = ViewportScene::TransformAxis::free;
     if (pressed_button_ != Qt::LeftButton || pan_key_ || zoom_key_)
@@ -3986,6 +4221,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             return;
         }
     press_below(event->position(), world);
+    hold_selection();
 }
 void Viewport::press_below(QPointF at, Vector2 world) {
     if (!command_drag_)
@@ -4016,12 +4252,6 @@ void Viewport::press_below(QPointF at, Vector2 world) {
     if (!pressed_object_)
         if (const auto* item = image_at(world)) {
             pressed_object_ = item->id;
-            if (const auto bone = command_drag_ ? ObjectId{} : posed_from(item->id)) {
-                pressed_below_ = item->id;
-                pressed_object_ = bone;
-                capture_transform_scope(bone);
-                return;
-            }
         }
     if (const auto* held = command_drag_ ? nullptr : held_image(world)) pressed_object_ = held->id;
     if (!command_drag_) capture_transform_scope(pressed_object_);
@@ -4040,10 +4270,8 @@ const render::Item* Viewport::hovered_attachment() const {
     if (pick_bone(world)) return held_image(world);
     if (pick_link(world)) return {};
     const auto* image = image_at(world);
-    // The light shows what a drag moves. With hidden bones only the image can show it.
-    if (image && posed_from(image->id)) return show_bones_ ? nullptr : image;
-    const auto* held = held_image(world);
-    return held ? held : image;
+    // The light shows what a click takes. The cursor says that a drag changes the selection.
+    return image;
 }
 
 void Viewport::draw_attachment_outlines(double unit) {
@@ -4167,6 +4395,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         if (previous != hovered_attachment() || previous_bone != hovered_bone() ||
             previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
+        update_cursor();
         return;
     }
     if (dragging_outline()) return drag_outline(now, event->modifiers().testFlag(input::primary_modifier()));
@@ -4217,10 +4446,12 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
             } else if (pressed_object_ && mode_ != 'n') {
                 if (std::ranges::find(selected_, pressed_object_) == selected_.end())
                     change_selection({pressed_object_});
-                scene_.begin_transform(selected_, pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_, true);
-                const bool posing = scene_.posed() || (input_actions_ && input_actions_->mode() == input::EditorMode::animate);
-                if (posing && !scene_.dragging() && std::ranges::contains(scene_.items, pressed_object_, &render::Item::id))
-                    show_notice(QStringLiteral("An image moves with its bone. Select the bone to pose it."));
+                // Near the pivot a small way would be a large factor. Handles lie far enough away.
+                scene_.begin_transform(selected_, pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_, true,
+                                       gizmo_part(press_at_) == GizmoPart::none ? 100 / camera_.zoom : 0);
+                if (!scene_.dragging() && !scene_.dragging_target()) refuse_drag(pressed_object_);
+            } else if (drag_refused_) {
+                refuse_drag(selected_object());
             }
         }
     }
@@ -4229,7 +4460,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     else if (pointer_mode_ == input::GestureBinding::zoom)
         camera_.zoom_at(press_at_, std::exp((last_.y - now.y) / 140));
     else if (scene_.dragging_target())
-        scene_.preview_target(camera_.world(now));
+        scene_.preview_target(camera_.world(now) + target_grab_);
     else if (scene_.dragging())
         scene_.preview(camera_.world(now));
     last_ = now;
@@ -4338,19 +4569,17 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
     schedule_draw();
 }
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event->button() != Qt::LeftButton || event->modifiers())
-        return;
-    if (drawing_outline()) return mousePressEvent(event);
+    if (event->button() != Qt::LeftButton) return;
+    if (drawing_outline() && !event->modifiers()) return mousePressEvent(event);
     // A mesh tool keeps its mesh. Quick clicks count as single ones, except on a point that was there before.
     if (mesh_tool_ != MeshTool::none && mesh_item()) {
+        if (event->modifiers()) return;
         if (remove_clicked_point(point(event->position()))) schedule_draw();
         else mousePressEvent(event);
         return;
     }
-    // Quick clicks step through the images like slow ones.
-    if (steps_images(point(event->position()))) return mousePressEvent(event);
-    cancel_input();
-    change_selection({});
+    // A quick click followed by a drag is the usual way to move a part, and quick clicks step like slow ones.
+    mousePressEvent(event);
 }
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 void Viewport::manage_selection_groups() {

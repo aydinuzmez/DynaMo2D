@@ -102,7 +102,17 @@ class ViewportScene {
     [[nodiscard]] std::optional<Transform2D> transform_parent(ObjectId id, std::span<const ObjectId> selection) const;
     enum class TransformAxis { free, x, y };
     void begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
-                         char mode, bool world_axes, TransformAxis axis = TransformAxis::free, bool interactive = false);
+                         char mode, bool world_axes, TransformAxis axis = TransformAxis::free, bool interactive = false,
+                         double reach = 0);
+    /// What the running drag has changed so far: the offset in the axes of the tool, the turn in radians, the shear
+    /// like the Inspector shows it, or the factors.
+    struct DragChange {
+        char mode = 'g';
+        Vector2 offset{};
+        double angle = 0;
+        Vector2 factors{1, 1};
+    };
+    [[nodiscard]] std::optional<DragChange> drag_change() const;
     [[nodiscard]] std::optional<Vector2> transform_pivot(std::span<const ObjectId> selection) const;
     [[nodiscard]] std::optional<Transform2D> transform_gizmo(ObjectId) const;
     [[nodiscard]] std::optional<Vector2> active_transform_pivot() const;
@@ -444,6 +454,11 @@ class ViewportScene {
     Vector2 drag_pivot_;
     Matrix2 drag_basis_;
     TransformAxis drag_axis_ = TransformAxis::free;
+    /// A free drag that starts closer to the pivot than this scales as if it had started that far away. A turn waits
+    /// until the pointer has left a fifth of it. 0 for a handle.
+    double drag_reach_ = 0;
+    double drag_angle_ = 0;
+    Vector2 drag_factors_{1, 1};
     QString animation_error_;
     void replace_project(std::unique_ptr<Project> project, const QString& path);
     /// What belongs to the project while a preview shows a copy of it.
