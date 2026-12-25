@@ -936,6 +936,7 @@ void ViewportScene::evaluate_rigs() {
     ++pose_generation_;
     previewed_weight_vertices_ = 0;
     shown_weights_.clear();
+    shown_rows_.clear();
     shown_bone_colors_.clear();
     bones.clear();
     targets.clear();
@@ -1253,9 +1254,13 @@ void ViewportScene::evaluate_rigs() {
             const auto active_bone = brush ? std::ranges::find(rig.definition->bones(), brush->bone, &CompiledRig::Bone::id)
                                            : rig.definition->bones().end();
             const bool colored = weight_colors_ && weight_colors_->attachment == attachment.id &&
-                (!weight_colors_->owner || weight_colors_->owner == id) && weight_colors_->amounts.size() == positions.size();
-            const bool every_bone = colored && weight_colors_->rows.size() == positions.size();
-            if (colored) shown_weights_ = weight_colors_->amounts;
+                (!weight_colors_->owner || weight_colors_->owner == id) && weight_colors_->amounts.size() == positions.size() &&
+                weight_colors_->rows.size() == positions.size();
+            const bool every_bone = colored && weight_colors_->every_bone;
+            if (colored) {
+                shown_weights_ = weight_colors_->amounts;
+                shown_rows_ = weight_colors_->rows;
+            }
             // The order of the skeleton gives the colors, so painting never changes them.
             if (every_bone)
                 for (const auto& bone : rig.definition->bones())
@@ -1268,7 +1273,6 @@ void ViewportScene::evaluate_rigs() {
                 auto point = positions[i];
                 auto color = render::white;
                 std::array<float, 3> dark{};
-                const auto* row = every_bone ? &weight_colors_->rows[i] : nullptr;
                 if (brush && active_bone != rig.definition->bones().end()) {
                     const auto& rest = attachment.definition->vertices()[i];
                     const auto at = brush->weights.find(rest.id);
@@ -1283,11 +1287,11 @@ void ViewportScene::evaluate_rigs() {
                             if (value.bone == brush->bone) weight = value.weight;
                         }
                         if (colored) shown_weights_[i] = static_cast<float>(total > 0 ? weight / total : weight);
-                        if (every_bone) row = &at->second;
+                        if (colored) shown_rows_[i] = at->second;
                     }
                 }
                 if (colored) {
-                    const auto full = row ? mixed_bone_color(*row, shown_bone_colors_) : weight_color(shown_weights_[i]);
+                    const auto full = every_bone ? mixed_bone_color(shown_rows_[i], shown_bone_colors_) : weight_color(shown_weights_[i]);
                     // The color lies over the artwork, which stays faintly visible.
                     for (std::size_t channel = 0; channel < 3; ++channel) {
                         dark[channel] = weight_strength * full[channel];

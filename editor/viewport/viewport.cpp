@@ -803,7 +803,76 @@ void Viewport::draw_pointer_text(const QString& text, Vector2 at, double unit) {
         image_steps_text_ = text;
         image_steps_dpr_ = dpr;
         image_steps_width_ = raster.width() / dpr;
+        image_steps_height_ = text_height;
     }
+    place_pointer_label(at, unit);
+}
+void Viewport::draw_weight_rows(double unit) {
+    // The name of a stepped image comes first. It goes away when the pointer moves.
+    if (outline_pointer_ && stepped_images(*outline_pointer_).size() > 1) return;
+    if (const auto point = hovered_weight_point()) draw_pointer_rows(weight_rows(*point), *outline_pointer_, unit);
+}
+void Viewport::draw_pointer_rows(std::span<const PointerRow> rows, Vector2 at, double unit) {
+    if (rows.empty()) return;
+    const double dpr = devicePixelRatio();
+    constexpr double row_height = 18, border = 7;
+    const auto swatch_color = [](const render::Color& color) {
+        const auto encoded = [](float value) {
+            return qRound(255 * (value <= 0.0031308f ? 12.92f * value : 1.055f * std::pow(value, 1 / 2.4f) - 0.055f));
+        };
+        return QColor(encoded(color[0]), encoded(color[1]), encoded(color[2]));
+    };
+    QString key;
+    for (const auto& row : rows)
+        key += (row.color ? swatch_color(*row.color).name() : QString{}) + QChar(0x1f) + row.name + QChar(0x1f) + row.value + QChar(0x1e);
+    if (!image_steps_label_ || image_steps_text_ != key || image_steps_dpr_ != dpr) {
+        auto font = QApplication::font();
+        font.setPixelSize(qRound(12 * dpr));
+        const QFontMetrics metrics(font);
+        const bool swatches = std::ranges::any_of(rows, [](const auto& row) { return row.color.has_value(); });
+        const double left = border + (swatches ? 15 : 0);
+        QStringList names;
+        int names_width = 0, values_width = 0;
+        for (const auto& row : rows) {
+            names.append(metrics.elidedText(row.name, Qt::ElideRight, qRound(150 * dpr)));
+            names_width = std::max(names_width, metrics.horizontalAdvance(names.back()));
+            values_width = std::max(values_width, metrics.horizontalAdvance(row.value));
+        }
+        const double height = row_height * static_cast<double>(rows.size()) + 6;
+        QImage raster(names_width + values_width + qRound((left + border + (values_width ? 14 : 0)) * dpr), qRound(height * dpr),
+                      QImage::Format_RGBA8888);
+        if (raster.isNull()) return;
+        raster.fill(Qt::transparent);
+        QPainter painter(&raster);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(16, 19, 24, 224));
+        painter.drawRoundedRect(raster.rect(), 4 * dpr, 4 * dpr);
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const auto top = (3 + row_height * static_cast<double>(i)) * dpr;
+            if (rows[i].color) {
+                painter.setBrush(swatch_color(*rows[i].color));
+                painter.drawRoundedRect(QRectF(border * dpr, top + 4 * dpr, 10 * dpr, 10 * dpr), 2 * dpr, 2 * dpr);
+            }
+            const auto base = top + (row_height * dpr + metrics.ascent() - metrics.descent()) / 2;
+            QPainterPath path;
+            path.addText(left * dpr, base, font, names[static_cast<qsizetype>(i)]);
+            path.addText(raster.width() - border * dpr - metrics.horizontalAdvance(rows[i].value), base, font, rows[i].value);
+            painter.fillPath(path, QColor(225, 231, 239));
+        }
+        painter.end();
+        image_steps_label_ = std::make_shared<render::Image>(render::Image{
+            static_cast<std::uint32_t>(raster.width()), static_cast<std::uint32_t>(raster.height()),
+            {raster.constBits(), raster.constBits() + static_cast<std::size_t>(raster.sizeInBytes())}});
+        image_steps_text_ = key;
+        image_steps_dpr_ = dpr;
+        image_steps_width_ = raster.width() / dpr;
+        image_steps_height_ = height;
+    }
+    place_pointer_label(at, unit);
+}
+void Viewport::place_pointer_label(Vector2 at, double unit) {
+    const auto text_height = image_steps_height_;
     // Right of and below the pointer, or on another side at a border or a handle.
     std::optional<QRectF> spot;
     const auto gizmo = transform_gizmo();
@@ -1459,6 +1528,7 @@ void Viewport::draw() {
     if (overlays_ && !pixel_test_ && !benchmark_count_) {
         draw_image_steps(unit);
         draw_drag_change(unit);
+        draw_weight_rows(unit);
     }
     bone_label_hits_.clear();
     if (overlays_ && (hovered_target() || bone_names_ || ((show_bones_ || bone_picked_ || picks_paint_bone()) && hovered_bone()))) append_bone_names(unit);
@@ -4553,7 +4623,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
             schedule_draw();
         }
         if (previous != hovered_attachment() || previous_bone != hovered_bone() ||
-            previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || (mesh_tool_ != MeshTool::none && mesh_item()))
+            previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || colored_attachment_ || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
         return;
     }

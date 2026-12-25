@@ -807,6 +807,15 @@ class Viewport final : public QWindow {
     bool draw_raised_mesh();
     [[nodiscard]] render::Color background_color() const;
     void draw_weight_points(double unit);
+    /// The mesh point under the pointer while the Weights tab shows colors and no tool is on.
+    [[nodiscard]] std::optional<std::uint32_t> hovered_weight_point() const;
+    struct PointerRow {
+        std::optional<render::Color> color;
+        QString name, value;
+    };
+    /// The bones of a mesh point with their share in percent, the largest first.
+    [[nodiscard]] std::vector<PointerRow> weight_rows(std::uint32_t point) const;
+    void draw_weight_rows(double unit);
     void draw_mesh_edit();
     /// The outline and the thin dashes of the triangles inside.
     void draw_mesh_lines(const render::Item& item, double unit);
@@ -1093,6 +1102,9 @@ class Viewport final : public QWindow {
     void draw_drag_change(double unit);
     /// Text on the canvas near a point of the window. It keeps away from the border and, if it can, from the handles.
     void draw_pointer_text(const QString& text, Vector2 at, double unit);
+    /// Draws rows beside the pointer, each with an optional color before the name and a value at the right side.
+    void draw_pointer_rows(std::span<const PointerRow> rows, Vector2 at, double unit);
+    void place_pointer_label(Vector2 at, double unit);
     /// A point tool stays on for the next selected mesh.
     void follow_mesh_tool();
     [[nodiscard]] double left_edge() const;
@@ -1152,7 +1164,7 @@ class Viewport final : public QWindow {
     bool drag_refused_ = false;
     QString image_steps_text_;
     std::shared_ptr<render::Image> image_steps_label_;
-    double image_steps_dpr_ = 0, image_steps_width_ = 0;
+    double image_steps_dpr_ = 0, image_steps_width_ = 0, image_steps_height_ = 0;
     std::shared_ptr<render::Image> pose_label_;
     double pose_label_dpr_ = 0;
     double bone_name_dpr_ = 0;

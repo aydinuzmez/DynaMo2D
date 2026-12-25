@@ -137,7 +137,9 @@ The right side shows why a tool is unavailable, followed by the authoring contex
   `#f08a2c` and `#ffe08a`. All bones take, in the order of the skeleton, `#4c7df0`, `#7f7a1e`, `#f0d44a`, `#dda3ec`,
   `#b8324a`, `#8cc63f`, `#b4cef7`, `#8a5a34`, `#8a4fd8`, `#cdbb96`, `#1e7a4c` and `#2b3c94`, then the first again. Neighbors
   differ also with red and green blindness. Orange, cyan and pink are left out because they mark the selected bone, the
-  selected image and the targets. Other bones are grey `#8a95a3`. Other artwork turns halfway to the background.
+  selected image and the targets. Other bones are grey `#8a95a3`.
+  Other artwork turns halfway to the background. A pie has a radius of 4 pixels, and of 7 with a light ring under the
+  pointer. Its list has a color, a name and a percentage in each row.
 - **Handles**: Move has arrows, Rotate a ring, Scale squares and Shear slanted heads, all with slim lines and a dark edge.
   X is red `#f2555a` with filled heads. Y is green `#62d47e` with open heads, so color is not required to tell them
   apart. White `#f2f5f9` stands for both axes or a turn: the ring, the corner of Scale and the pivot. The pivot is an
