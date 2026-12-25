@@ -710,8 +710,11 @@ void Workspaces::update_tools() {
     update_animation_bar();
     if (tab_ != input::EditorTab::weights)
         if (auto* fix = dynamic_cast<WeightFixBar*>(window_.findChild<QWidget*>("dynamo.weight-fix"))) fix->cancel();
-    if (tab_ != input::EditorTab::mesh)
-        if (auto* trace = dynamic_cast<ImageTraceBar*>(window_.findChild<QWidget*>("dynamo.image-trace"))) trace->cancel();
+    if (auto* trace = dynamic_cast<ImageTraceBar*>(window_.findChild<QWidget*>("dynamo.image-trace"))) {
+        // A drawing waits for the tab. Other previews end with it.
+        if (tab_ == input::EditorTab::mesh) trace->resume();
+        else trace->set_aside();
+    }
     if (auto* pick = dynamic_cast<PickBar*>(window_.findChild<QWidget*>("dynamo.pick"))) pick->cancel();
     strip_->show_tab(tab_);
     update_tool_guidance();
@@ -1178,7 +1181,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     for (auto* action : window_.menuBar()->actions())
         if (action->menu() && ui::find_menu_action(*action->menu(), "project.open")) return fail(__LINE__);
     for (const auto* id : {"tool.translate", "tool.create", "tool.weights", "mesh.viewport_vertices",
-                           "mesh.viewport_edges", "mesh.trace_image", "mesh.fill", "mesh.retrace", "viewport.grid", "viewport.wireframe", "viewport.frame_all",
+                           "mesh.viewport_edges", "mesh.trace_image", "mesh.fill", "mesh.retrace", "mesh.redraw", "viewport.grid", "viewport.wireframe", "viewport.frame_all",
                            "viewport.zoom_100", "viewport.reload_images"})
         if (menu_has("dynamo.view-menu", id)) return fail(__LINE__);
     if (menu_has("dynamo.animation-menu", "animation.mode") || menu_has("dynamo.animation-menu", "animation.play_forward") ||
@@ -1282,7 +1285,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !in_section("dynamo.file-menu", "Project", "project.open_browse"))
         return fail(__LINE__);
     if (!check_menu_structure("dynamo.view-menu", {"history.undo", "history.redo"},
-            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 16, 22, 5, 5}) ||
+            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 17, 22, 5, 5}) ||
         menu_section("dynamo.view-menu", "history.undo") != "<root>" ||
         !in_section("dynamo.view-menu", "Selection", "selection.manage_groups") ||
         !in_section("dynamo.view-menu", "Tools", "editor.tools.nudge_up_10") ||

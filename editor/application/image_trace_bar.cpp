@@ -1,6 +1,7 @@
 #include "image_trace_bar.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -89,21 +90,49 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
     timer_ = new QTimer(this);
     timer_->setInterval(100);
     connect(timer_, &QTimer::timeout, this, [this] { sync(); });
+    viewport_.on_outline_changed([this](bool now) {
+        if (isHidden() || shape_ != Viewport::MeshShape::draw) return;
+        if (now) apply();
+        else sync();
+    });
 }
 
 void ImageTraceBar::open(Viewport::MeshShape shape) {
-    shape_ = shape;
     using Shape = Viewport::MeshShape;
+    if (viewport_.drawn_outline_points()) {
+        // Many clicks are in a drawing, so another command does not replace it.
+        const bool waited = isHidden() || !viewport_.drawing_outline();
+        if (!waited || shape != Shape::draw)
+            if (auto* window = qobject_cast<QMainWindow*>(this->window()))
+                window->statusBar()->showMessage(QStringLiteral("Apply or cancel the drawing first"), 5000);
+        viewport_.resume_outline();
+        shape = Shape::draw;
+    } else {
+        viewport_.drop_outline();
+    }
+    shape_ = shape;
+    const bool draw = shape == Shape::draw;
     const bool fill = shape == Shape::fill, reset = shape == Shape::reset;
-    title_->setText(fill ? QStringLiteral("Fill") : reset ? QStringLiteral("Reset")
+    title_->setText(fill ? QStringLiteral("Fill") : reset ? QStringLiteral("Reset") : draw ? QStringLiteral("Draw")
         : shape == Shape::hull ? QStringLiteral("Hull") : QStringLiteral("Trace"));
     setAccessibleName(fill ? QStringLiteral("Fill mesh with points") : reset ? QStringLiteral("Reset mesh to four corners")
+        : draw ? QStringLiteral("Draw mesh outline")
         : shape == Shape::retrace ? QStringLiteral("Trace mesh outline again") : QStringLiteral("Create mesh from image"));
-    for (auto* widget : alpha_) widget->setVisible(!fill && !reset);
-    for (auto* widget : details_) widget->setVisible(!reset);
+    for (auto* widget : alpha_) widget->setVisible(!fill && !reset && !draw);
+    for (auto* widget : details_) widget->setVisible(!reset && !draw);
     show();
     timer_->start();
+    // Two lines at once, so that the bar keeps its height while points are added.
+    message_->setMinimumHeight(draw ? 2 * message_->fontMetrics().lineSpacing() : 0);
     preview();
+    if (draw) {
+        // The bar takes room from the viewport, which has its new size after the layout.
+        QTimer::singleShot(0, this, [this] {
+            if (!isHidden() && shape_ == Viewport::MeshShape::draw) viewport_.frame_outline();
+        });
+        // The keys of a drawing belong to the viewport.
+        return viewport_.requestActivate();
+    }
     // Enter applies a reset at once, and Escape works in the bar also when there is nothing to apply.
     (fill ? static_cast<QWidget*>(detail_) : !reset ? static_cast<QWidget*>(threshold_)
         : apply_->isEnabled() ? static_cast<QWidget*>(apply_) : static_cast<QWidget*>(cancel_))->setFocus(Qt::OtherFocusReason);
@@ -111,6 +140,11 @@ void ImageTraceBar::open(Viewport::MeshShape shape) {
 
 void ImageTraceBar::cancel() {
     if (isHidden()) return;
+    viewport_.drop_outline();
+    conceal();
+}
+
+void ImageTraceBar::conceal() {
     timer_->stop();
     viewport_.cancel_image_trace();
     const bool focused = isAncestorOf(window()->focusWidget());
@@ -118,7 +152,32 @@ void ImageTraceBar::cancel() {
     if (focused && parentWidget()) parentWidget()->setFocus(Qt::OtherFocusReason);
 }
 
-void ImageTraceBar::cancel_later() { QTimer::singleShot(0, this, [this] { cancel(); }); }
+void ImageTraceBar::set_aside() {
+    if (isHidden()) return;
+    if (!viewport_.keeps_outline()) return cancel();
+    conceal();
+    viewport_.show_whole_picture();
+    // The bar comes back with the object of the drawing.
+    timer_->start();
+}
+
+void ImageTraceBar::resume() {
+    if (isHidden() && viewport_.drawn_outline_points()) open(Viewport::MeshShape::draw);
+}
+
+bool ImageTraceBar::waiting() const {
+    return shape_ == Viewport::MeshShape::draw && viewport_.keeps_outline() && !viewport_.drawing_outline();
+}
+
+void ImageTraceBar::escape_later() {
+    // One key arrives as two events, and the drag is over before the second one.
+    if (std::exchange(escaping_, true)) return;
+    const bool dragging = viewport_.dragging_outline();
+    QTimer::singleShot(0, this, [this, dragging] {
+        escaping_ = false;
+        if (!dragging && !viewport_.step_outline(false)) cancel();
+    });
+}
 
 ImageTraceBar::Context ImageTraceBar::context() const {
     return {viewport_.project_session(), viewport_.document().revision(), viewport_.selected_object(),
@@ -126,8 +185,18 @@ ImageTraceBar::Context ImageTraceBar::context() const {
 }
 
 void ImageTraceBar::sync() {
-    if (isHidden()) return;
+    if (isHidden()) {
+        if (!viewport_.keeps_outline()) timer_->stop();
+        else if (viewport_.drawing_outline()) resume();
+        return;
+    }
+    if (shape_ == Viewport::MeshShape::draw && viewport_.keeps_outline() && !viewport_.has_outline_drawing()) return set_aside();
     if (!viewport_.editing_setup() || viewport_.project_session() != std::get<0>(context_)) return cancel();
+    if (shape_ == Viewport::MeshShape::draw && !viewport_.has_outline_drawing()) return cancel();
+    if (shape_ == Viewport::MeshShape::draw) {
+        if (context() != context_ || viewport_.outline_version() != version_) preview();
+        return;
+    }
     if (context() != context_ || apply_->isEnabled() != viewport_.image_trace_ready()) preview();
 }
 
@@ -139,6 +208,7 @@ void ImageTraceBar::say(const QString& text) {
 void ImageTraceBar::preview() {
     if (isHidden()) return;
     context_ = context();
+    version_ = viewport_.outline_version();
     say(viewport_.stage_image_trace(shape_, threshold_->value(), detail_->value()));
     apply_->setEnabled(viewport_.image_trace_ready());
 }
@@ -152,20 +222,40 @@ void ImageTraceBar::apply() {
         return say(problem);
     }
     cancel();
+    const auto written = viewport_.document().revision();
+    if (shape_ == Viewport::MeshShape::draw) viewport_.start_mesh_points();
     if (auto* window = qobject_cast<QMainWindow*>(this->window())) {
         // Frame statistics leave the notice in place until this time.
         window->statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 5000);
         window->statusBar()->showMessage(
             (shape_ == Viewport::MeshShape::fill ? QStringLiteral("%1 points added")
-             : shape_ == Viewport::MeshShape::retrace || shape_ == Viewport::MeshShape::reset
+             : shape_ == Viewport::MeshShape::retrace || shape_ == Viewport::MeshShape::reset || shape_ == Viewport::MeshShape::draw
                  ? QStringLiteral("The mesh has %1 points now") : QStringLiteral("Mesh created with %1 points")).arg(points), 5000);
+        end_notice(written);
     }
+}
+
+void ImageTraceBar::end_notice(Revision written) {
+    auto* watch = new QTimer(this);
+    watch->setInterval(100);
+    connect(watch, &QTimer::timeout, this, [this, watch, written, left = 50]() mutable {
+        if (viewport_.document().revision() == written && --left > 0) return;
+        if (auto* window = qobject_cast<QMainWindow*>(this->window()); window && left > 0) {
+            window->statusBar()->setProperty("dynamo.noticeUntil", 0);
+            window->statusBar()->clearMessage();
+        }
+        watch->deleteLater();
+        watch->stop();
+    });
+    watch->start();
 }
 
 void ImageTraceBar::keyPressEvent(QKeyEvent* event) {
     // The number fields take Enter first to read their text, and then pass it on.
-    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !event->isAutoRepeat() && apply_->isEnabled())
-        return apply();
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !event->isAutoRepeat()) {
+        if (shape_ == Viewport::MeshShape::draw && viewport_.close_outline()) return;
+        if (apply_->isEnabled()) return apply();
+    }
     QWidget::keyPressEvent(event);
 }
 

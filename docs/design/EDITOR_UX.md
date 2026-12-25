@@ -184,8 +184,8 @@ or the centralized `InputRouter` input model.
 - Bones are faint in the whole tab. The outline of the selected mesh has the same color with and without a tool.
 - While a point tool is on, only the open mesh answers. Escape clears the points, then leaves the tool and keeps the mesh,
   then clears the selection. Another mesh chosen in the hierarchy keeps the tool on and shows its points at once.
-- The buttons follow the selected artwork. An image offers **Make mesh** and **Trace**, and a mesh offers **Points**,
-  **Edges**, **Fill**, **Trace** and **Reset**. With nothing selected there are no buttons and the status bar says to click an image.
+- The buttons follow the selected artwork. An image offers **Make mesh**, **Draw** and **Trace**, and a mesh offers
+  **Points**, **Edges**, **Fill**, **Draw**, **Trace** and **Reset**. With nothing selected there are no buttons and the status bar says to click an image.
 - **Make mesh** gives the image a mesh with four corners and starts **Points**.
 - **Edges** draws own edges, which the automatic triangles keep. Drag from one point to another. The line turns orange over
   a point, and a drag that ends beside one does nothing. An edge that would cross another one, or the outline, is refused
@@ -287,6 +287,23 @@ or the centralized `InputRouter` input model.
   them, and keep a distance to the outline and to other points.
 - A long own edge gets points on itself at the same spacing. Each part stays an own edge.
 - **Apply** or Enter adds them in one undo step. **Cancel**, Escape, another tab or another selection drops the preview.
+
+### Draw an outline
+
+- **Draw** shows the whole picture with a thin frame and takes an outline point by point. It gives an image a mesh, or a
+  mesh another outline. A mesh drawn before stays as faint lines and points.
+- A click adds a point, a click on a line puts one into it, and a drag moves one. Points stop at the frame. Near a point of
+  the old outline they snap to it, and it keeps its weights and keys. `Cmd` (`Ctrl` on Windows) places a point freely.
+- A dashed line joins the last point with the first one. A click on the first point, or `Enter`, closes the shape and shows
+  the triangles. A closed shape can still be changed. `Enter` or **Apply** then writes it as one undo step and starts
+  **Points**. **Apply** also closes an open shape.
+- Lines that cross are red, and **Apply** waits. The dashed line does not count while the shape is open.
+- Offsets of mesh points are left out while the picture is shown flat, and apply again to the finished mesh.
+- Undo and Redo step through the drawing and leave the project alone. `Delete` removes the selected point, or the last one.
+  `Escape` cancels a drag or takes back one step, and leaves Draw when there is none.
+- Another tab or another selection keeps the drawing, also when its object is deleted and brought back with Undo. The bar
+  returns with the object. `Escape` then has its usual meaning. Only
+  **Cancel**, or taking back every step, drops it. It is not saved with the project.
 
 ### Trace a mesh again, or start over
 

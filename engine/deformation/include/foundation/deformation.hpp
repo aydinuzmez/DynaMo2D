@@ -130,6 +130,14 @@ using MeshShares = std::array<std::pair<MeshVertexId, double>, 3>;
     std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,
     std::uint32_t resolution, std::uint8_t threshold, bool convex_hull, bool inner_points = true);
 
+/// The lines of a drawn outline that cross or touch another one, sorted. Line `i` runs from point `i` to the next one, and
+/// the last line of a closed outline back to the first point. Neighbors only count when one runs back over the other.
+[[nodiscard]] std::vector<std::size_t> crossing_outline_lines(std::span<const Vector2> outline, bool closed);
+
+/// A mesh inside a drawn outline with 3 to 256 points, in either direction. The points are region-local, like the positions
+/// of `mesh_from_alpha`, and keep their order. The triangles are as even as possible in a picture of the given size.
+[[nodiscard]] ProjectResult<MeshGeometry> mesh_from_outline(std::span<const Vector2> outline, Vector2 size);
+
 /// Prepare region-derived geometry, attachment and compatible skin mappings for one guarded edit.
 [[nodiscard]] ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& project, ObjectId region,
     const MeshGeometry* normalized = nullptr);

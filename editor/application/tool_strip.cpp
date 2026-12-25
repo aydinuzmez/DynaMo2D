@@ -120,6 +120,15 @@ QIcon tool_icon(const QString& id, qreal scale) {
         painter.setBrush(QColor("#6eb8eb"));
         painter.setPen(Qt::NoPen);
         for (const auto dot : {QPointF(8, 5.5), QPointF(5.6, 9.6), QPointF(10.4, 9.6)}) painter.drawEllipse(dot, 1.5, 1.5);
+    } else if (id == "mesh.draw_image" || id == "mesh.redraw") {
+        painter.drawPolyline(QPolygonF{{12.5, 3}, {4, 3.5}, {2.5, 11}, {9, 13.5}});
+        auto pen = painter.pen();
+        painter.setBrush(QColor("#6eb8eb"));
+        painter.setPen(Qt::NoPen);
+        for (const auto dot : {QPointF(12.5, 3), QPointF(4, 3.5), QPointF(2.5, 11), QPointF(9, 13.5)}) painter.drawEllipse(dot, 1.7, 1.7);
+        pen.setDashPattern({1.6, 1.8});
+        painter.setPen(pen);
+        painter.drawLine(QPointF(9.6, 11.8), QPointF(12.2, 4.8));
     } else if (id == "mesh.trace_image" || id == "mesh.retrace") {
         QPainterPath path(QPointF(3, 9));
         path.cubicTo(1, 2, 8, 1, 10, 4);

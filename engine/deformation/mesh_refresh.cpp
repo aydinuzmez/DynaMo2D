@@ -516,4 +516,80 @@ ProjectResult<std::vector<std::array<MeshVertexId, 3>>> refresh_mesh_triangles(
     return result;
 }
 
+namespace {
+// Outline points sit on a grid of 2^-26 of the picture, far below a pixel. The products of their distances then fit a
+// double, so that the crossing check and the triangles agree on points along a straight side.
+std::vector<Vector2> on_outline_grid(std::span<const Vector2> outline) {
+    constexpr double steps = 67108864;
+    std::vector<Vector2> result(outline.begin(), outline.end());
+    for (auto& point : result) point = {std::round(point.x * steps) / steps, std::round(point.y * steps) / steps};
+    return result;
+}
+} // namespace
+
+std::vector<std::size_t> crossing_outline_lines(std::span<const Vector2> drawn, bool closed) {
+    const auto outline = on_outline_grid(drawn);
+    const auto count = outline.size();
+    if (count < 2) return {};
+    const auto lines = closed && count > 2 ? count : count - 1;
+    const auto sign = [](int value) { return (value > 0) - (value < 0); };
+    // Whether a point on the line through a and b lies between them.
+    const auto between = [](Vector2 a, Vector2 b, Vector2 p) {
+        return p.x >= std::min(a.x, b.x) && p.x <= std::max(a.x, b.x) && p.y >= std::min(a.y, b.y) && p.y <= std::max(a.y, b.y);
+    };
+    std::set<std::size_t> result;
+    for (std::size_t i = 0; i < lines; ++i)
+        for (std::size_t j = i + 1; j < lines; ++j) {
+            const auto a = outline[i], b = outline[(i + 1) % count], c = outline[j], d = outline[(j + 1) % count];
+            bool meets = false;
+            if (j == i + 1 || (j + 1) % count == i) {
+                const auto shared = j == i + 1 ? b : a, first = j == i + 1 ? a : b, second = j == i + 1 ? d : c;
+                const auto one = first - shared, two = second - shared;
+                meets = detail::orientation(first, shared, second) == 0 && one.x * two.x + one.y * two.y >= 0;
+            } else {
+                const auto one = sign(detail::orientation(a, b, c)), two = sign(detail::orientation(a, b, d)),
+                           three = sign(detail::orientation(c, d, a)), four = sign(detail::orientation(c, d, b));
+                meets = (one * two < 0 && three * four < 0) || (!one && between(a, b, c)) || (!two && between(a, b, d)) ||
+                    (!three && between(c, d, a)) || (!four && between(c, d, b));
+            }
+            if (meets) result.insert({i, j});
+        }
+    return {result.begin(), result.end()};
+}
+
+ProjectResult<MeshGeometry> mesh_from_outline(std::span<const Vector2> drawn, Vector2 size) {
+    const auto outline = on_outline_grid(drawn);
+    if (outline.size() < 3 || outline.size() > 256) return refused("An outline needs 3 to 256 points");
+    if (!std::isfinite(size.x) || !std::isfinite(size.y) || size.x <= 0 || size.y <= 0) return refused("The picture has no size");
+    for (const auto point : outline)
+        if (!std::isfinite(point.x) || !std::isfinite(point.y)) return refused("A point has no valid position");
+    if (!crossing_outline_lines(outline, true).empty()) return refused("The outline crosses itself");
+    // A factor that is a power of two rounds nothing, so points on one line stay on it.
+    const auto wider = std::exp2(std::clamp(std::round(std::log2(size.x / size.y)), -32.0, 32.0));
+    MeshGeometry result;
+    std::vector<MeshVertex> scaled;
+    std::vector<MeshVertexId> ring;
+    for (const auto point : outline) {
+        const MeshVertexId id{1, ring.size() + 1};
+        ring.push_back(id);
+        result.vertices.push_back({id, point, {point.x, 1 - point.y}, {}});
+        scaled.push_back({id, {point.x * wider, point.y}, {}, {}});
+    }
+    double area = 0;
+    for (std::size_t i = 0; i < scaled.size(); ++i) {
+        const auto a = scaled[i].position, b = scaled[(i + 1) % scaled.size()].position;
+        area += a.x * b.y - a.y * b.x;
+    }
+    // The triangles run counterclockwise for both directions of the outline.
+    if (area < 0) std::ranges::reverse(ring);
+    const auto simple = triangulate_mesh_boundary(scaled, ring);
+    if (!simple) return std::unexpected(simple.error());
+    std::vector<MeshTriangle> faces;
+    for (const auto& corners : *simple) faces.push_back({{1, faces.size() + 1}, corners});
+    const auto even = refresh_mesh_triangles(scaled, faces, scaled);
+    if (!even) return std::unexpected(even.error());
+    for (const auto& corners : *even) result.triangles.push_back({{1, result.triangles.size() + 1}, corners});
+    return result;
+}
+
 } // namespace foundation

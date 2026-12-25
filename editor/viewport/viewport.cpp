@@ -487,10 +487,12 @@ void Viewport::point_at(std::vector<ObjectId> ids) {
     schedule_draw();
 }
 bool Viewport::can_step_pose(bool redo) const {
+    if (drawing_outline()) return can_step_outline(redo);
     return scene_.can_step_test_pose(redo) || (deformation_animation_ && deformation_animation_->can_step_pose(redo));
 }
 QString Viewport::history_label(bool redo) const {
     const auto base = redo ? QStringLiteral("Redo") : QStringLiteral("Undo");
+    if (drawing_outline()) return base + QStringLiteral(" Drawing Step");
     if (can_step_pose(redo)) return base + QStringLiteral(" Pose Change");
     const auto& project = *scene_.document();
     const auto description = redo ? project.redo_description() : project.undo_description();
@@ -3559,7 +3561,9 @@ void Viewport::cancel_input() {
     }
     scene_.preview_warp_points({});
     scene_.preview_ffd_points({});
-    scene_.preview_mesh_rest();
+    cancel_outline_drag();
+    if (outline_) show_whole_picture();
+    else scene_.preview_mesh_rest();
     scene_.finish(false);
     scene_.finish_target(false);
     pressed_button_ = Qt::NoButton;
@@ -3693,6 +3697,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     pressed_axis_ = ViewportScene::TransformAxis::free;
     if (pressed_button_ != Qt::LeftButton || pan_key_ || zoom_key_)
         return;
+    if (drawing_outline() && !bone_picked_) return press_outline(press_at_, event->modifiers().testFlag(input::primary_modifier()));
     if (bone_picked_) {
         mesh_pointer_ = true;
         scene_.prepare();
@@ -3932,10 +3937,11 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         const auto previous_part = outline_pointer_ ? gizmo_part(*outline_pointer_) : GizmoPart::none;
         outline_pointer_ = now;
         if (previous != hovered_attachment() || previous_bone != hovered_bone() ||
-            previous_target != hovered_target() || previous_part != gizmo_part(now) || (mesh_tool_ != MeshTool::none && mesh_item()))
+            previous_target != hovered_target() || previous_part != gizmo_part(now) || outline_ || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
         return;
     }
+    if (dragging_outline()) return drag_outline(now, event->modifiers().testFlag(input::primary_modifier()));
     if (bone_creation_) {
         const auto delta = now - press_at_;
         moved_ |= std::abs(delta.x) + std::abs(delta.y) >= QApplication::startDragDistance();
@@ -4012,6 +4018,13 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
         outline_pointer_ = cursor;
     else
         outline_pointer_.reset();
+    if (dragging_outline() || (pressed_button_ == Qt::LeftButton && drawing_outline() && pointer_mode_ == input::GestureBinding::none)) {
+        if (dragging_outline()) release_outline();
+        pressed_button_ = Qt::NoButton;
+        moved_ = false;
+        schedule_draw();
+        return;
+    }
     if (bone_creation_) {
         const auto gesture = *std::exchange(bone_creation_, std::nullopt);
         pressed_button_ = Qt::NoButton;
@@ -4096,6 +4109,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || event->modifiers())
         return;
+    if (drawing_outline()) return mousePressEvent(event);
     // A mesh tool keeps its mesh. Quick clicks count as single ones, except on a point that was there before.
     if (mesh_tool_ != MeshTool::none && mesh_item()) {
         if (remove_clicked_point(point(event->position()))) schedule_draw();
@@ -4272,7 +4286,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             QStringLiteral("tool.shear"), QStringLiteral("tool.create"), QStringLiteral("tool.weights"),
             QStringLiteral("mesh.viewport_vertices"), QStringLiteral("mesh.viewport_edges"),
             QStringLiteral("mesh.viewport_warp"), QStringLiteral("mesh.trace_image"), QStringLiteral("mesh.fill"), QStringLiteral("mesh.retrace"),
-            QStringLiteral("mesh.reset_shape"),
+            QStringLiteral("mesh.reset_shape"), QStringLiteral("mesh.draw_image"), QStringLiteral("mesh.redraw"),
             QStringLiteral("viewport.grid"), QStringLiteral("viewport.overlays"),
             QStringLiteral("editor.options.show_bones"), QStringLiteral("editor.options.bone_names"),
             QStringLiteral("viewport.wireframe"), QStringLiteral("viewport.filter"),
@@ -4300,6 +4314,11 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         auto* action = registry.menu(view_menu, {id, label, "General", label, InputContext::global,
             false, false, [this, redo](Trigger) {
                 cancel_input();
+                // A drawing has its own steps, and the project below it waits.
+                if (drawing_outline()) {
+                    if (!step_outline(redo)) show_notice(redo ? QStringLiteral("Nothing to redo in the drawing") : QStringLiteral("Nothing to undo in the drawing"));
+                    return;
+                }
                 if (scene_.step_test_pose(redo)) {
                     clear_notice();
                     availability_dirty_ = true;
@@ -4461,6 +4480,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
     add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::hull); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
+    add("mesh.draw_image", "Draw Mesh Outline on Image…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::draw); },
+        InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
+    add("mesh.redraw", "Draw New Mesh Outline…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::draw); },
+        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; });
+    add("mesh.finish_outline", "Close or Apply Drawn Outline", "Tools", "Finish Drawing", [this] {
+        if (!close_outline() && outline_changed_) outline_changed_(true);
+    }, InputContext::viewport, EditorMode::setup, [this] { return drawn_outline_points() > 2 && drawing_outline(); });
     add("mesh.retrace", "Trace Mesh Outline Again…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::retrace); },
         InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::vertex) != nullptr; });
     add("mesh.reset_shape", "Reset Mesh to Four Corners…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(MeshShape::reset); },
@@ -4739,7 +4765,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     static constexpr const char* mesh[] = {
         "mesh.stack_viewport_controls", "mesh.stack_preview", nullptr,
         "mesh.viewport_faces", "mesh.viewport_add_face", "mesh.viewport_split", "mesh.viewport_delete", "mesh.viewport_flip",
-        "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", nullptr,
+        "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", "mesh.finish_outline", nullptr,
         "mesh.viewport_select_boundary_loop", "mesh.viewport_bind_overlay", nullptr,
         "mesh.viewport_uv", "mesh.drag_vertex_uv", "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.generate_hull"};
     static constexpr const char* deformation[] = {

@@ -1234,6 +1234,14 @@
     },
     {
       "category": "Tools",
+      "action": "Finish Drawing",
+      "bindings": [
+        "ENTER",
+        "NUMPAD_ENTER"
+      ]
+    },
+    {
+      "category": "Tools",
       "action": "World Axes",
       "bindings": []
     },

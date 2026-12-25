@@ -11,14 +11,15 @@ themselves and never leave a hole.
 | Selection | Buttons |
 |---|---|
 | Nothing | None. The status bar says to select an image |
-| Image | Make mesh, Trace |
-| Mesh | Points, Edges, Fill, Trace, Reset |
+| Image | Make mesh, Draw, Trace |
+| Mesh | Points, Edges, Fill, Draw, Trace, Reset |
 
-- The buttons of a mesh form three groups: Points and Edges, then Fill and Trace, then Reset on its own.
+- The buttons of a mesh form three groups: Points and Edges, then Fill, Draw and Trace, then Reset on its own.
 - **Make mesh** turns the image into a mesh with its four corners and starts Points.
+- **Draw** starts over with an outline that the animator clicks point by point.
 - **Trace** follows the artwork and creates the outline only. **Fill** adds points inside.
 - **Reset** goes back to the four corners.
-- Fill, Trace and Reset show their result on the character first. A bar below the viewport has Apply and Cancel, and says
+- Fill, Draw, Trace and Reset show their result on the character first. A bar below the viewport has Apply and Cancel, and says
   before Apply what would be lost.
 - Texture coordinates and the warp grid belong to the Inspector.
 
@@ -47,6 +48,24 @@ themselves and never leave a hole.
 - A click on an own edge selects it and `Delete` removes it. The outline and the automatic edges are not selected.
 - `Cmd` (`Ctrl` on Windows) and a click selects any edge, for the commands under **More Commands** that split or flip one.
 - Own edges stay when points are added, moved or removed. A point on an own edge splits it into two own edges.
+
+## Draw
+
+The owner asked for this step after the others were in use. An animator reviewed the plan.
+
+- Draw shows the whole picture with a thin frame, also where the old mesh left a part of it out. The old outline stays as
+  faint lines.
+- A click adds a point after the last one, and a click on a line puts a point into it. A drag moves a point. Points stop
+  at the border of the picture.
+- A dashed line joins the last point with the first. A click on the first point closes the shape and shows the triangles.
+- A closed shape can still be changed. A click beside it adds nothing.
+- Lines that cross are red, and Apply waits until they no longer do. The dashed line is not red while the shape is open.
+- A point near an old outline point snaps to it and keeps its weights and keys. `Cmd` (`Ctrl` on Windows) places it freely.
+- Undo and Redo step through the drawing. `Escape` cancels a drag or takes back one step, and leaves Draw when there is
+  none. `Delete` removes the selected point, or the last one. Only Cancel drops a whole drawing.
+- `Enter` closes the shape, and the next `Enter` applies it. **Apply** does both at once.
+- A drawing waits while another tab or another object is in use, until Apply or Cancel.
+- Apply is one undo step. It keeps the mesh selected and starts Points.
 
 ## Triangles
 

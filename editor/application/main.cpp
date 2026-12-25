@@ -3279,9 +3279,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                     uv_panel->cancel_later();
                     return true;
                 }
-                if (trace_bar && trace_bar->isVisible() &&
+                if (trace_bar && trace_bar->isVisible() && !trace_bar->waiting() &&
                     (target == viewport || (widget && trace_bar->isAncestorOf(widget)))) {
-                    trace_bar->cancel_later();
+                    trace_bar->escape_later();
                     return true;
                 }
                 if (fix_bar && fix_bar->isVisible() && !viewport->painting_weights() &&

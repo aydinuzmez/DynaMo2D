@@ -168,6 +168,11 @@ const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
 }
 
 void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId warp) {
+    if (tool != MeshTool::none && drawing_outline()) {
+        if (drawn_outline_points()) return show_notice(QStringLiteral("Apply or cancel the drawing first"));
+        drop_outline();
+        if (outline_changed_) outline_changed_(false);
+    }
     ++mesh_edit_context_epoch_;
     cancel_input();
     mesh_selection_.clear();
@@ -540,6 +545,10 @@ void Viewport::remove_mesh_points(std::span<const std::uint32_t> rows) {
 }
 
 bool Viewport::delete_mesh_selection() {
+    if (drawing_outline()) {
+        remove_outline_point();
+        return true;
+    }
     if (tab_ != input::EditorTab::mesh || !viewport_mesh_record()) return false;
     if (can_edit_mesh(MeshEdit::remove)) edit_viewport_mesh(MeshEdit::remove);
     else show_notice(mesh_tool_ == MeshTool::edge ? QStringLiteral("Select an edge that you have drawn to remove it")
@@ -1181,6 +1190,7 @@ bool Viewport::editing_setup() const { return input_actions_ && input_actions_->
 
 QString Viewport::stage_image_trace(MeshShape shape, int alpha_threshold, int detail) {
     cancel_image_trace();
+    if (shape == MeshShape::draw) return stage_drawn_outline();
     if (shape == MeshShape::fill) return stage_mesh_fill(detail);
     if (shape == MeshShape::retrace || shape == MeshShape::reset) return stage_mesh_outline(shape, alpha_threshold, detail);
     scene_.prepare();
@@ -1193,8 +1203,12 @@ QString Viewport::stage_image_trace(MeshShape shape, int alpha_threshold, int de
     auto generated = mesh_from_alpha(image.rgba, image.width, image.height, std::get<RegionDefinition>(record->rig).uv,
                                      static_cast<std::uint32_t>(detail), static_cast<std::uint8_t>(alpha_threshold), shape == MeshShape::hull, false);
     if (!generated) return QString::fromStdString(generated.error().detail);
+    return stage_image_shape(target, std::move(*generated));
+}
+
+QString Viewport::stage_image_shape(ObjectId target, MeshGeometry geometry) {
     ImageTrace trace{{document().id(), document().revision()}, project_session(), target, previewed_character(),
-                     std::move(*generated), {}, {}};
+                     std::move(geometry), {}, {}};
     std::map<MeshVertexId, std::size_t> indices;
     for (const auto& vertex : trace.geometry.vertices) {
         indices.emplace(vertex.id, trace.points.size());
@@ -1205,7 +1219,8 @@ QString Viewport::stage_image_trace(MeshShape shape, int alpha_threshold, int de
         for (std::size_t corner = 0; corner < 3; ++corner)
             ++uses[std::minmax({indices.at(face.vertices[corner]), indices.at(face.vertices[(corner + 1) % 3])})];
     for (const auto& [edge, count] : uses) trace.edges.push_back({edge.first, edge.second, count == 1});
-    const auto text = QStringLiteral("%1 points · %2 triangles").arg(trace.points.size()).arg(trace.geometry.triangles.size());
+    const auto text = QStringLiteral("%1 points · %2 %3").arg(trace.points.size()).arg(trace.geometry.triangles.size())
+        .arg(trace.geometry.triangles.size() == 1 ? QStringLiteral("triangle") : QStringLiteral("triangles"));
     trace.count = trace.points.size();
     image_trace_ = std::move(trace);
     const auto scope = write_scope(target);
@@ -1281,31 +1296,6 @@ QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int d
     scene_.prepare();
     const auto target = shape_target();
     if (!target) return QStringLiteral("Select a visible mesh.");
-    const auto& mesh = std::get<MeshDefinition>(target->mesh.rig);
-    // The mesh as it lies on its picture. Read there, its UV are the places in the mesh.
-    const auto& texture = std::get<MeshAttachmentDefinition>(target->attachment.rig).uv_transform;
-    auto spread = mesh.vertices;
-    BoundingBox2D used, size;
-    for (auto& vertex : spread) {
-        size.expand(vertex.position);
-        vertex.uv = std::exchange(vertex.position, texture.local_to_world(vertex.uv));
-        used.expand(vertex.position);
-    }
-    // An image of the same slot can show a part of its file. Without one the picture is the whole file.
-    std::array<double, 4> crop{0, 0, 1, 1};
-    for (const auto id : document().children(target->attachment.parent)) {
-        const auto image = document().object(id);
-        const auto* region = std::get_if<RegionDefinition>(&image->rig);
-        if (!region || image->asset != target->attachment.asset) continue;
-        BoundingBox2D part;
-        part.expand({region->uv[0], region->uv[1]});
-        part.expand({region->uv[2], region->uv[3]});
-        constexpr double margin = 1e-6;
-        if (used.minimum.x < part.minimum.x - margin || used.minimum.y < part.minimum.y - margin ||
-            used.maximum.x > part.maximum.x + margin || used.maximum.y > part.maximum.y + margin) continue;
-        crop = region->uv;
-        break;
-    }
     MeshGeometry outline;
     if (shape == MeshShape::reset) {
         for (const auto uv : std::array{Vector2{0, 1}, Vector2{1, 1}, Vector2{1, 0}, Vector2{0, 0}})
@@ -1314,11 +1304,46 @@ QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int d
     } else {
         const auto image = scene_.images.find(target->item->texture);
         if (target->item->texture < 5 || image == scene_.images.end()) return QStringLiteral("The picture of this mesh is missing.");
-        auto traced = mesh_from_alpha(image->second->rgba, image->second->width, image->second->height, crop,
+        auto traced = mesh_from_alpha(image->second->rgba, image->second->width, image->second->height, mesh_picture(*target).crop,
             static_cast<std::uint32_t>(detail), static_cast<std::uint8_t>(alpha_threshold), false, false);
         if (!traced) return QString::fromStdString(traced.error().detail);
         outline = std::move(*traced);
     }
+    return stage_mesh_shape(*target, outline);
+}
+
+Viewport::MeshPicture Viewport::mesh_picture(const ShapeTarget& target) const {
+    const auto& mesh = std::get<MeshDefinition>(target.mesh.rig);
+    // The mesh as it lies on its picture. Read there, its UV are the places in the mesh.
+    const auto& texture = std::get<MeshAttachmentDefinition>(target.attachment.rig).uv_transform;
+    MeshPicture result{mesh.vertices};
+    BoundingBox2D used;
+    for (auto& vertex : result.spread) {
+        vertex.uv = std::exchange(vertex.position, texture.local_to_world(vertex.uv));
+        used.expand(vertex.position);
+    }
+    // An image of the same slot can show a part of its file. Without one the picture is the whole file.
+    for (const auto id : scene_.document()->children(target.attachment.parent)) {
+        const auto image = scene_.document()->object(id);
+        const auto* region = std::get_if<RegionDefinition>(&image->rig);
+        if (!region || image->asset != target.attachment.asset) continue;
+        BoundingBox2D part;
+        part.expand({region->uv[0], region->uv[1]});
+        part.expand({region->uv[2], region->uv[3]});
+        constexpr double margin = 1e-6;
+        if (used.minimum.x < part.minimum.x - margin || used.minimum.y < part.minimum.y - margin ||
+            used.maximum.x > part.maximum.x + margin || used.maximum.y > part.maximum.y + margin) continue;
+        result.crop = region->uv;
+        break;
+    }
+    return result;
+}
+
+QString Viewport::stage_mesh_shape(const ShapeTarget& target, const MeshGeometry& outline) {
+    const auto& mesh = std::get<MeshDefinition>(target.mesh.rig);
+    const auto [spread, crop] = mesh_picture(target);
+    BoundingBox2D size;
+    for (const auto& vertex : mesh.vertices) size.expand(vertex.position);
     const auto way = size.maximum - size.minimum;
     const auto near_by = 1e-6 * std::max(way.x, way.y);
     std::vector<MeshVertex> kept, fresh;
@@ -1354,7 +1379,7 @@ QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int d
     triangles = fit_mesh_edges(vertices, std::move(triangles), {}, mesh.edges);
     {
         // Texture coordinates that were bent by hand can fold the new outline.
-        MeshGeometry check{target->mesh.id, 1, vertices, {}};
+        MeshGeometry check{target.mesh.id, 1, vertices, {}};
         for (std::size_t i = 0; i < check.vertices.size(); ++i) {
             check.vertices[i].influences.clear();
             if (i >= check.vertices.size() - added) check.vertices[i].id = {std::numeric_limits<std::uint64_t>::max(), i + 1};
@@ -1366,12 +1391,13 @@ QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int d
             check.triangles.push_back({{1, check.triangles.size() + 1}, {checked_id(face[0]), checked_id(face[1]), checked_id(face[2])}});
         if (const auto valid = compile_mesh(check, {}, {}); !valid) return QString::fromStdString(valid.error().detail);
     }
-    stage_reshape(*target->item, target->mesh, vertices, triangles, mesh.edges);
+    stage_reshape(*target.item, target.mesh, vertices, triangles, mesh.edges);
     if (image_trace_) image_trace_->count = vertices.size();
-    auto text = QStringLiteral("%1 to %2 points · %3 triangles").arg(mesh.vertices.size()).arg(vertices.size()).arg(triangles.size());
+    auto text = QStringLiteral("%1 to %2 points · %3 %4").arg(mesh.vertices.size()).arg(vertices.size()).arg(triangles.size())
+        .arg(triangles.size() == 1 ? QStringLiteral("triangle") : QStringLiteral("triangles"));
     if (std::ranges::any_of(mesh.vertices, [](const MeshVertex& vertex) { return !vertex.influences.empty(); }))
         text += QStringLiteral(" · Keeps the weights");
-    const auto lost = mesh_losses(target->mesh, vertices, triangles);
+    const auto lost = mesh_losses(target.mesh, vertices, triangles);
     if (!lost.isEmpty()) text += QStringLiteral(" · Removes ") + lost;
     // Between the points that are left the picture lies flat again.
     for (auto& vertex : vertices)
@@ -1392,7 +1418,7 @@ QString Viewport::stage_mesh_outline(MeshShape shape, int alpha_threshold, int d
         return std::hypot(away.x, away.y) <= near_by && std::hypot(shift.x, shift.y) > 1e-3;
     });
     if (bent) text += QStringLiteral(" · Straightens the bent picture");
-    const auto scope = write_scope(target->mesh.id);
+    const auto scope = write_scope(target.mesh.id);
     return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
 }
 
@@ -1480,6 +1506,7 @@ void Viewport::cancel_image_trace() {
 }
 
 void Viewport::draw_image_trace(double unit) {
+    if (drawing_outline()) return draw_outline_drawing(unit);
     if (!image_trace_ready()) return;
     const auto item = std::ranges::find(scene_.items, image_trace_->image, &render::Item::id);
     if (item == scene_.items.end() || !item->visible || !item->mesh || item->mesh->vertices.empty()) return;
@@ -1806,7 +1833,7 @@ void Viewport::follow_weight_selection() {
 }
 
 void Viewport::hold_command_key(bool held) {
-    if (std::exchange(command_key_, held) != held && mesh_tool_ == MeshTool::weights) schedule_draw();
+    if (std::exchange(command_key_, held) != held && (mesh_tool_ == MeshTool::weights || outline_)) schedule_draw();
 }
 bool Viewport::picks_paint_bone() const {
     return command_key_ && !weight_vertex_selection_ && !bone_picked_ && !paint_gesture_ && !pan_key_ && !zoom_key_ &&
@@ -3602,6 +3629,7 @@ void Viewport::draw_shown_mesh(double unit) {
 }
 
 bool Viewport::shaping_mesh() const {
+    if (drawing_outline()) return true;
     return tab_ == input::EditorTab::mesh && (mesh_tool_ == MeshTool::vertex || mesh_tool_ == MeshTool::edge) &&
         !bone_picked_ && mesh_item();
 }
@@ -6825,7 +6853,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     // The buttons of the Mesh tab follow the selected artwork.
     const auto offers = [this, &window](bool image, bool mesh) {
         input_actions_->refresh_availability();
-        for (const auto& [id, wanted] : {std::pair{"mesh.from_region", image}, std::pair{"mesh.trace_image", image}, std::pair{"mesh.fill", mesh}, std::pair{"mesh.retrace", mesh}, std::pair{"mesh.reset_shape", mesh},
+        for (const auto& [id, wanted] : {std::pair{"mesh.from_region", image}, std::pair{"mesh.trace_image", image}, std::pair{"mesh.draw_image", image}, std::pair{"mesh.redraw", mesh}, std::pair{"mesh.fill", mesh}, std::pair{"mesh.retrace", mesh}, std::pair{"mesh.reset_shape", mesh},
                                          std::pair{"mesh.viewport_vertices", mesh}, std::pair{"mesh.viewport_edges", mesh}}) {
             const auto* button = window.findChild<QToolButton*>(QStringLiteral("dynamo.tool.mesh.") + QLatin1String(id));
             if (!button || button->isHidden() == wanted) return false;
@@ -6912,6 +6940,100 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 })) return fail(__LINE__);
         if (!document().undo() || !document().undo() || !document().undo() || document().object(plain->id) != plain)
             return fail(__LINE__);
+        scene_.prepare();
+        input_actions_->refresh_availability();
+    }
+    // Draw takes a new outline point by point and writes it in one step.
+    {
+        const auto kept_tab = std::exchange(tab_, input::EditorTab::mesh);
+        const auto kept_tool = mesh_tool_;
+        const auto kept_mesh = mesh_attachment_;
+        const auto plain = document().object(selected_object());
+        const auto start = document().revision();
+        auto* bar = window.findChild<QWidget*>("dynamo.image-trace");
+        auto* apply = bar->findChild<QPushButton*>("dynamo.image-trace.apply");
+        auto* cancel = bar->findChild<QPushButton*>("dynamo.image-trace.cancel");
+        auto* words = bar->findChild<QLabel*>("dynamo.image-trace.message");
+        const auto screen = [&](Vector2 at) {
+            const auto corner = *picture_corners();
+            return camera_.screen(corner[0] + (corner[1] - corner[0]) * at.x + (corner[3] - corner[0]) * at.y);
+        };
+        const auto pointer = [&](QEvent::Type type, Vector2 at, bool down) {
+            const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent event(type, QPointF{at.x, at.y}, QPointF{at.x, at.y}, button, down ? Qt::LeftButton : Qt::NoButton, {});
+            QCoreApplication::sendEvent(this, &event);
+        };
+        const auto press_at = [&](Vector2 at) {
+            pointer(QEvent::MouseButtonPress, screen(at), true);
+            pointer(QEvent::MouseButtonRelease, screen(at), false);
+        };
+        const auto pull = [&](Vector2 from, Vector2 to, bool release) {
+            pointer(QEvent::MouseButtonPress, screen(from), true);
+            pointer(QEvent::MouseMove, screen(to), true);
+            if (release) pointer(QEvent::MouseButtonRelease, screen(to), false);
+        };
+        const auto& drawn = [&]() -> const std::vector<Vector2>& { return outline_->now.points; };
+        if (!plain || !input_actions_->invoke("mesh.redraw") || !drawing_outline() || !picture_corners() || !bar->isVisible() ||
+            apply->isEnabled() || mesh_tool_ != MeshTool::none || outline_->old_points.size() != 4 || !scene_.has_mesh_preview())
+            return fail(__LINE__);
+        for (const auto at : {Vector2{0.2, 0.2}, Vector2{0.8, 0.8}, Vector2{0.8, 0.2}, Vector2{0.2, 0.8}}) press_at(at);
+        if (drawn().size() != 4 || outline_->crossing.size() != 2 || apply->isEnabled() || !words->text().contains("cross") ||
+            !frame("02-draw-crossing")) return fail(__LINE__);
+        if (!history_label(false).endsWith("Drawing Step") || !input_actions_->invoke("history.undo") ||
+            !input_actions_->invoke("history.undo") || drawn().size() != 2 || !input_actions_->invoke("history.redo") ||
+            drawn().size() != 3 || !apply->isEnabled() || document().revision() != start) return fail(__LINE__);
+        // The next click snaps to the corner that is there already, and the pointer outside stays at the border.
+        const auto beside = screen({0, 0}) + Vector2{4, -3};
+        pointer(QEvent::MouseButtonPress, beside, true);
+        pointer(QEvent::MouseButtonRelease, beside, false);
+        if (drawn().size() != 4 || std::hypot(drawn()[3].x, drawn()[3].y) > 1e-9) return fail(__LINE__);
+        // A line takes a point, a drag moves it, and a cancelled drag leaves it.
+        press_at({0.8, 0.5});
+        if (drawn().size() != 5 || std::abs(drawn()[2].y - 0.5) > 0.02) return fail(__LINE__);
+        pull(drawn()[2], {0.95, 0.5}, true);
+        const auto moved = drawn();
+        if (moved.size() != 5 || std::abs(moved[2].x - 0.95) > 0.02) return fail(__LINE__);
+        pull(moved[2], {0.6, 0.55}, false);
+        if (!dragging_outline() || drawn() == moved) return fail(__LINE__);
+        cancel_input();
+        if (dragging_outline() || drawn() != moved || !scene_.has_mesh_preview()) return fail(__LINE__);
+        if (!delete_mesh_selection() || drawn().size() != 4 || !input_actions_->invoke("history.undo") || drawn() != moved)
+            return fail(__LINE__);
+        // The first point closes the shape. Then a click beside it adds nothing.
+        press_at(moved.front());
+        if (!outline_->now.closed || outline_->faces.size() != 3 || !frame("02-draw-closed")) return fail(__LINE__);
+        press_at({0.3, 0.95});
+        if (drawn() != moved) return fail(__LINE__);
+        // Another object keeps the drawing, and another command does not replace it.
+        select_object({});
+        if (drawing_outline() || drawn_outline_points() != 5 || history_label(false).endsWith("Drawing Step")) return fail(__LINE__);
+        resume_outline();
+        if (!drawing_outline() || !input_actions_->invoke("mesh.fill") || drawn_outline_points() != 5 ||
+            bar->findChild<QLabel*>("dynamo.image-trace.title")->text() != "Draw" || !apply->isEnabled()) return fail(__LINE__);
+        if (document().revision() != start || !input_actions_->invoke("mesh.finish_outline")) return fail(__LINE__);
+        const auto shaped = document().object(plain->id);
+        const auto& result = std::get<MeshDefinition>(shaped->rig);
+        const auto& before = std::get<MeshDefinition>(plain->rig);
+        if (outline_ || bar->isVisible() || document().revision() != start + 1 || result.vertices.size() != 5 ||
+            result.triangles.size() != 3 || selected_object() != plain->id || mesh_tool_ != MeshTool::vertex || scene_.has_mesh_preview())
+            return fail(__LINE__);
+        // The corner that was used again is the same point, and the picture did not move.
+        if (std::ranges::count_if(result.vertices, [&](const MeshVertex& vertex) {
+                return std::ranges::find(before.vertices, vertex.id, &MeshVertex::id) != before.vertices.end();
+            }) != 1) return fail(__LINE__);
+        for (const auto& vertex : result.vertices) {
+            const auto away = mesh_uv_map(before.vertices, before.triangles, vertex.position)->local_to_world(vertex.position) - vertex.uv;
+            if (std::hypot(away.x, away.y) > 1e-9) return fail(__LINE__);
+        }
+        if (!document().undo() || document().object(plain->id) != plain) return fail(__LINE__);
+        scene_.prepare();
+        if (!input_actions_->invoke("mesh.redraw")) return fail(__LINE__);
+        press_at({0.3, 0.3});
+        cancel->click();
+        if (outline_ || bar->isVisible() || document().revision() != start + 2 || scene_.has_mesh_preview()) return fail(__LINE__);
+        qInfo("Drawn mesh outline verified with its own steps, snapping, one project step and Cancel");
+        activate_mesh_tool(kept_tool, kept_mesh, {});
+        tab_ = kept_tab;
         scene_.prepare();
         input_actions_->refresh_availability();
     }

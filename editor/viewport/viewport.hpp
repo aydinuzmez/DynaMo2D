@@ -524,7 +524,8 @@ class Viewport final : public QWindow {
     }
     /// Points for a whole mesh at once: the outline of the selected image, a hull around it, more points inside the
     /// selected mesh, a new outline for it, or only the four corners of its picture.
-    enum class MeshShape { trace, hull, fill, retrace, reset };
+    /// `draw` is an outline that the animator clicks.
+    enum class MeshShape { trace, hull, fill, retrace, reset, draw };
     /// Called when a command asks for such a shape.
     void on_image_trace(std::function<void(MeshShape)> open) { image_trace_opener_ = std::move(open); }
     /// Previews the shape on the character and describes it, or the problem. Only an outline
@@ -541,6 +542,31 @@ class Viewport final : public QWindow {
     /// Writes the preview as one edit and selects a new mesh. Returns the problem, or an empty text.
     [[nodiscard]] QString apply_image_trace();
     void cancel_image_trace();
+    /// True while an outline is drawn for an object that still exists, also when another object or tab is in use.
+    [[nodiscard]] bool has_outline_drawing() const;
+    [[nodiscard]] std::size_t drawn_outline_points() const;
+    /// True while a drawing with points is kept. Its object can be missing until an Undo brings it back.
+    [[nodiscard]] bool keeps_outline() const;
+    /// Brings the whole picture into view when a part of it is outside.
+    void frame_outline();
+    /// True while the clicks in the viewport draw the outline.
+    [[nodiscard]] bool drawing_outline() const;
+    [[nodiscard]] bool dragging_outline() const;
+    /// Selects the object of the drawing again.
+    void resume_outline();
+    /// Ends the drawing without a change of the project.
+    void drop_outline();
+    /// Closes the drawn shape. False when it is closed or has too few points.
+    bool close_outline();
+    /// Shows the whole picture of the mesh while its outline is drawn, and the mesh itself otherwise.
+    void show_whole_picture();
+    /// Undo and Redo inside the drawing. False when there is no such step.
+    [[nodiscard]] bool can_step_outline(bool redo) const;
+    bool step_outline(bool redo);
+    /// Counts the changes of the drawing.
+    [[nodiscard]] std::uint64_t outline_version() const { return outline_version_; }
+    /// Called after each change of the drawing, and with true when it should be applied.
+    void on_outline_changed(std::function<void(bool apply)> changed) { outline_changed_ = std::move(changed); }
     /// True outside Animate.
     [[nodiscard]] bool editing_setup() const;
     [[nodiscard]] bool painting_weights() const { return paint_gesture_.has_value(); }
@@ -678,14 +704,66 @@ class Viewport final : public QWindow {
     std::function<void(MeshShape)> image_trace_opener_;
     /// True while another shape for this drawn mesh is previewed in its place.
     [[nodiscard]] bool reshaping(ObjectId attachment) const {
-        return image_trace_ && image_trace_->reshape && image_trace_->image == attachment && image_trace_ready();
+        return (image_trace_ && image_trace_->reshape && image_trace_->image == attachment && image_trace_ready()) ||
+            (outline_ && outline_->item == attachment && drawing_outline());
     }
+    /// An outline that is drawn by hand. Its points are fractions of the picture, from the lower left corner.
+    struct OutlineState {
+        std::vector<Vector2> points{};
+        bool closed = false;
+        std::optional<std::size_t> selected{};
+    };
+    struct OutlinePress {
+        OutlineState before;
+        std::size_t point = 0;
+        /// The point was there before the press.
+        bool held = false;
+    };
+    struct OutlineDrawing {
+        /// The drawn image or mesh attachment, its mesh, and what was selected.
+        ObjectId item{}, mesh{}, selection{}, character{};
+        std::uint64_t session{};
+        OutlineState now{};
+        std::vector<OutlineState> undo{}, redo{};
+        std::optional<OutlinePress> press{};
+        /// The outline of the mesh before, for the picture below the drawing.
+        std::vector<Vector2> old_points{};
+        std::vector<std::array<std::size_t, 2>> old_lines{};
+        std::vector<std::array<std::size_t, 3>> faces{};
+        std::vector<std::size_t> crossing{};
+    };
+    struct OutlinePlace { Vector2 at; bool snapped; };
+    std::optional<OutlineDrawing> outline_;
+    std::function<void(bool)> outline_changed_;
+    std::uint64_t outline_version_{};
+    [[nodiscard]] bool begin_outline();
+    [[nodiscard]] QString stage_drawn_outline();
+    /// The corners of the drawn picture in the world, counterclockwise from the lower left one.
+    [[nodiscard]] std::optional<std::array<Vector2, 4>> picture_corners() const;
+    /// Where a click puts a point. Unless it is `free`, it snaps to a point of the old outline.
+    [[nodiscard]] std::optional<OutlinePlace> outline_place(Vector2 screen, bool free, std::optional<std::size_t> moved) const;
+    [[nodiscard]] std::optional<std::size_t> outline_point_at(Vector2 screen) const;
+    [[nodiscard]] std::optional<std::size_t> outline_line_at(Vector2 screen) const;
+    void press_outline(Vector2 screen, bool free);
+    void drag_outline(Vector2 screen, bool free);
+    void release_outline();
+    void cancel_outline_drag();
+    void remove_outline_point();
+    void outline_step(OutlineState before);
+    void outline_edited();
+    void draw_outline_drawing(double unit);
     [[nodiscard]] QString stage_mesh_fill(int detail);
     /// Previews a new outline, or the four corners, for the selected mesh at the same place of its picture.
     [[nodiscard]] QString stage_mesh_outline(MeshShape shape, int alpha_threshold, int detail);
     struct ShapeTarget { const render::Item* item; ObjectRecord attachment, mesh; };
-    /// The mesh that Fill, Trace and Reset change.
+    /// The mesh that Fill, Draw, Trace and Reset change.
     [[nodiscard]] std::optional<ShapeTarget> shape_target() const;
+    /// The points of a mesh at their places in the texture, and the part of the texture that is its picture.
+    struct MeshPicture { std::vector<MeshVertex> spread; std::array<double, 4> crop{0, 0, 1, 1}; };
+    [[nodiscard]] MeshPicture mesh_picture(const ShapeTarget& target) const;
+    /// Previews an outline with places in the picture for a mesh or an image, and describes the result.
+    [[nodiscard]] QString stage_mesh_shape(const ShapeTarget& target, const MeshGeometry& outline);
+    [[nodiscard]] QString stage_image_shape(ObjectId image, MeshGeometry geometry);
     /// What a mesh loses with other points and faces, for the text before Apply.
     [[nodiscard]] QString mesh_losses(const ObjectRecord& mesh, std::span<const MeshVertex> vertices,
                                       std::span<const std::array<MeshVertexId, 3>> triangles) const;

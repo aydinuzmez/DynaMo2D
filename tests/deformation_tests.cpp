@@ -1594,4 +1594,65 @@ TEST(Deformation, CubicWarpRestAndInteriorContinuity) {
 }
 
 } // namespace
+
+TEST(Deformation, DrawnOutlineBecomesAMesh) {
+    // The notch makes the outline hollow, and the points run clockwise.
+    const std::vector<Vector2> drawn{{0.1, 0.1}, {0.1, 0.9}, {0.5, 0.4}, {0.9, 0.9}, {0.9, 0.1}};
+    EXPECT_TRUE(crossing_outline_lines(drawn, true).empty());
+    for (const bool turned : {false, true}) {
+        auto points = drawn;
+        if (turned) std::ranges::reverse(points);
+        const auto mesh = mesh_from_outline(points, {300, 100});
+        ASSERT_TRUE(mesh) << mesh.error().detail;
+        ASSERT_EQ(mesh->vertices.size(), points.size());
+        EXPECT_EQ(mesh->triangles.size(), points.size() - 2);
+        double area = 0;
+        for (const auto& face : mesh->triangles) {
+            std::array<Vector2, 3> corner;
+            for (std::size_t i = 0; i < 3; ++i) corner[i] = points[static_cast<std::size_t>(face.vertices[i].sequence) - 1];
+            const auto one = corner[1] - corner[0], two = corner[2] - corner[0];
+            EXPECT_GT(one.x * two.y - one.y * two.x, 0);
+            area += (one.x * two.y - one.y * two.x) / 2;
+        }
+        EXPECT_NEAR(area, 0.64 - 0.8 * 0.5 / 2, 1e-7);
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            // The points sit on a fine grid of the picture.
+            const auto at = mesh->vertices[i].position;
+            EXPECT_NEAR(at.x, points[i].x, 1e-8);
+            EXPECT_NEAR(at.y, points[i].y, 1e-8);
+            EXPECT_EQ(mesh->vertices[i].uv, (Vector2{at.x, 1 - at.y}));
+        }
+    }
+    const std::vector<Vector2> crossed{{0, 0}, {1, 1}, {1, 0}, {0, 1}};
+    EXPECT_EQ(crossing_outline_lines(crossed, false), (std::vector<std::size_t>{0, 2}));
+    EXPECT_FALSE(mesh_from_outline(crossed, {1, 1}));
+    // The last line may cross while the outline is open.
+    const std::vector<Vector2> hook{{0, 0}, {1, 0}, {1, 1}, {0.5, -1}};
+    EXPECT_EQ(crossing_outline_lines(hook, false), (std::vector<std::size_t>{0, 2}));
+    const std::vector<Vector2> open{{0.5, 0.5}, {1, 0}, {0, 0}, {0, 1}, {1, 1}, {0.2, 0.6}};
+    EXPECT_TRUE(crossing_outline_lines(open, false).empty());
+    // A line back over its neighbor, and a point on another line.
+    EXPECT_EQ(crossing_outline_lines(std::vector<Vector2>{{0, 0}, {1, 0}, {0.5, 0}}, false), (std::vector<std::size_t>{0, 1}));
+    EXPECT_EQ(crossing_outline_lines(std::vector<Vector2>{{0, 0}, {1, 0}, {1, 1}, {0.5, 0}}, false), (std::vector<std::size_t>{0, 2}));
+    // Points on one straight side are fine.
+    EXPECT_TRUE(mesh_from_outline(std::vector<Vector2>{{0, 0}, {0.5, 0}, {1, 0}, {1, 1}, {0, 1}}, {10, 10}));
+    EXPECT_FALSE(mesh_from_outline(std::vector<Vector2>{{0, 0}, {1, 0}}, {1, 1}));
+    EXPECT_FALSE(mesh_from_outline(std::vector<Vector2>{{0, 0}, {0.5, 0}, {1, 0}}, {1, 1}));
+    EXPECT_FALSE(mesh_from_outline(drawn, {0, 1}));
+    EXPECT_FALSE(mesh_from_outline(std::vector<Vector2>(257, Vector2{0.5, 0.5}), {1, 1}));
+
+    // Points along a slanted side have rounding in them. An outline without crossing lines always gets triangles.
+    for (int turn = 1; turn < 200; ++turn) {
+        const auto part = [&](int step) { return std::fmod(turn * step * 0.61803398874989, 1.0); };
+        const Vector2 a{part(1), part(2)}, b{part(3), part(5)}, c{part(7), part(11)};
+        std::vector<Vector2> side;
+        for (int i = 0; i < 12; ++i) side.push_back({std::lerp(a.x, b.x, i / 12.0), std::lerp(a.y, b.y, i / 12.0)});
+        side.push_back(b);
+        side.push_back(c);
+        if (!crossing_outline_lines(side, true).empty()) continue;
+        const auto slanted = mesh_from_outline(side, {237.7 + turn, 510.5});
+        ASSERT_TRUE(slanted) << turn << ' ' << slanted.error().detail;
+        EXPECT_EQ(slanted->triangles.size(), side.size() - 2);
+    }
+}
 } // namespace foundation

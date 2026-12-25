@@ -49,9 +49,9 @@ inline constexpr ToolItem axes[] = {
     {"editor.tools.local_axes", "Local", true}, {"editor.tools.world_axes", "World", true}};
 inline constexpr ToolItem test_pose[] = {{"character.pose_mode", "Test pose"}};
 inline constexpr ToolItem pose_more[] = {{"character.reset_pose"}, {"character.commit_pose"}};
-inline constexpr ToolItem mesh_create[] = {{"mesh.from_region", "Make mesh"}, {"mesh.trace_image", "Trace"}};
+inline constexpr ToolItem mesh_create[] = {{"mesh.from_region", "Make mesh"}, {"mesh.draw_image", "Draw"}, {"mesh.trace_image", "Trace"}};
 inline constexpr ToolItem mesh_shape[] = {{"mesh.viewport_vertices", "Points"}, {"mesh.viewport_edges", "Edges"}};
-inline constexpr ToolItem mesh_whole[] = {{"mesh.fill", "Fill"}, {"mesh.retrace", "Trace"}};
+inline constexpr ToolItem mesh_whole[] = {{"mesh.fill", "Fill"}, {"mesh.redraw", "Draw"}, {"mesh.retrace", "Trace"}};
 inline constexpr ToolItem mesh_reset[] = {{"mesh.reset_shape", "Reset"}};
 inline constexpr ToolItem bind[] = {{"mesh.bind_bones", "Bind bones"}, {"mesh.auto_weights", "Auto weights"}};
 inline constexpr ToolItem brush[] = {
