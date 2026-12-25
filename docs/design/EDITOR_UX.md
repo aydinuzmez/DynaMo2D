@@ -289,8 +289,10 @@ or the centralized `InputRouter` input model.
 - While bones are chosen for **Bind bones**, the artwork is clean.
 - A plain image has no weights. The strip says so in place of the kinds of brush.
 - Each point is a small pie of its bones. With one bone shown it is a dot in the color of the weight. When points stand
-  closer than about 12 pixels, only the ones near the pointer are drawn.
-- Point at one to list its bones with their share in percent. The list stays away while Paint is on.
+  closer than about 22 pixels, only the ones near the pointer are drawn.
+- Point at one to list its bones with their share in percent. With one bone shown that bone comes first, also at 0%. The
+  list stays away while Paint is on. Bones with the same name get a word of their parents, here and in **Bone**.
+- Closing **Bind bones** or **Fix weights** turns Paint off again if it was off before, so the next click does not paint.
 - The one bone is orange. Its name is in **Bone**, and a bone under the pointer shows its name on the character.
 - While **Paint** is on, hold the command key (`Cmd` on macOS, `Ctrl` on Windows) and click a bone to paint its weights. The
   bones become clear and the brush ring goes away while the key is down. The mesh stays selected and nothing is painted. A

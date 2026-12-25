@@ -1345,11 +1345,12 @@ render::Color ViewportScene::weight_color(float amount) noexcept {
     return result;
 }
 render::Color ViewportScene::bone_color(std::size_t place) noexcept {
-    // Orange, cyan and pink are left out. They mark the selected bone, the selected image and the targets.
+    // The first bone is often the trunk and mixes with most others, so those mixtures must not turn grey.
+    // Orange, cyan and the pink of targets are left out. They mark the selected bone, the selected image and the targets.
     static const std::array colors{
-        linear_color(0x4c7df0), linear_color(0x7f7a1e), linear_color(0xf0d44a), linear_color(0xdda3ec),
-        linear_color(0xb8324a), linear_color(0x8cc63f), linear_color(0xb4cef7), linear_color(0x8a5a34),
-        linear_color(0x8a4fd8), linear_color(0xcdbb96), linear_color(0x1e7a4c), linear_color(0x2b3c94)};
+        linear_color(0x4c7df0), linear_color(0xb8324a), linear_color(0x8cc63f), linear_color(0x2b3c94),
+        linear_color(0xb4cef7), linear_color(0xe05a6a), linear_color(0x8e1f3d), linear_color(0xcdbb96),
+        linear_color(0xf0d44a), linear_color(0xd94fd0), linear_color(0xdda3ec), linear_color(0x7a2fa8)};
     return colors[place % colors.size()];
 }
 void ViewportScene::show_weight_colors(std::optional<WeightColors> colors) {

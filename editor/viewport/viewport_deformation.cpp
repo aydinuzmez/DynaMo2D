@@ -2,6 +2,7 @@
 #include "renderer/png.hpp"
 #include "renderer/scene_renderer.hpp"
 #include "../application/animation_panel.hpp"
+#include "../application/row_notes.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include <foundation/project_format.hpp>
 #endif
@@ -1811,6 +1812,33 @@ std::optional<ObjectRecord> Viewport::weight_source_record(ObjectId id) const {
 QString Viewport::weight_influence_name(ObjectId bone) const {
     const auto record = weight_source_record(bone);
     return QString::fromStdString(record ? record->name : id_string(bone));
+}
+
+QStringList Viewport::weight_bone_names(std::span<const ObjectId> bones) const {
+    QStringList names;
+    for (const auto bone : bones) names.append(weight_influence_name(bone));
+    for (qsizetype first = 0; first < names.size(); ++first) {
+        const auto name = names[first];
+        if (names.count(name) < 2) continue;
+        std::vector<qsizetype> same;
+        std::vector<std::vector<std::string>> parents;
+        for (auto at = first; at < names.size(); ++at) {
+            if (names[at] != name) continue;
+            same.push_back(at);
+            auto& path = parents.emplace_back();
+            auto record = weight_source_record(bones[static_cast<std::size_t>(at)]);
+            for (record = record ? weight_source_record(record->parent) : std::nullopt;
+                 record && std::holds_alternative<BoneDefinition>(record->rig); record = weight_source_record(record->parent))
+                path.push_back(record->name);
+            std::ranges::reverse(path);
+        }
+        std::vector<ui::RowPath> paths;
+        for (const auto& path : parents) paths.emplace_back(path.begin(), path.end());
+        const auto notes = ui::duplicate_row_notes(paths);
+        for (std::size_t i = 0; i < same.size(); ++i)
+            if (!notes[i].empty()) names[same[i]] = QStringLiteral("%1 (%2)").arg(name, QString::fromStdString(notes[i]));
+    }
+    return names;
 }
 
 bool Viewport::weight_tool_active() const {
@@ -3745,7 +3773,7 @@ void Viewport::draw_weight_points(double unit) {
         length += std::hypot(edge.x, edge.y);
     }
     const bool painting = mesh_tool_ == MeshTool::weights;
-    const bool dense = !indices.empty() && length / static_cast<double>(indices.size()) < 12 * unit &&
+    const bool dense = !indices.empty() && length / static_cast<double>(indices.size()) < 22 * unit &&
         !(painting && weight_vertex_selection_);
     const auto radius = !painting ? 40 : paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
     const auto fringe = unit * 0.7 / devicePixelRatio();
@@ -3843,6 +3871,12 @@ std::vector<Viewport::PointerRow> Viewport::weight_rows(std::uint32_t point) con
     if (!(total > 0)) return {{{}, QStringLiteral("No weights"), {}}};
     std::erase_if(row, [](const MeshInfluence& influence) { return !(influence.weight > 0); });
     std::ranges::stable_sort(row, std::greater{}, &MeshInfluence::weight);
+    // The bone whose weights are shown comes first, also without a weight here.
+    if (colored_bone_) {
+        auto shown = std::ranges::find(row, colored_bone_, &MeshInfluence::bone);
+        if (shown == row.end()) row.insert(row.begin(), {colored_bone_, 0});
+        else std::rotate(row.begin(), shown, shown + 1);
+    }
     // The parts that rounding cuts go to the largest rests, so that the numbers add up to 100.
     std::vector<int> percent;
     std::vector<std::pair<double, std::size_t>> rests;
@@ -3856,6 +3890,13 @@ std::vector<Viewport::PointerRow> Viewport::weight_rows(std::uint32_t point) con
     std::ranges::stable_sort(rests, std::greater{}, &std::pair<double, std::size_t>::first);
     for (std::size_t i = 0; left > 0 && i < rests.size(); ++i, --left) ++percent[rests[i].second];
     const auto& palette = scene_.shown_bone_colors();
+    // Names are told apart among all bones of the mesh, so that a bone has the same one at every point.
+    const auto bones = scene_.shown_weight_bones();
+    const auto names = weight_bone_names(bones);
+    const auto name_of = [&](ObjectId bone) {
+        const auto found = std::ranges::find(bones, bone);
+        return found == bones.end() ? weight_influence_name(bone) : names[found - bones.begin()];
+    };
     std::vector<PointerRow> result;
     for (std::size_t i = 0; i < row.size(); ++i) {
         if (i == 8 && row.size() > 9) {
@@ -3863,8 +3904,8 @@ std::vector<Viewport::PointerRow> Viewport::weight_rows(std::uint32_t point) con
             break;
         }
         const auto color = palette.find(row[i].bone);
-        result.push_back({color == palette.end() ? std::nullopt : std::optional{color->second}, weight_influence_name(row[i].bone),
-                          percent[i] > 0 ? QStringLiteral("%1%").arg(percent[i]) : QStringLiteral("<1%")});
+        result.push_back({color == palette.end() ? std::nullopt : std::optional{color->second}, name_of(row[i].bone),
+                          percent[i] > 0 || !(row[i].weight > 0) ? QStringLiteral("%1%").arg(percent[i]) : QStringLiteral("<1%")});
     }
     return result;
 }
@@ -10132,6 +10173,9 @@ bool Viewport::exercise_weight_colors(ObjectId attachment, ObjectId bone) {
     // A chosen bone shows its own weights, and the mesh shows all of them again with the same colors.
     select_object(bone);
     const auto alone = look();
+    for (std::uint32_t i = 0; i < every.vertices.size(); ++i)
+        if (const auto rows = weight_rows(i); rows.empty() || rows.front().name != weight_influence_name(bone) || rows.front().color ||
+            std::abs(rows.front().value.chopped(1).toDouble() - 100 * alone.amounts[i]) > 1) return fail(__LINE__);
     if (!shows_one_bone() || colored_bone_ != bone || !scene_.shown_bone_colors().empty() || same(alone, every)) return fail(__LINE__);
     select_object(attachment);
     if (!same(look(), every) || scene_.shown_bone_colors() != kept_palette) return fail(__LINE__);

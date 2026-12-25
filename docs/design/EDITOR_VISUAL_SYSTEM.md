@@ -134,9 +134,9 @@ The right side shows why a tool is unavailable, followed by the authoring contex
   first on the side away from the middle of the rig, and keeps that place while it stays the clearest. A click picks a handle, target or bone before a name.
 - **Mesh and weight points**: filled dots with a dark edge over faint triangle lines.
 - **Weights**: colors cover about three quarters of the artwork. One bone runs through `#1a1430`, `#5a2150`, `#a83e45`,
-  `#f08a2c` and `#ffe08a`. All bones take, in the order of the skeleton, `#4c7df0`, `#7f7a1e`, `#f0d44a`, `#dda3ec`,
-  `#b8324a`, `#8cc63f`, `#b4cef7`, `#8a5a34`, `#8a4fd8`, `#cdbb96`, `#1e7a4c` and `#2b3c94`, then the first again. Neighbors
-  differ also with red and green blindness. Orange, cyan and pink are left out because they mark the selected bone, the
+  `#f08a2c` and `#ffe08a`. All bones take, in the order of the skeleton, `#4c7df0`, `#b8324a`, `#8cc63f`, `#2b3c94`,
+  `#b4cef7`, `#e05a6a`, `#8e1f3d`, `#cdbb96`, `#f0d44a`, `#d94fd0`, `#dda3ec` and `#7a2fa8`, then the first again. Neighbors
+  differ also with red and green blindness, and mixtures with the first color do not turn grey. Orange, cyan and pink are left out because they mark the selected bone, the
   selected image and the targets. Other bones are grey `#8a95a3`.
   Other artwork turns halfway to the background. A pie has a radius of 4 pixels, and of 7 with a light ring under the
   pointer. Its list has a color, a name and a percentage in each row.

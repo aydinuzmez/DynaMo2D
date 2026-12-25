@@ -81,6 +81,9 @@ class ViewportScene {
     [[nodiscard]] std::span<const float> shown_weights() const noexcept { return shown_weights_; }
     /// All weights of each vertex as they are drawn now.
     [[nodiscard]] std::span<const std::vector<MeshInfluence>> shown_weight_rows() const noexcept { return shown_rows_; }
+    [[nodiscard]] std::span<const ObjectId> shown_weight_bones() const noexcept {
+        return weight_colors_ ? std::span<const ObjectId>{weight_colors_->bones} : std::span<const ObjectId>{};
+    }
     /// The color of each bone while all bones of a mesh are shown. Empty otherwise.
     [[nodiscard]] const std::map<ObjectId, render::Color>& shown_bone_colors() const noexcept { return shown_bone_colors_; }
     /// How much of a weight color covers the artwork. Colors mix in linear light, where this looks like three quarters.

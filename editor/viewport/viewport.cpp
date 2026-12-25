@@ -4119,6 +4119,8 @@ void Viewport::leave_tools_for(input::EditorTab tab) {
     using input::EditorTab;
     if (scene_.dragging() || scene_.dragging_target()) cancel_input();
     tab_ = tab;
+    // A mesh that was chosen in another tab stays the one to paint when a bone is chosen next.
+    follow_weight_selection();
     image_steps_.reset();
     const bool offered = [&] {
         switch (mesh_tool_) {

@@ -57,6 +57,9 @@ class WeightFixBar final : public QWidget {
 
     Viewport& viewport_;
     std::function<bool()> start_tool_;
+    /// Paint was off when the bar opened, so closing the bar turns it off again.
+    bool started_tool_{};
+    bool start_tool();
     bool waiting_{};
     std::vector<std::pair<ObjectId, QString>> meshes_;
     Fix fix_ = Fix::clean;

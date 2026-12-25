@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A mesh that was chosen in another tab stays the one to paint when a bone is clicked in Weights. Bind bones and Fix weights turn Paint off again when they turned it on.
 - Mesh points in Weights are small pies of their bones, and pointing at one lists the bones with their percentages.
 - Weights shows all bones of the selected mesh in their own colors, or one bone after a click on it or with Paint. The mesh lies above the other artwork, and a plain image says that it needs a mesh.
 - New look of the Move, Rotate, Scale and Shear handles, with slim lines, an open pivot, open heads for Y and the turn so far during Rotate.

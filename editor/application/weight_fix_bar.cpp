@@ -168,13 +168,19 @@ WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport, std::function<bo
     connect(mesh_, &QComboBox::activated, this, [this](int index) {
         if (index < 0 || static_cast<std::size_t>(index) >= meshes_.size()) return;
         viewport_.select_object(meshes_[static_cast<std::size_t>(index)].first);
-        if (start_tool_()) begin();
+        if (this->start_tool()) begin();
     });
     connect(apply_, &QPushButton::clicked, this, [this] { apply(); });
     connect(cancel_, &QPushButton::clicked, this, [this] { cancel(); });
     timer_ = new QTimer(this);
     timer_->setInterval(100);
     connect(timer_, &QTimer::timeout, this, [this] { sync(); });
+}
+
+bool WeightFixBar::start_tool() {
+    if (!start_tool_()) return false;
+    started_tool_ = true;
+    return true;
 }
 
 void WeightFixBar::open(Fix fix) {
@@ -184,7 +190,7 @@ void WeightFixBar::open(Fix fix) {
     viewport_.cancel_weight_copy();
     title_->setText(QString::fromLatin1(title(fix)));
     setAccessibleName(title_->text());
-    if (!viewport_.weight_tool_active() && !start_tool_()) return ask_for_mesh();
+    if (!viewport_.weight_tool_active() && !start_tool()) return ask_for_mesh();
     begin();
 }
 
@@ -237,6 +243,8 @@ void WeightFixBar::cancel() {
     const bool focused = isAncestorOf(window()->focusWidget());
     hide();
     if (focused && parentWidget()) parentWidget()->setFocus(Qt::OtherFocusReason);
+    // The next click on the mesh must not paint.
+    if (std::exchange(started_tool_, false) && viewport_.weight_tool_active()) static_cast<void>(start_tool_());
 }
 
 void WeightFixBar::cancel_later() { QTimer::singleShot(0, this, [this] { cancel(); }); }
@@ -304,7 +312,7 @@ void WeightFixBar::show_binding() {
 void WeightFixBar::sync() {
     if (isHidden()) return;
     if (waiting_) {
-        if (viewport_.weight_tool_active() || (viewport_.selected_object() && start_tool_())) begin();
+        if (viewport_.weight_tool_active() || (viewport_.selected_object() && start_tool())) begin();
         return;
     }
     if (!viewport_.weight_tool_active()) return cancel();

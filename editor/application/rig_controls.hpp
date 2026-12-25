@@ -5570,6 +5570,31 @@ class RigControls {
         viewport_.configure_weight_brush(viewport_.weight_brush(), first[1]);
         if (!actions_.invoke("tool.weights") || !settle([&] { return bones->count() == 2 && bones->currentText() == "Upper"; }) ||
             !actions_.invoke("tool.weights") || !settle([&] { return bones->count() == 3; })) return fail(__LINE__);
+        // A mesh chosen in Rig stays the one to paint, although another one of the same bones lies in front of it.
+        const auto front = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Front slot", first[1], {}, {}, SlotDefinition{1, "art"}},
+            CreateObject{"Front art", ref(0), {}, asset->created_assets.front(), MeshAttachmentDefinition{first[5]}},
+            UpdateRig{first[7], SkinDefinition{true, {{first[4], "art", first[6]}, {ref(0), "art", ref(1)}}}}});
+        if (!front) return fail(__LINE__);
+        select(front->created_objects[1]);
+        if (!viewport_.weight_target() || viewport_.weight_target()->attachment != front->created_objects[1] ||
+            !actions_.invoke("workspace.rigging")) return fail(__LINE__);
+        select(first[6]);
+        if (!actions_.invoke("workspace.weight_painting")) return fail(__LINE__);
+        for (const auto bone : {first[2], first[1]}) {
+            select(bone);
+            if (!viewport_.weight_target() || viewport_.weight_target()->attachment != first[6]) return fail(__LINE__);
+        }
+        // Binding ends with Paint as it was before.
+        select(first[6]);
+        auto* bind = window_.findChild<QWidget*>("dynamo.weight-fix");
+        if (!bind || !actions_.invoke("mesh.bind_bones") || bind->isHidden() || !viewport_.weight_tool_active() ||
+            !actions_.invoke("workspace.weight_painting")) return fail(__LINE__);
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+        QApplication::sendEvent(bind, &escape);
+        if (!settle([&] { return bind->isHidden(); }) || viewport_.weight_tool_active() || viewport_.shows_one_bone() ||
+            !project.undo()) return fail(__LINE__);
+        select(first[6]);
         // One vertex follows the other bone, so the colors of the mesh differ.
         const auto shape = std::get<MeshDefinition>(project.object(first[5])->rig);
         if (!project.execute(EditMeshVertices{first[5], shape.topology_revision,

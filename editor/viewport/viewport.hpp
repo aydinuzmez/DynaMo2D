@@ -486,6 +486,8 @@ class Viewport final : public QWindow {
     /// True while the colors stand for one bone: a bone is selected, or Paint is on.
     [[nodiscard]] bool shows_one_bone() const;
     [[nodiscard]] QString weight_influence_name(ObjectId bone) const;
+    /// The names of bones in the same order. Equal names get a word of their parents, as in the hierarchy.
+    [[nodiscard]] QStringList weight_bone_names(std::span<const ObjectId> bones) const;
     void configure_weight_brush(WeightBrush brush, ObjectId bone);
     void select_weight_vertices(bool enabled);
     [[nodiscard]] bool weight_vertex_selection() const { return weight_vertex_selection_; }

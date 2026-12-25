@@ -684,8 +684,7 @@ void Workspaces::sync_paint_bone() {
         const auto target = viewport_.weight_target();
         std::vector<ObjectId> bones;
         if (target) for (const auto& bone : target->geometry.bones) bones.push_back(bone.id);
-        QStringList names;
-        for (const auto bone : bones) names.append(viewport_.weight_influence_name(bone));
+        auto names = viewport_.weight_bone_names(bones);
         const QSignalBlocker blocked(&list);
         const bool lists_all = !bones.empty() && !context.painting;
         if (bones != paint_bones_ || names != paint_bone_names_ || lists_all != lists_all_bones_) {
