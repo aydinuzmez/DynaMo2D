@@ -155,7 +155,7 @@ Clicks through images that lie over each other (#313), in Testing. Each further 
 
 Foundation run 51732427309 passed on windows-x64 headless and editor for `93f2d5b`, the pushed state of the clicks through images.
 
-Plain click on a bone while painting weights (#313), in Testing. The owner approved this change of a click that did nothing before. With Paint on, a click on a visible bone of the mesh chooses it where the brush reaches neither the mesh nor one of its points. A drag from there still paints, and over the mesh the command key still chooses. A bone that the mesh is not bound to only says so. Verified: 198 background tests, a new check in the workspace chain, and a windowless trial with a bound head bone. Open: the full native Release run. A real Windows desktop is NOT VERIFIED.
+Plain click on a bone while painting weights (#313), in Testing. The owner approved this change of a click that did nothing before. With Paint on, a click on a visible bone of the mesh chooses it where the brush reaches neither the mesh nor one of its points. A drag from there still paints, and over the mesh the command key still chooses. A bone that the mesh is not bound to only says so. Verified: 198 background tests, a new check in the workspace chain, a windowless trial with a bound head bone, and the full native Release run at `04adf8a` on 2026-12-25 (10:17 to 10:20, no input during the run), which passed 71 of 71 with the user preferences unchanged. A real Windows desktop is NOT VERIFIED.
 
 The Foundation run 51766655555 for `f253223` passed on Windows x64, headless and editor.
 
