@@ -261,6 +261,9 @@ bool Viewport::press_point_list(Vector2 at) {
         // A press in the same field keeps the text.
         if (bone && bone == chosen.bone) return point_list_pressed_ = true;
         commit_point_share(true);
+        // The next edit starts from the weights with this number, not from those of the last frame.
+        sync_point_weights();
+        if (!point_weights_) return false;
     }
     if (!over_point_list(at)) return false;
     chosen.edit = bone ? PointEdit::pressed : PointEdit::held;
@@ -780,6 +783,30 @@ bool Viewport::exercise_point_weights(ObjectId attachment) {
     mouse(QEvent::MouseMove, {start.x - 60, start.y}, true);
     cancel_input();
     mouse(QEvent::MouseButtonRelease, {start.x - 60, start.y}, false);
+    look();
+    if (!point_weights_ || std::abs(share(0, bone) - 0.55) > 1e-9 || document().history_usage().undo_entries != undo + 2)
+        return fail(__LINE__);
+    // A press in the field of another bone applies the typed number first, and the drag starts from the weights with it.
+    const auto partner = std::ranges::find_if(order, [&](const auto id) { return id != bone && point_field_at(field(id)) == id; });
+    if (partner == order.end()) return fail(__LINE__);
+    const auto next = field(*partner);
+    click(field(bone));
+    type("20");
+    mouse(QEvent::MouseButtonPress, next, true);
+    mouse(QEvent::MouseMove, {next.x - 20, next.y}, true);
+    mouse(QEvent::MouseButtonRelease, {next.x - 20, next.y}, false);
+    look();
+    const auto both_changes = row_of(0);
+    if (document().history_usage().undo_entries != undo + 4 || !document().undo()) return fail(__LINE__);
+    look();
+    const auto typed_only = row_of(0);
+    const auto typed_percents = whole_percents(typed_only);
+    const auto at_partner = std::ranges::find(typed_only, *partner, &MeshInfluence::bone);
+    const auto partner_percent = at_partner == typed_only.end()
+        ? 0 : typed_percents[static_cast<std::size_t>(at_partner - typed_only.begin())];
+    if (std::abs(share(0, bone) - 0.2) > 1e-9 ||
+        both_changes != with_share(typed_only, *partner, (partner_percent - 10) / 100.0, weight_brush_.locked) ||
+        !document().undo()) return fail(__LINE__);
     look();
     if (!point_weights_ || std::abs(share(0, bone) - 0.55) > 1e-9 || document().history_usage().undo_entries != undo + 2)
         return fail(__LINE__);
