@@ -1,6 +1,6 @@
 # DynaMo checkpoint orchestration
 
-The primary session acts as Lead. The project roles live in `.codex/agents/`. Load the checkout in a trusted local Codex session. Start autonomous execution only when an owner-approved operating budget is in force. The Lead may select an eligible approved roadmap item and prepare its checkpoint brief. Existing acceptance and phase gates apply even when the roadmap lists a later item.
+The primary session acts as Lead. The project roles live in `.codex/agents/`. Work that the owner steers directly in Claude Code follows [its own section](#interactive-claude-code-sessions). Load the checkout in a trusted local Codex session. Start autonomous execution only when an owner-approved operating budget is in force. The Lead may select an eligible approved roadmap item and prepare its checkpoint brief. Existing acceptance and phase gates apply even when the roadmap lists a later item.
 
 ## One checkpoint
 
@@ -21,6 +21,49 @@ Both roles work read-only. The Lead runs `python3 tools/dynamo_ui_designer.py` (
 Use **UI/UX** for changes to editor navigation, focus, shortcuts, viewport gestures or interaction feedback. Use **UI design** for panels, dock layouts, controls, visual tokens and viewport overlays. Give it the approved user task, applicable requirements, existing verified interactions and relevant files or supplied evidence. Ask for the expected flow and checks at planning time. For candidate review, include the frozen candidate identity and request findings with severity, reproduction steps and file references. Record observations against the baseline or candidate in the checkpoint ledger, including any behavior that needs native verification.
 
 The specialist reviews the [editor presentation](../architecture/EDITOR_PRESENTATION.md) and [input architecture](../architecture/EDITOR_INPUT.md) contracts. Its work is read-only and uses source and supplied evidence. The Lead handles design decisions within scope. Reviewer retains independent code review and Verification retains test execution and platform acceptance, including any separately authorized native GUI checks.
+
+## Interactive Claude Code sessions
+
+When the owner works with the Lead directly in Claude Code, the primary session is the Lead. It turns the owner's words into bounded work, keeps the priorities, issues and records, checks results and is the only one that reports to the owner. The team lives in `.claude/agents/`: `animator`, `ui-designer` and `breaker` are read-only specialists, and `coder` can take over an implementation. By default the Lead writes the code itself, and the team is there to exchange ideas and to attack the result. The Codex roles above are separate and do not run in these sessions.
+
+| Stage | Who | Result |
+|---|---|---|
+| 1. Need | `animator` | What costs time in real work, worst first |
+| 2. Design | `ui-designer` | One proposal that answers the need |
+| 3. Decision | Owner | Approval or a correction |
+| 4. Change | Lead, or `coder` when that pays off | The implementation and the results of the covering tests |
+| 5. Attack | `breaker` | Findings with steps and evidence |
+| 6. Close | Whoever wrote the change corrects it, Lead checks, `animator` tries it when the way of working changed | Corrections, open problems and one summary |
+
+Use only the stages that the work needs:
+
+| Work | Stages |
+|---|---|
+| Correction of a few lines, or documentation | 4 |
+| Core, runtime or command change | 4, 5, 6 |
+| Small change in an existing panel | 2, 4, 5, 6, and 3 when placement or behavior changes |
+| New panel or new way of working | 1 to 6 |
+
+- Only one writes source code at a time: the Lead does not edit code while `coder` works, and no other session writes in the same checkout.
+- `coder` gets a change only when it is large and self-contained, or when the owner asks for it. The Lead says so before it starts, because an extra agent costs time and tokens.
+- The Lead continues the same `coder` for follow-up work, so that it keeps what it has read. The Lead reads the diff and the test results before it accepts them, and handles commits as the owner has authorized.
+- At most two agents run at the same time, and only one agent controls the graphical session, with explicit authorization.
+- The Lead passes a report on when the next stage needs it. Reviewers who should be independent do not see each other's reports.
+- Each brief names the task, the files or commit range, what to check, the limits and the length of the report. Start the task name with the role, for example `Animator: key a walk cycle`.
+- After the attack there is one correction round. If a serious problem remains, the owner decides before a second round.
+- There is no separate UX specialist here. `animator` reports problems in the flow, and the Lead checks keyboard paths, focus and accessible names.
+
+### Meetings
+
+The owner can ask for a meeting between two or three of the team on one topic, for example a new panel or the layout of the viewport. A small decision does not need one. `coder` can join to say what exists, what a wish costs and what would be simpler, and changes no file in a meeting. The Lead moderates.
+
+1. **Opening.** Each member studies the topic without the others' reports.
+2. **Discussion.** Each reads the others' reports, says what it accepts and rejects, and asks at most three questions. Each objects to at least one point or shows the evidence for accepting all.
+3. **Agreement.** `ui-designer`, or else the first member, writes one proposal. The others accept it or name what blocks it.
+
+The meeting runs to its end. Notes from the owner go to every member in the next round. The Lead then reports what was agreed, what stays open and which decisions the owner has to make. The result is a proposal. Nothing is implemented before the owner approves it.
+
+Specialist reports are advice and evidence. They do not replace the independent review, verification, acceptance and publication gates of this document.
 
 ## State and recovery
 
