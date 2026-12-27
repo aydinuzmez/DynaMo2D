@@ -1590,10 +1590,10 @@ class RigControls {
         if (!links) return fail(__LINE__);
         const auto link = links->created_objects.front(), peer = links->created_objects.back();
         const auto source = project.object(bone_id), peer_before = project.object(peer), original = project.object(link);
-        const auto widgets = window_.findChildren<QAction*>();
         const auto projected = [&](const char* id, bool expected) {
             bool found = false;
-            for (auto* item : widgets) {
+            // Menus replace their actions while the check runs, so a list kept from before would point to deleted ones.
+            for (const auto* item : window_.findChildren<QAction*>()) {
                 if (item->data().toString() != id) continue;
                 found = true;
                 if (item->isEnabled() != expected) return false;

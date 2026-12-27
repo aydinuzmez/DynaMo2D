@@ -1675,9 +1675,11 @@ TEST(RigFormat, RemovedAndMovedMeshPointsRefreshTheTriangles) {
     EXPECT_TRUE(weights().vertices.contains(shape.vertices[3].id));
     EXPECT_FALSE(weights().vertices.contains(MeshVertexId{2, 5}));
     double shared = 0;
-    for (const auto child : project.children(ids[3]))
-        if (const auto* point = std::get_if<FfdVertexDefinition>(&project.object(child)->rig); point->vertex == shape.vertices[3].id)
+    for (const auto child : project.children(ids[3])) {
+        const auto record = project.object(child);
+        if (const auto* point = std::get_if<FfdVertexDefinition>(&record->rig); point->vertex == shape.vertices[3].id)
             shared = point->offset.x;
+    }
     EXPECT_NEAR(shared, 0.5, 1e-12);
     ASSERT_TRUE(ProjectFormat::decode(ProjectFormat::encode(project).value()));
     ASSERT_TRUE(project.undo());
