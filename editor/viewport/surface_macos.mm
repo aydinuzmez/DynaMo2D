@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QGuiApplication>
 #include <QWindow>
 #include <cstdio>
 #import <AppKit/NSView.h>
@@ -68,15 +69,24 @@ QSurface::SurfaceType viewport_surface_type() noexcept {
     return QSurface::MetalSurface;
 }
 
+namespace {
+/// The view that Dawn draws into. The minimal platform has none, so its windows share one that is never on the screen.
+NSView* drawing_view(QWindow& window) {
+    if (QGuiApplication::platformName() != QStringLiteral("minimal")) return reinterpret_cast<NSView*>(window.winId());
+    static NSView* const offscreen = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 800, 600)];
+    return offscreen;
+}
+} // namespace
+
 void update_surface_scale(QWindow& window) {
-    auto* view = reinterpret_cast<NSView*>(window.winId());
+    auto* view = drawing_view(window);
     view.layer.contentsScale = window.devicePixelRatio();
 }
 
 namespace {
 /// Puts the layer that Dawn draws into on the view.
 CAMetalLayer* install_layer(QWindow& window) {
-    auto* view = reinterpret_cast<NSView*>(window.winId());
+    auto* view = drawing_view(window);
     const auto traceFirst = qEnvironmentVariableIsSet("DYNAMO_TRACE_FIRST_FRAME");
     const auto traceAll = qEnvironmentVariableIsSet("DYNAMO_METAL_PRESENTATION_TIMING");
     CAMetalLayer* layer = nullptr;

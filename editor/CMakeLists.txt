@@ -24,6 +24,21 @@ if(FOUNDATION_TESTS)
             ENVIRONMENT_MODIFICATION "DYNAMO_MEASURE_MODE_SWITCH=unset:")
     endif()
 endif()
+if(FOUNDATION_TESTS AND APPLE AND TARGET foundation_format)
+    # Steps of editor.workspaces that work without a window, one test each. project-bar needs the native menu bar,
+    # panels the native font sizes and target-turn a viewport on the screen, so only editor.workspaces covers them.
+    foreach(step workspaces hierarchy-folders setup-preview first-bone row-controls inspector bone-creation property-editors
+            shortcut-settings recovery stack-and-drives modes mode-policy views mode-tree contextual-inspector
+            transform-strip rig-feedback)
+        add_test(NAME editor.step.${step} COMMAND foundation_editor --workspace-smoke --windowless --steps ${step})
+        # Each test has its own settings, so it neither reads nor changes those of the installed editor.
+        set(step_home "${CMAKE_CURRENT_BINARY_DIR}/step-homes/${step}")
+        file(MAKE_DIRECTORY "${step_home}/Library/Preferences")
+        set_tests_properties(editor.step.${step} PROPERTIES TIMEOUT 25 LABELS "gpu;background"
+            ENVIRONMENT "CFFIXED_USER_HOME=${step_home};CFPREFERENCES_AVOID_DAEMON=1;HOME=${step_home}")
+        list(APPEND windowless_steps editor.step.${step})
+    endforeach()
+endif()
 if(FOUNDATION_TESTS AND TARGET foundation_format)
     add_test(NAME editor.selection-groups COMMAND foundation_editor --selection-groups-smoke)
     set_tests_properties(editor.selection-groups PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE LABELS gpu)
@@ -363,7 +378,7 @@ endif()
 
 # Editor tests require a native session unless explicitly verified and labeled background.
 get_property(editor_tests DIRECTORY PROPERTY TESTS)
-list(REMOVE_ITEM editor_tests editor.gpu-deformation editor.metal-layer)
+list(REMOVE_ITEM editor_tests editor.gpu-deformation editor.metal-layer ${windowless_steps})
 foreach(editor_test IN LISTS editor_tests)
     set_property(TEST "${editor_test}" APPEND PROPERTY LABELS native)
 endforeach()

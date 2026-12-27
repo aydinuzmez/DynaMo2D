@@ -45,6 +45,27 @@ To run only the native tests that cover a change, add a filter:
 ctest --preset mac-arm64-editor-release-native -R 'deform-inspector|gpu-nested-warp'
 ```
 
+### Editor steps without a window
+
+`editor.workspaces` runs the panel, tab and tool checks as one chain in a window. On macOS most of its steps are also
+background tests of their own, named `editor.step.<name>`. They open no window and leave the focus alone, so the Mac stays
+usable. After a change to one surface, run its step:
+
+```sh
+ctest --preset mac-arm64-editor-release-background -R 'editor.step.(transform-strip|rig-feedback)'
+```
+
+`ctest --preset mac-arm64-editor-release-background -N -R editor.step` lists them. A step that works on the project of an
+earlier one runs that one first. Each test has its own settings folder in the build directory.
+
+`project-bar`, `panels` and `target-turn` have no such test. They need the native menu bar, the native font sizes and a
+viewport on the screen. Run one of them alone in an authorized graphical session with
+`foundation_editor --workspace-smoke --steps panels`. An unknown name prints all names.
+
+A new check becomes a step in `run_editor` in `editor/application/main.cpp` and, when it passes without a window, an entry in
+`editor/CMakeLists.txt`. The steps do not replace `editor.workspaces`: real focus, exposure and presentation need the native
+run before a push. Hosted CI does not run them, because they draw with Metal.
+
 ### Python and MCP
 
 The other presets build without Python and MCP. The scripting preset enables both

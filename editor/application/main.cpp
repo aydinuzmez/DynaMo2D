@@ -88,6 +88,7 @@
 #include <QStatusBar>
 #include <QTimer>
 #include <algorithm>
+#include <functional>
 
 namespace {
 
@@ -3579,21 +3580,61 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 app.exit(ok ? 0 : 1);
                 return;
             }
-            const bool ok = fresh && window.project_bar && window.project_bar->exercise() &&
-                workspaces && workspaces->exercise() && rig_controls->exercise_hierarchy_folders() &&
-                (!animation_panel || (animation_panel->exercise_setup_preview() && animation_panel->exercise_target_turn() &&
-                                      viewport->exercise_first_bone() &&
-                                      animation_panel->exercise_row_controls())) &&
-                rig_controls->exercise_inspector() &&
-                rig_controls->exercise_bone_creation() && rig_controls->exercise_property_editors() &&
-                foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&
-                window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
-                (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy()) &&
-                workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy() &&
-                workspaces->exercise_panels(actions, *shortcuts) &&
-                workspaces->exercise_views(*viewport, actions, *shortcuts) && rig_controls->exercise_mode_tree() &&
-                rig_controls->exercise_contextual_inspector() && rig_controls->exercise_transform_strip() &&
-                rig_controls->exercise_rig_feedback();
+            // The steps run in this order. --steps picks some of them by name, for a change that touches only one surface.
+            struct Step {
+                QString name;
+                std::function<bool()> run;
+                /// The step that leaves the project this one works on.
+                QString needs{};
+            };
+            const std::vector<Step> steps{
+                {"project-bar", [&] { return window.project_bar && window.project_bar->exercise(); }},
+                {"workspaces", [&] { return workspaces && workspaces->exercise(); }},
+                {"hierarchy-folders", [&] { return rig_controls->exercise_hierarchy_folders(); }},
+                {"setup-preview", [&] { return !animation_panel || animation_panel->exercise_setup_preview(); }},
+                {"target-turn", [&] { return !animation_panel || animation_panel->exercise_target_turn(); }},
+                {"first-bone", [&] { return !animation_panel || viewport->exercise_first_bone(); }},
+                {"row-controls", [&] { return !animation_panel || animation_panel->exercise_row_controls(); }},
+                {"inspector", [&] { return rig_controls->exercise_inspector(); }},
+                {"bone-creation", [&] { return rig_controls->exercise_bone_creation(); }, "inspector"},
+                {"property-editors", [&] { return rig_controls->exercise_property_editors(); }, "inspector"},
+                {"shortcut-settings", [&] {
+                    return foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings);
+                }},
+                {"recovery", [&] { return window.exercise_recovery(actions); }},
+                {"stack-and-drives", [&] { return rig_controls->exercise_stack_and_drive_inspector(); }, "recovery"},
+                {"large-hierarchy", [&] {
+                    return !qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy();
+                }},
+                {"modes", [&] { return workspaces->exercise_modes(actions); }},
+                {"mode-policy", [&] { return rig_controls->exercise_mode_policy(); }, "recovery"},
+                {"panels", [&] { return workspaces->exercise_panels(actions, *shortcuts); }},
+                {"views", [&] { return workspaces->exercise_views(*viewport, actions, *shortcuts); }, "inspector"},
+                {"mode-tree", [&] { return rig_controls->exercise_mode_tree(); }, "inspector"},
+                {"contextual-inspector", [&] { return rig_controls->exercise_contextual_inspector(); }},
+                {"transform-strip", [&] { return rig_controls->exercise_transform_strip(); }},
+                {"rig-feedback", [&] { return rig_controls->exercise_rig_feedback(); }}};
+            const auto steps_at = arguments.indexOf(QStringLiteral("--steps"));
+            auto chosen = steps_at < 0 ? QStringList{} : arguments.value(steps_at + 1).split(u',', Qt::SkipEmptyParts);
+            if ((steps_at >= 0 && chosen.isEmpty()) || !std::ranges::all_of(chosen, [&](const QString& name) {
+                    return std::ranges::contains(steps, name, &Step::name);
+                })) {
+                QStringList names;
+                for (const auto& step : steps) names.append(step.name);
+                qCritical().noquote() << "Unknown workspace step. The steps are" << names.join(QStringLiteral(", "));
+                app.exit(2);
+                return;
+            }
+            for (const auto& step : steps)
+                if (chosen.contains(step.name) && !step.needs.isEmpty() && !chosen.contains(step.needs)) chosen.append(step.needs);
+            bool ok = fresh;
+            for (const auto& step : steps) {
+                if (!ok) break;
+                if (!chosen.isEmpty() && !chosen.contains(step.name)) continue;
+                ok = step.run();
+                if (ok) qInfo().noquote() << "Workspace step passed:" << step.name;
+                else qCritical().noquote() << "Workspace step failed:" << step.name;
+            }
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||
@@ -3650,6 +3691,12 @@ int main(int argc, char** argv) {
         return foundation::editor::run_runtime_export_smoke();
     }
 #endif
+    // The minimal Qt platform creates no window on the screen, so a check leaves the desktop and its focus alone.
+    if (std::ranges::contains(argv + 1, argv + argc, std::string_view("--windowless"))) {
+        if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
+        // The native macOS style draws with views of the native platform and crashes without it.
+        if (!qEnvironmentVariableIsSet("QT_STYLE_OVERRIDE")) qputenv("QT_STYLE_OVERRIDE", "fusion");
+    }
     QElapsedTimer startup;
     QElapsedTimer shutdown;
     startup.start();
